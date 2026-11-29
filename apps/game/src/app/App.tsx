@@ -646,7 +646,6 @@ export const App: React.FC = () => {
           onStartNewGame={handleStartNewGame}
           onContinue={handleContinue}
           continueAvailability={continueAvailability}
-          onOpenSaigon={() => navigateTo("saigon")}
         />
       )}
 
