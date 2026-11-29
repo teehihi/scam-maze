@@ -39,8 +39,8 @@ interface MenuEntry {
 }
 
 /**
- * Title-screen menu over the live street scene (Insurgency / Portal 2 style): wordmark, chapter
- * kicker, a text menu with a highlighted current item, keyboard navigation and a sound toggle.
+ * Title-screen menu over the live street scene (Insurgency / Portal 2 style): wordmark,
+ * a text menu with a highlighted current item, keyboard navigation and a sound toggle.
  */
 export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   settings,
@@ -263,7 +263,7 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
           </button>
         </header>
 
-        {/* Left column: wordmark, chapter kicker, menu */}
+        {/* Left column: wordmark and menu */}
         <div className="absolute inset-y-0 left-0 flex w-full max-w-[640px] flex-col justify-center pl-[3.8rem] pr-6">
           <h1 className="sr-only">{t("common:appName")}</h1>
           <picture className="menu-rise block" style={{ animationDelay: "0.05s" }}>
@@ -277,17 +277,6 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
               className="h-auto w-[21.75rem] max-w-full -translate-x-[3%] drop-shadow-[0_10px_30px_rgba(0,0,0,0.65)]"
             />
           </picture>
-
-          <p
-            className="menu-rise mt-3 flex items-center gap-2.5 font-menu text-[15px] font-semibold uppercase tracking-[0.22em] text-zinc-300"
-            style={{ animationDelay: "0.2s" }}
-          >
-            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-              <span className="menu-ping absolute inline-flex h-full w-full rounded-full bg-red-500/70" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
-            </span>
-            {t("menu:kicker")}
-          </p>
 
           <nav aria-label={t("menu:nav.label")} className="mt-[1.7rem] w-[min(26rem,100%)]">
             <ul className="space-y-1">{primaryEntries.map((e, i) => renderEntry(e, i))}</ul>

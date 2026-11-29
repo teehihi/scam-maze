@@ -1,8 +1,6 @@
 /** English source text for the `menu` namespace (main menu). */
 const menu = {
   nav: { label: "Game Main Menu" },
-  /** Line under the logo. Deliberately names no chapter, so the start is not spoiled. */
-  kicker: "Trust no one. Question everything.",
   hints: { navigate: "Select", select: "Confirm" },
   buttons: {
     newGame: { label: "NEW GAME", sublabel: "Start a new story" },
