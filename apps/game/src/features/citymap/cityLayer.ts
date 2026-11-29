@@ -1,4 +1,6 @@
 import { buildCityStreetscape } from "./cityStreetscape";
+import { driveSurface } from "../testbus/openworld/simulation/drive-look";
+import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
 import * as THREE from "three";
 import { buildCityMesh, type CityMesh, type Part } from "./cityMesh";
 import type { City, CityPropKind, CityRect } from "./cityGen";
@@ -103,6 +105,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
   let nightRoadMaterial: THREE.MeshStandardMaterial | null = null;
+  let sidewalkBrickMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
   const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
@@ -624,8 +627,7 @@ const addChunked = (
       materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
       castShadow: false,
     });
-    // HÈ / SÂN: tấm lát `drive-look/slab-map.webp` của map chuẩn (cùng tấm mà vỉa hè Lý Thái Tổ
-    // dùng), UV theo mét để viên lát đúng cỡ 1,2 m chứ không phải ảnh bị kéo.
+    // Keep neutral slabs on park paths and bridge structures, not on street sidewalks.
     const slabTex = new THREE.TextureLoader().load("/assets/testbus/ow/images/drive-look/slab-map.webp");
     slabTex.colorSpace = THREE.SRGBColorSpace;
     slabTex.wrapS = THREE.RepeatWrapping;
@@ -649,7 +651,13 @@ const addChunked = (
     // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
     // sections without making visible streets disappear across the city.
     addCityChunks(cube, pavementParts, { materials: slabMat, castShadow: false });
-    addSurface("sidewalk", slabMat, 1.2, 0.17);
+    // The eastern Lý Thái Tổ sidewalk uses the red brick set. Reuse the exact asset/material
+    // recipe on generated sidewalks, with 2 m repeats baked into the polygon UVs.
+    sidewalkBrickMaterial = driveSurface(new THREE.TextureLoader(), "brick", !SOFT_GL, 1, 1, true);
+    for (const map of [sidewalkBrickMaterial.map, sidewalkBrickMaterial.normalMap, sidewalkBrickMaterial.roughnessMap]) {
+      if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    }
+    addSurface("sidewalk", sidewalkBrickMaterial, 2, CURB_HEIGHT);
     // Painted markings, water, park ground, stalls, and parked scooters keep their instance colours;
     // applying a slab image to them used to turn all street props into textured grey boxes.
     addCityChunks(cube, otherFlat, {
@@ -843,6 +851,7 @@ const addChunked = (
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
       if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
       if (nightRoadMaterial) nightRoadMaterial.emissiveIntensity = lampLit * 0.14;
+      if (sidewalkBrickMaterial) sidewalkBrickMaterial.roughness = 0.91 - wetness * 0.44;
       if (litFrontageMaterial) litFrontageMaterial.emissiveIntensity = lampLit * 0.84;
       if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);
       for (const { mesh, maxDistance } of distanceCull) {
