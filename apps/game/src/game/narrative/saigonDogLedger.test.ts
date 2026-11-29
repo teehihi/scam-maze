@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chapterReducer, createInitialState, isCoreAction } from "./reducer";
-import { hasSaigonDogOutcome, SAIGON_DOG_LEDGER_ID, type DogEncounterOutcome } from "./saigonDogLedger";
+import { cashForDeviceAction, hasSaigonDogOutcome, SAIGON_DOG_LEDGER_ID, type DogEncounterOutcome } from "./saigonDogLedger";
 import type { ChapterState } from "./types";
 import { CHAPTER_1_SCENARIO } from "./chapter1/scenario";
 
@@ -30,6 +30,16 @@ describe("one-off Saigon wallet settlement", () => {
       expect(chapterReducer(loaded, action("escaped", 250_000)).accepted).toBe(false);
     },
   );
+
+  it("does not give transit credit to an already unaffordable fare or any other purchase", () => {
+    const normal = start();
+    const poor = { ...normal, resources: { ...normal.resources, cash: 6_999 } };
+    expect(cashForDeviceAction(poor, "travel.bus06", "pay-fare")).toBe(6_999);
+    const bitten = chapterReducer(poor, action("bitten", 338_000), CHAPTER_1_SCENARIO).state;
+    expect(cashForDeviceAction(bitten, "travel.bus06", "pay-fare")).toBe(6_999);
+    expect(cashForDeviceAction(bitten, "travel.unofficial", "pay-fare")).toBe(6_999 - 338_000);
+    expect(cashForDeviceAction(bitten, "travel.bus06", "arrive")).toBe(6_999 - 338_000);
+  });
 
   it("rejects invalid, pre-start or out-of-band settlements", () => {
     expect(isCoreAction(action("bitten", 337_999))).toBe(false);

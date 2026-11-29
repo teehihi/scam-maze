@@ -16,3 +16,16 @@ export function isSaigonDogAmount(outcome: unknown, amount: unknown): amount is 
 export function hasSaigonDogOutcome(state: ChapterState): boolean {
   return state.device.ledger.some(entry => entry.actionId === SAIGON_DOG_LEDGER_ID);
 }
+
+/**
+ * A bite still charges the full clinic bill. For the one required Bus 06 fare,
+ * let the player use the money that would have covered it before that bill.
+ * This is not a refund or an overdraft for any other action.
+ */
+export function cashForDeviceAction(state: ChapterState, itemId: string, actionId: string): number {
+  const { cash } = state.resources;
+  if (itemId !== "travel.bus06" || actionId !== "pay-fare") return cash;
+  const bite = state.device.ledger.find(entry =>
+    entry.actionId === SAIGON_DOG_LEDGER_ID && entry.label === SAIGON_DOG_BITTEN_LABEL);
+  return bite && isSaigonDogAmount("bitten", -bite.amount) ? cash - bite.amount : cash;
+}

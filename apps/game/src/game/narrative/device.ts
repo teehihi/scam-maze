@@ -9,6 +9,7 @@
 // never label an item or an action as safe, unsafe, good or bad.
 import { isOwnerApprovedHost } from "./approvedDomains";
 import { evaluateConditions } from "./conditions";
+import { cashForDeviceAction } from "./saigonDogLedger";
 import { simulatedClock, CHAPTER_DURATION_MINUTES } from "./resources";
 import type {
   ChapterState,
@@ -174,13 +175,13 @@ function emptyRecord<T>(make: () => T): Record<DeviceAppId, T> {
   return record;
 }
 
-function actionView(state: ChapterState, scenario: ScenarioDefinition, itemState: DeviceItemState, action: DeviceItemActionDef): DeviceActionView {
+function actionView(state: ChapterState, scenario: ScenarioDefinition, itemId: string, itemState: DeviceItemState, action: DeviceItemActionDef): DeviceActionView {
   const cashCost = action.cashCost ?? 0;
   const timeCost = action.timeCostMinutes ?? 0;
   let blocked: ActionBlock | null = null;
   if (action.once === true && itemState.done.includes(action.id)) blocked = "done";
   else if (!evaluateConditions(action.requires, state, scenario)) blocked = "locked";
-  else if (cashCost > 0 && action.allowDebt !== true && state.resources.cash < cashCost) blocked = "cash";
+  else if (cashCost > 0 && action.allowDebt !== true && cashForDeviceAction(state, itemId, action.id) < cashCost) blocked = "cash";
   else if (timeCost > 0 && state.resources.timeMinutes <= 0) blocked = "time";
   else if (action.callId !== undefined && (state.call.current !== null || state.conversation !== null)) blocked = "call";
   return {
@@ -238,7 +239,7 @@ function itemView(state: ChapterState, scenario: ScenarioDefinition, item: Devic
     amount: item.amount ?? null,
     actions: (item.actions ?? [])
       .filter((action) => evaluateConditions(action.visibleWhen, state, scenario))
-      .map((action) => actionView(state, scenario, itemState, action)),
+      .map((action) => actionView(state, scenario, item.id, itemState, action)),
     conversation: conversationView(item, itemState),
     figures: figuresView(state, scenario, item),
   };

@@ -15,7 +15,7 @@
 // A rejected action returns the same state object, `accepted: false` and a non-empty reason.
 
 import {
-  hasSaigonDogOutcome, isSaigonDogAmount, SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL, SAIGON_DOG_LEDGER_ID,
+  cashForDeviceAction, hasSaigonDogOutcome, isSaigonDogAmount, SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL, SAIGON_DOG_LEDGER_ID,
 } from "./saigonDogLedger";
 import { CHAPTER_1_SCENARIO } from "./chapter1/scenario";
 import {
@@ -877,7 +877,7 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
         return reject(REASONS.itemActionUnavailable);
       }
       const cashCost = def.cashCost ?? 0;
-      if (cashCost > 0 && def.allowDebt !== true && state.resources.cash < cashCost) return reject(REASONS.notEnoughCash);
+      if (cashCost > 0 && def.allowDebt !== true && cashForDeviceAction(state, item.id, def.id) < cashCost) return reject(REASONS.notEnoughCash);
       const timeCost = def.timeCostMinutes ?? 0;
       if (timeCost > 0 && state.resources.timeMinutes <= 0) return reject(REASONS.timeIsUp);
       if (timeCost > state.resources.timeMinutes) return reject(REASONS.notEnoughTimeForAction);
