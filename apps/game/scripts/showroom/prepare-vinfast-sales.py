@@ -96,47 +96,49 @@ def build_action(label,length):
         a=2*math.pi*t
         walking=label=="Walk"
         talking=label=="Talk"
-        sway=.011*math.cos(a) if walking else .002*math.sin(a)
-        drop=-.046-.012*math.cos(2*a) if walking else -.011+.0017*math.sin(2*a)
+        sway=.0038*math.cos(a) if walking else .002*math.sin(a)
+        drop=-.023-.004*math.cos(2*a) if walking else -.011+.0017*math.sin(2*a)
         world={}
         angles={}
         yaw={}
         translations={"Hips":Vector((sway,0,drop))}
-        angles["Spine"]=Vector((0,-.09,1)) if walking else Vector((.016*math.cos(a),-.015,1))
+        angles["Spine"]=Vector((0,-.035,1)) if walking else Vector((.016*math.cos(a),-.015,1))
         angles["Chest"]=Vector((.022*math.sin(a),-.043,1))
-        yaw["Chest"]=(.12 if walking else .055)*math.sin(a)
-        yaw["Head"]=(-.066 if walking else (.12 if talking else .075))*math.sin(a+.45)
+        yaw["Chest"]=(.037 if walking else .055)*math.sin(a)
+        yaw["Head"]=(-.026 if walking else (.12 if talking else .075))*math.sin(a+.45)
         for side,s in [("L",1),("R",-1)]:
             phase=(t+(0 if s==1 else .5))%1
             vx=math.sin(2*math.pi*phase)
             # Preserve the stride gestures, but keep both hands at the skirt seams
             # during standing/ambient conversation instead of raising a wrist.
-            f=(-.025+.42*vx) if walking else -.038
-            angles["Arm"+side]=Vector((s*(.17 if walking else .125),f,-1))
-            fore=f-.18-.07*abs(vx) if walking else -.092
-            angles["ForeArm"+side]=Vector((s*(.06 if walking else .026),fore,-1))
+            f=(-.025+.13*vx) if walking else -.038
+            angles["Arm"+side]=Vector((s*(.12 if walking else .125),f,-1))
+            fore=f-.075-.015*abs(vx) if walking else -.092
+            angles["ForeArm"+side]=Vector((s*.026,fore,-1))
             angles["Hand"+side]=angles["ForeArm"+side].copy()
             if not walking:
                 angles["Hand"+side]=Vector((s*.025,-.016,-1))
             if walking:
-                if phase < .63:
-                    step=phase/.63
-                    stride=-.177+.372*step
-                    lift=.008
-                    pitch=.17*smooth(.74,1,step)-.13*(1-smooth(0,.36,step))
+                # A pair of compact steps in heels. At character scale the .342 m
+                # rearward stance travel covers 62% of the runtime's .79 m cycle.
+                if phase < .62:
+                    step=phase/.62
+                    stride=-.171+.342*step
+                    lift=.002
+                    pitch=.05*smooth(.76,1,step)-.035*(1-smooth(0,.30,step))
                 else:
-                    step=(phase-.63)/.37
-                    stride=.195-.372*smooth(0,1,step)
-                    lift=.008+.100*math.sin(math.pi*step)**1.2
-                    pitch=.17*(1-step)-.13*step
+                    step=(phase-.62)/.38
+                    stride=.171-.342*smooth(0,1,step)
+                    lift=.002+.039*math.sin(math.pi*step)**1.2
+                    pitch=.05*(1-step)-.035*step
             else:
                 stride=.0025
                 lift=0
                 pitch=0
             hip=Vector((s*.103+sway,.006,.593+drop))
-            ankle=Vector((s*(.111 if walking else .045),stride,.091+lift))
+            ankle=Vector((s*(.055 if walking else .045),stride,.091+lift))
             v=ankle-hip
-            d=min(v.length,.499 if walking else .502)
+            d=min(v.length,.502)
             v.normalize()
             plane=Vector((0,-1,0))
             plane=(plane-v*plane.dot(v)).normalized()

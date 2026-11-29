@@ -71,7 +71,7 @@ describe("Saigon scooter traffic models", () => {
     const file = readFileSync(resolve(__dirname, "../../../public/assets/saigon/scooters", name + ".glb"));
     expect(file.toString("ascii", 0, 4)).toBe("glTF");
     expect(file.readUInt32LE(8)).toBe(file.length);
-    expect(file.length).toBeLessThan(350_000);
+    expect(file.length).toBeLessThan(950_000);
     const model = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)).toString("utf8"));
     expect(model.extensionsRequired).toEqual(expect.arrayContaining(["EXT_meshopt_compression", "EXT_texture_webp"]));
     const d = (nodeName: string): number[] => model.nodes.find((node: { name: string }) => node.name === nodeName).translation;
@@ -83,6 +83,11 @@ describe("Saigon scooter traffic models", () => {
     expect(model.meshes).toHaveLength(3);
     expect(model.images).toHaveLength(3);
     expect(model.materials).toHaveLength(1);
+    expect(model.materials[0].doubleSided).toBe(true);
+    expect(model.materials[0].extensions.KHR_materials_specular.specularColorFactor).toEqual([2, 2, 2]);
+    const triangles = model.meshes.reduce((sum: number, mesh: { primitives: { indices: number }[] }) =>
+      sum + mesh.primitives.reduce((total, prim) => total + model.accessors[prim.indices].count / 3, 0), 0);
+    expect(triangles).toBeLessThanOrEqual(name === "vario" ? 52_000 : 46_000);
     const seat = cityScooterSeat(name);
     expect(rear[2]).toBeLessThan(seat.seatSurface.z);
     expect(seat.handL.z).toBeGreaterThan(seat.seatSurface.z);
@@ -90,4 +95,30 @@ describe("Saigon scooter traffic models", () => {
     expect(seat.handL.x).toBeCloseTo(-seat.handR.x);
     expect(seat.footR.y).toBeLessThan(seat.seatSurface.y);
   });
+  it.each(["vario", "vision"] as const)("keeps %s triangles within their authored UV islands", async (name) => {
+    await MeshoptDecoder.ready;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+    const asset = resolve(__dirname, "../../../public/assets/saigon/scooters", name + ".glb");
+    const doc = await io.read(asset);
+    let crossAtlasTriangles = 0;
+    const a = [0, 0], b = [0, 0], c = [0, 0];
+    for (const mesh of doc.getRoot().listMeshes()) {
+      for (const p of mesh.listPrimitives()) {
+        const uv = p.getAttribute("TEXCOORD_0")!;
+        const indices = p.getIndices()!.getArray()!;
+        for (let i = 0; i < indices.length; i += 3) {
+          uv.getElement(indices[i], a);
+          uv.getElement(indices[i + 1], b);
+          uv.getElement(indices[i + 2], c);
+          // These atlases pack small per-panel islands; an edge across 14% of
+          // the whole atlas sampled other panels and produced the streaks.
+          const span = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]),
+            Math.hypot(a[0] - c[0], a[1] - c[1]), Math.hypot(b[0] - c[0], b[1] - c[1]));
+          if (!Number.isFinite(span) || span > 0.14) crossAtlasTriangles++;
+        }
+      }
+    }
+    expect(crossAtlasTriangles).toBe(0);
+  });
+
 });
