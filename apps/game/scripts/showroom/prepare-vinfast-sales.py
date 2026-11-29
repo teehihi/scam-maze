@@ -90,17 +90,22 @@ bpy.context.scene.render.fps=fps
 rig.animation_data_create()
 # Half the cycle is offset between feet. Keep the shoe centers nearly on a
 # single track, but leave room for the heel meshes to pass without clipping.
+WALK_STANCE=.54
+WALK_HALF_TRAVEL=.149
+
 def walk_feet(phase, sign):
-    if phase < .62:
-        step=phase/.62
-        return Vector((sign*.036, -.171+.342*step, .092)), .045*smooth(.76,1,step)-.04*(1-smooth(0,.32,step))
-    step=(phase-.62)/.38
-    raise_foot=math.sin(math.pi*step)
-    return Vector((sign*(.036+.007*raise_foot), .171-.342*smooth(0,1,step), .092+.024*raise_foot)), .045*(1-step)-.04*step
+    if phase < WALK_STANCE:
+        step=phase/WALK_STANCE
+        return Vector((sign*.036, WALK_HALF_TRAVEL*(2*step-1), .092)), .035*smooth(.80,1,step)-.03*(1-smooth(0,.28,step))
+    step=(phase-WALK_STANCE)/(1-WALK_STANCE)
+    lift=math.sin(math.pi*step)
+    # Keep heel clearance low. The knee follows the swing without drawing
+    # the whole leg up when the next heel is about to strike.
+    return Vector((sign*(.036+.007*lift), WALK_HALF_TRAVEL*(1-2*smooth(0,1,step)), .092+.011*lift)), .035*(1-step)-.03*step
 
 WALK_THIGH=math.dist((.103,.006,.593),(.092,.002,.376))
 WALK_SHIN=math.dist((.092,.002,.376),(.111,.002,.091))
-WALK_REACH=WALK_THIGH+WALK_SHIN-.0014
+WALK_REACH=WALK_THIGH+WALK_SHIN-.00009
 
 def build_action(label,length):
     action=bpy.data.actions.new(label)
@@ -110,22 +115,25 @@ def build_action(label,length):
         a=2*math.pi*t
         walking=label=="Walk"
         talking=label=="Talk"
-        sway=.007*math.sin(a) if walking else .002*math.sin(a)
+        sway=.004*math.sin(a) if walking else .002*math.sin(a)
         drop=-.011+.0017*math.sin(2*a)
+        hip_forward=0
         if walking:
             feet={sign:walk_feet((t+(0 if sign==1 else .5))%1,sign) for sign in (1,-1)}
-            # Lift the pelvis to the maximum reach of the longer leg. The support
-            # leg stays straight under the load instead of permanently crouching.
+            # Keep the pelvis centered between both feet as the weight transfers.
+            # Otherwise the trailing foot can pull the pelvis low and bend the
+            # other knee when the leading heel hits the floor.
+            hip_forward=(feet[1][0].y+feet[-1][0].y)*.5-.006
             max_hip=[]
             for sign,(ankle,_) in feet.items():
                 dx=ankle.x-(sign*.103+sway)
-                dy=ankle.y-.006
+                dy=ankle.y-(.006+hip_forward)
                 max_hip.append(ankle.z+math.sqrt(max(0,WALK_REACH**2-dx*dx-dy*dy)))
             drop=min(max_hip)-.593
         world={}
         angles={}
         yaw={}
-        translations={"Hips":Vector((sway,0,drop))}
+        translations={"Hips":Vector((sway,hip_forward,drop))}
         angles["Spine"]=Vector((0,-.006,1)) if walking else Vector((.016*math.cos(a),-.015,1))
         angles["Chest"]=Vector((.011*math.sin(a),-.008,1)) if walking else Vector((.022*math.sin(a),-.043,1))
         yaw["Chest"]=(.037 if walking else .055)*math.sin(a)
@@ -148,7 +156,7 @@ def build_action(label,length):
             else:
                 ankle,pitch=Vector((s*.045,.0025,.091)),0
                 ll,rr=.218,.286
-            hip=Vector((s*.103+sway,.006,.593+drop))
+            hip=Vector((s*.103+sway,.006+hip_forward,.593+drop))
             v=ankle-hip
             d=min(v.length,WALK_REACH if walking else .502)
             v.normalize()
