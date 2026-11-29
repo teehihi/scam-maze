@@ -12,6 +12,7 @@ import { mountCityShowroom } from "./cityShowroom";
 import { mountCityPetrolimex } from "./cityPetrolimex";
 import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
 import { addCityCrosswalkVisuals, extendTrafficGraph, spawnCityVehicles } from "./cityTraffic";
+import { installCityMotoTurnGuard } from "./cityMotoTurnGuard";
 import { addCityPedestrianPopulation, type CityPedestrianPopulation } from "./cityPedestrians";
 import type * as THREE from "three";
 import { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
@@ -127,6 +128,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let vinfast: ReturnType<typeof mountVinfastShowroom> | null = null;
     let vinfastStaff: ReturnType<typeof mountVinfastStaff> | null = null;
     let riderHelmets: ReturnType<typeof mountCityRiderHelmets> | null = null;
+    let restoreMotoTurnGuard: (() => void) | undefined;
     let showroom: ReturnType<typeof mountCityShowroom> = null;
     let cityCrosswalks: THREE.Group | null = null;
     let surfaceOverlay: THREE.Group | null = null;
@@ -413,6 +415,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         if (extension.crosswalkIds.length) {
           cityCrosswalks = addCityCrosswalkVisuals(engine.outdoorRoot, engine.traffic.graph, extension.crosswalkIds, layer.surface?.onSurface);
         }
+        if (cityEnabled && layer.surface) restoreMotoTurnGuard = installCityMotoTurnGuard(engine.traffic, layer.surface.onSurface);
         if (cityEnabled) {
           cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, engine.outdoorRoot, {
             software,
@@ -586,6 +589,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       petrolimex?.dispose();
       showroom?.dispose();
       riderHelmets?.dispose();
+      restoreMotoTurnGuard?.();
       vinfast?.dispose();
       vinfastStaff?.dispose();
       wildlife?.dispose();
