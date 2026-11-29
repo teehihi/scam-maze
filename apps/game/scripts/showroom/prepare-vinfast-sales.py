@@ -88,6 +88,20 @@ rest={b.name:b.matrix_local.copy() for b in armature.bones}
 fps=24
 bpy.context.scene.render.fps=fps
 rig.animation_data_create()
+# Half the cycle is offset between feet. Keep the shoe centers nearly on a
+# single track, but leave room for the heel meshes to pass without clipping.
+def walk_feet(phase, sign):
+    if phase < .62:
+        step=phase/.62
+        return Vector((sign*.036, -.171+.342*step, .092)), .045*smooth(.76,1,step)-.04*(1-smooth(0,.32,step))
+    step=(phase-.62)/.38
+    raise_foot=math.sin(math.pi*step)
+    return Vector((sign*(.036+.007*raise_foot), .171-.342*smooth(0,1,step), .092+.024*raise_foot)), .045*(1-step)-.04*step
+
+WALK_THIGH=math.dist((.103,.006,.593),(.092,.002,.376))
+WALK_SHIN=math.dist((.092,.002,.376),(.111,.002,.091))
+WALK_REACH=WALK_THIGH+WALK_SHIN-.0014
+
 def build_action(label,length):
     action=bpy.data.actions.new(label)
     rig.animation_data.action=action
@@ -96,14 +110,24 @@ def build_action(label,length):
         a=2*math.pi*t
         walking=label=="Walk"
         talking=label=="Talk"
-        sway=.0038*math.cos(a) if walking else .002*math.sin(a)
-        drop=-.023-.004*math.cos(2*a) if walking else -.011+.0017*math.sin(2*a)
+        sway=.007*math.sin(a) if walking else .002*math.sin(a)
+        drop=-.011+.0017*math.sin(2*a)
+        if walking:
+            feet={sign:walk_feet((t+(0 if sign==1 else .5))%1,sign) for sign in (1,-1)}
+            # Lift the pelvis to the maximum reach of the longer leg. The support
+            # leg stays straight under the load instead of permanently crouching.
+            max_hip=[]
+            for sign,(ankle,_) in feet.items():
+                dx=ankle.x-(sign*.103+sway)
+                dy=ankle.y-.006
+                max_hip.append(ankle.z+math.sqrt(max(0,WALK_REACH**2-dx*dx-dy*dy)))
+            drop=min(max_hip)-.593
         world={}
         angles={}
         yaw={}
         translations={"Hips":Vector((sway,0,drop))}
-        angles["Spine"]=Vector((0,-.035,1)) if walking else Vector((.016*math.cos(a),-.015,1))
-        angles["Chest"]=Vector((.022*math.sin(a),-.043,1))
+        angles["Spine"]=Vector((0,-.006,1)) if walking else Vector((.016*math.cos(a),-.015,1))
+        angles["Chest"]=Vector((.011*math.sin(a),-.008,1)) if walking else Vector((.022*math.sin(a),-.043,1))
         yaw["Chest"]=(.037 if walking else .055)*math.sin(a)
         yaw["Head"]=(-.026 if walking else (.12 if talking else .075))*math.sin(a+.45)
         for side,s in [("L",1),("R",-1)]:
@@ -119,30 +143,17 @@ def build_action(label,length):
             if not walking:
                 angles["Hand"+side]=Vector((s*.025,-.016,-1))
             if walking:
-                # A pair of compact steps in heels. At character scale the .342 m
-                # rearward stance travel covers 62% of the runtime's .79 m cycle.
-                if phase < .62:
-                    step=phase/.62
-                    stride=-.171+.342*step
-                    lift=.002
-                    pitch=.05*smooth(.76,1,step)-.035*(1-smooth(0,.30,step))
-                else:
-                    step=(phase-.62)/.38
-                    stride=.171-.342*smooth(0,1,step)
-                    lift=.002+.039*math.sin(math.pi*step)**1.2
-                    pitch=.05*(1-step)-.035*step
+                ankle,pitch=feet[s]
+                ll,rr=WALK_THIGH,WALK_SHIN
             else:
-                stride=.0025
-                lift=0
-                pitch=0
+                ankle,pitch=Vector((s*.045,.0025,.091)),0
+                ll,rr=.218,.286
             hip=Vector((s*.103+sway,.006,.593+drop))
-            ankle=Vector((s*(.055 if walking else .045),stride,.091+lift))
             v=ankle-hip
-            d=min(v.length,.502)
+            d=min(v.length,WALK_REACH if walking else .502)
             v.normalize()
             plane=Vector((0,-1,0))
             plane=(plane-v*plane.dot(v)).normalized()
-            ll,rr=.218,.286
             projection=(ll*ll-rr*rr+d*d)/(2*d)
             knee=hip+v*projection+plane*math.sqrt(max(.000001,ll*ll-projection**2))
             angles["Thigh"+side]=knee-hip
