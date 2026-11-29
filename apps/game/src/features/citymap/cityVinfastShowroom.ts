@@ -24,7 +24,7 @@ function wordmark(p:CanvasRenderingContext2D,x:number,y:number,w:number,h:number
   p.fillStyle=metal; p.fill(v,"evenodd"); p.restore();
 }
 
-function facadeMap(kind:"front"|"pylon"|"interior"|"card", label = "") {
+function facadeMap(kind:"front"|"interior"|"card", label = "") {
   if (kind==="front") return canvasMap(1536,160,(p,w,h)=>{
     const grad=p.createLinearGradient(0,0,0,h);grad.addColorStop(0,"#7390ae");grad.addColorStop(.98,"#3d5672");
     p.fillStyle=grad;p.fillRect(0,0,w,h);p.fillStyle="#2358b5";p.beginPath();p.moveTo(0,0);p.lineTo(378,0);p.lineTo(311,h);p.lineTo(0,h);p.closePath();p.fill();
@@ -33,12 +33,6 @@ function facadeMap(kind:"front"|"pylon"|"interior"|"card", label = "") {
     wordmark(p,123,28,118,96);
     p.textBaseline="middle";p.fillStyle="#f1f6ff";p.font="600 32px Arial";p.fillText("ĐẠI LỘ 3/2",421,90);
     p.font="bold 69px Arial";p.shadowColor="#112438";p.shadowBlur=5;p.shadowOffsetY=4;p.fillText("V I N F A S T",875,88,602);
-  });
-  if (kind==="pylon") return canvasMap(224,850,(p,w,h)=>{
-    p.fillStyle="#eef3f6";p.fillRect(0,0,w,h);p.fillStyle="#2358b5";p.fillRect(0,0,14,h);p.fillRect(0,h-76,w,76);
-    wordmark(p,43,49,139,94);
-    p.fillStyle="#315c90";p.font="bold 47px Arial";p.textAlign="center";
-    [..."VINFAST"].forEach((ch,i)=>p.fillText(ch,w/2,260+i*68));
   });
   if (kind==="interior") return canvasMap(1024,360,(p,w,h)=>{
     const tint=p.createLinearGradient(0,0,0,h);tint.addColorStop(0,"#e2ebf2");tint.addColorStop(1,"#829cb8");
@@ -125,7 +119,7 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
     depthWrite:false,side:T.DoubleSide,clearcoat:.7});
   const paleGlass=new T.MeshBasicMaterial({color:"#c3def4",transparent:true,opacity:.08,depthWrite:false,side:T.DoubleSide});
   const panel=(t:T.Texture,emissive:number)=>new T.MeshStandardMaterial({map:texture(t),emissiveMap:t,emissive:"#dbeaff",emissiveIntensity:emissive,roughness:.58,side:T.DoubleSide});
-  const fascia=panel(facadeMap("front"),.19), pylon=panel(facadeMap("pylon"),.12), interiorSign=panel(facadeMap("interior"),.27);
+  const fascia=panel(facadeMap("front"),.19), interiorSign=panel(facadeMap("interior"),.27);
   const slabMap=texture(new T.TextureLoader().load(asset("testbus/ow/images/drive-look/slab-map.webp")));
   slabMap.colorSpace=T.SRGBColorSpace;slabMap.wrapS=slabMap.wrapT=T.RepeatWrapping;slabMap.repeat.set(10,3);
   const apron=new T.MeshStandardMaterial({color:"#bec7cd", map:slabMap, roughness:.88});
@@ -212,12 +206,55 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
   box(silver,deskX-.66,1.16,deskZ,.12,.23,.10);
   register({x0:deskX-1.77,x1:deskX+1.77,z0:deskZ-.48,z1:deskZ+.48});
 
-  const pylonX=B.x1-.61,pylonZ=LOT.z0+.58;
-  box(charcoal,pylonX,.125,pylonZ,.82,.25,.72);
-  box(blue,pylonX,2.33,pylonZ,.71,4.38,.235);
-  vertical(pylon,pylonX,2.35,pylonZ-.123,.65,4.23,Math.PI);
-  vertical(pylon,pylonX,2.35,pylonZ+.123,.65,4.23);
-  register({x0:pylonX-.41,x1:pylonX+.41,z0:pylonZ-.36,z1:pylonZ+.36});
+  // Independent main roadside monument, proportioned above the fascia like the reference.
+  const pylonX=B.x1-1.86, pylonZ=LOT.z0+.70;
+  const pylonW=1.24, pylonH=7.53, pylonY=.50, pylonD=.45;
+  const pylonBlue=color("#2a53ac",.43,.17);
+  const pylonWhite=color("#edf3f7",.48,.10);
+  const chrome=new T.MeshStandardMaterial({color:"#6a8cac",roughness:.29,metalness:.35,
+    emissive:"#4979aa",emissiveIntensity:.10});
+  const edge=new T.MeshStandardMaterial({color:"#fafcff",roughness:.41,
+    emissive:"#cde1ff",emissiveIntensity:.12});
+  const textMap=texture(canvasMap(350,1536,(ctx,w,h)=>{
+    const metal=ctx.createLinearGradient(0,0,0,h);
+    metal.addColorStop(0,"#396184");metal.addColorStop(.37,"#6c8aa4");
+    metal.addColorStop(.55,"#385a7d");metal.addColorStop(1,"#426a91");
+    ctx.translate(w/2,h/2);ctx.rotate(-Math.PI/2);
+    ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="bold 228px Arial, sans-serif";
+    ctx.lineWidth=5;ctx.strokeStyle="#edf6ff";ctx.strokeText("V I N F A S T",0,0,h-50);
+    ctx.shadowColor="#1b3953";ctx.shadowBlur=8;ctx.shadowOffsetY=7;
+    ctx.fillStyle=metal;ctx.fillText("V I N F A S T",0,0,h-50);
+  }));
+  const towerType=new T.MeshStandardMaterial({map:textMap,emissiveMap:textMap,emissive:"#a3c5ff",
+    emissiveIntensity:.10,roughness:.46,transparent:true,depthWrite:false,alphaTest:.28});
+  function shell(w:number,h:number,d:number,r:number) {
+    const x=w/2;
+    const s=new T.Shape();s.moveTo(-x+r,0);
+    s.lineTo(x-r,0);s.quadraticCurveTo(x,0,x,r);s.lineTo(x,h-r);
+    s.quadraticCurveTo(x,h,x-r,h);s.lineTo(-x+r,h);s.quadraticCurveTo(-x,h,-x,h-r);
+    s.lineTo(-x,r);s.quadraticCurveTo(-x,0,-x+r,0);
+    return new T.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelSegments:2,bevelSize:.014,bevelThickness:.012,curveSegments:7});
+  }
+  function buildBadge() {
+    // Raised chrome wings; the top branding casts a real edge silhouette.
+    const badge=new T.Shape();
+    const points=[[-.43,.27],[-.30,.201],[-.061,-.041],[0,-.127],[.061,-.041],[.30,.201],[.43,.27],
+      [.26,.016],[.064,-.227],[0,-.266],[-.064,-.227],[-.26,.016]];
+    points.forEach(([x,y],i)=>i?badge.lineTo(x,y):badge.moveTo(x,y));badge.closePath();
+    return new T.ExtrudeGeometry(badge,{depth:.060,bevelEnabled:true,bevelSize:.024,bevelThickness:.017,bevelSegments:2});
+  }
+  box(charcoal,pylonX,.11,pylonZ,1.38,.22,.95);
+  box(pylonBlue,pylonX,.40,pylonZ,.94,.52,.53);
+  add(shell(pylonW,pylonH,pylonD,.28),pylonBlue,pylonX,pylonY,pylonZ-pylonD/2);
+  for(const side of [-1,1]){
+    const yaw=side<0?Math.PI:0, z=pylonZ+side*(pylonD/2+.004);
+    add(shell(pylonW-.024,pylonH-.024,.038,.272),edge,pylonX,pylonY+.012,z,0,yaw);
+    add(shell(pylonW-.116,pylonH-.102,.017,.233),pylonWhite,pylonX,pylonY+.048,z+side*.045,0,yaw);
+    add(buildBadge(),chrome,pylonX,pylonY+pylonH-1.10,z+side*.074,0,yaw);
+    box(pylonBlue,pylonX,pylonY+pylonH-1.71,z+side*.086,.91,.045,.024);
+    vertical(towerType,pylonX,pylonY+2.88,z+side*.092,.82,4.55,yaw);
+  }
+  register({x0:pylonX-.69,x1:pylonX+.69,z0:pylonZ-.475,z1:pylonZ+.475});
 
   const contacts=texture(canvasMap(64,64,(p,w,h)=>{
     const g=p.createRadialGradient(w/2,h/2,8,w/2,h/2,32);
@@ -241,6 +278,7 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
     o.receiveShadow=!software&&material!==glass&&material!==paleGlass&&material!==lamp;
     o.castShadow=!software&&(material===roof||material===backwall);
     if(material===glass||material===paleGlass)o.name="vinfast-glazing";
+    if(material===pylonBlue)o.name="vinfast-monument-blue-shell";
     body.add(o);
   }
   const lighting=new T.Group();lighting.name="vinfast-interior-lighting";root.add(lighting);
@@ -292,7 +330,9 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
       lamp.emissiveIntensity=.63+night*.80;
       fascia.emissiveIntensity=.17+night*.66;
       interiorSign.emissiveIntensity=.23+night*.65;
-      pylon.emissiveIntensity=.13+night*.58;
+      chrome.emissiveIntensity=.10+night*.46;
+      edge.emissiveIntensity=.12+night*.43;
+      towerType.emissiveIntensity=.10+night*.57;
     },
     dispose(){
       gone=true;restoreRain();root.removeFromParent();disposeVehicles(display);
