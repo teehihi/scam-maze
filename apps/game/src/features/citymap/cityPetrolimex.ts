@@ -26,8 +26,8 @@ function brandTexture(kind:"canopy"|"pylon"|"pump"|"office"|"warning") {
   c.height=kind==="canopy"?128:kind==="pylon"?768:256;
   const p=c.getContext("2d")!;
   const w=c.width,h=c.height;
-  const text=(s:string,x:number,y:number,n:number,color:string,weight=700)=>{
-    p.font=`${weight} ${n}px Arial, sans-serif`; p.fillStyle=color; p.textBaseline="middle";p.fillText(s,x,y);
+  const text=(s:string,x:number,y:number,n:number,color:string,weight=700,maxWidth?:number)=>{
+    p.font=`${weight} ${n}px Arial, sans-serif`; p.fillStyle=color; p.textBaseline="middle";p.fillText(s,x,y,maxWidth);
   };
   const mark=(x:number,y:number,scale:number)=>{
     p.save(); p.translate(x,y);p.scale(scale,scale);
@@ -43,8 +43,8 @@ function brandTexture(kind:"canopy"|"pylon"|"pump"|"office"|"warning") {
     mark(128,44,1.72);text("PETROLIMEX",37,195,44,BLUE,800);
     text("CỬA HÀNG XĂNG DẦU",32,274,25,BLUE);
     p.fillStyle=ORANGE;p.fillRect(0,344,w,22);
-    ["RON 95-III","E5 RON 92-II","DẦU DO"].forEach((s,i)=>{
-      p.fillStyle="#17344d";p.fillRect(29,402+103*i,326,75);text(s,50,440+103*i,34,"#fcfdf8");
+    ["E10 RON 95III","E5 RON 92-II","DẦU DO"].forEach((s,i)=>{
+      p.fillStyle="#17344d";p.fillRect(29,402+103*i,326,75);text(s,50,440+103*i,34,"#fcfdf8",700,284);
     });
   } else if(kind==="pump"){
     p.fillStyle="#e7eae7";p.fillRect(0,0,w,h);
