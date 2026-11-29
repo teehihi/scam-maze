@@ -110,9 +110,6 @@ interface ResidentVisual {
   moving: boolean;
 }
 
-const CLOTHES = ["#a84432", "#355a72", "#7a5a43", "#55775b", "#49475b", "#b28a45", "#d4d1c5", "#793e60", "#567d8f"];
-const TROUSERS = ["#343a43", "#4b4841", "#555c63", "#373a35", "#62544b", "#343a57"];
-const SKIN = ["#f0c5a0", "#d9a47e", "#bd825d", "#e2b38d", "#a96d4c"];
 
 function hash(value: string | number): number {
   const text = String(value);
@@ -416,7 +413,6 @@ export class CityPedestrianPopulation {
   private readonly traffic: SaigonTrafficManager;
   private readonly presence?: HumanPresenceSystem;
   private readonly agents: SmartPedestrianAgent[];
-  private readonly instanceMeshes: THREE.InstancedMesh[] = [];
   private readonly collisionRoot = new THREE.Group();
   private readonly realNpcVisuals = new Map<string, ResidentVisual>();
   private residentTemplates: ResidentTemplate[] = [];
@@ -426,9 +422,6 @@ export class CityPedestrianPopulation {
   private readonly presenceProxies = new Map<string, PresenceProxy>();
   private readonly visibleIds = new Set<string>();
   private readonly seeds = new Map<string, number>();
-  private readonly dummy = new THREE.Object3D();
-  private readonly color = new THREE.Color();
-  private time = 0;
   private disposed = false;
 
   constructor(
@@ -455,7 +448,6 @@ export class CityPedestrianPopulation {
       this.seeds.set(spawn.id, spawn.seed);
       return this.traffic.pedestrians.registerSidewalkWalker(spawn);
     });
-    this.createInstancedVisuals(this.software);
     parent.add(this.root);
     if (this.npcVisualsEnabled) void this.loadResidentTemplates();
   }
@@ -482,7 +474,6 @@ export class CityPedestrianPopulation {
 
   update(dt: number, cameraX: number, cameraZ: number): void {
     if (this.disposed) return;
-    this.time += Math.min(0.05, Math.max(0, dt));
     const visible: SmartPedestrianAgent[] = [];
     const distances = new Map<string, number>();
 
@@ -498,11 +489,12 @@ export class CityPedestrianPopulation {
       } else {
         this.visibleIds.delete(agent.id);
       }
-      this.updatePresenceProxy(agent, distanceSq);
     }
 
     this.updateResidentVisuals(visible, distances, dt);
-    this.writeInstances(visible.filter((agent) => !this.realNpcVisuals.has(agent.id)));
+    for (const agent of this.agents) {
+      this.updatePresenceProxy(agent, this.realNpcVisuals.has(agent.id) ? distances.get(agent.id) ?? Infinity : Infinity);
+    }
     if (this.presenceProxies.size) this.root.updateMatrixWorld(true);
   }
 
@@ -522,11 +514,6 @@ export class CityPedestrianPopulation {
     for (const template of this.residentTemplates) disposeScene(template.scene);
     this.residentTemplates = [];
     this.traffic.pedestrians.registerStaticObstacles([]);
-    for (const mesh of this.instanceMeshes) {
-      mesh.geometry.dispose();
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      materials.forEach((material) => material.dispose());
-    }
     this.root.removeFromParent();
     this.root.clear();
   }
@@ -564,7 +551,7 @@ export class CityPedestrianPopulation {
       templates.push({ key: asset.key, vendor: asset.vendor, scene: gltf.scene, animations: gltf.animations, clips });
     }
     if (!templates.length) {
-      console.warn("[citymap] không có resident GLB nào tải được; giữ crowd instanced làm fallback");
+      console.warn("[citymap] không có resident GLB nào tải được; ẩn nhân vật thay vì dựng khối");
       return;
     }
     this.residentTemplates = templates;
@@ -667,109 +654,6 @@ export class CityPedestrianPopulation {
       walkSpeed: Math.max(0.25, template.clips.walkSpeedAt(targetHeight)),
       moving: false,
     };
-  }
-
-  private createInstancedVisuals(software: boolean): void {
-    const count = this.agents.length;
-    if (!count) return;
-    const torsoGeometry = new THREE.CapsuleGeometry(0.17, 0.38, 3, 7);
-    const headGeometry = new THREE.SphereGeometry(0.105, 9, 7);
-    const legGeometry = new THREE.CapsuleGeometry(0.055, 0.44, 3, 6);
-    const armGeometry = new THREE.CapsuleGeometry(0.043, 0.38, 3, 6);
-    const torsoMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
-    const headMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0 });
-    const pantsMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-    const armMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
-    const torso = new THREE.InstancedMesh(torsoGeometry, torsoMaterial, count);
-    const head = new THREE.InstancedMesh(headGeometry, headMaterial, count);
-    const legs = new THREE.InstancedMesh(legGeometry, pantsMaterial, count * 2);
-    const arms = new THREE.InstancedMesh(armGeometry, armMaterial, count * 2);
-    torso.name = "city-crowd-torsos";
-    head.name = "city-crowd-heads";
-    legs.name = "city-crowd-legs";
-    arms.name = "city-crowd-arms";
-    for (const mesh of [torso, head, legs, arms]) {
-      mesh.frustumCulled = false;
-      mesh.castShadow = !software && mesh === torso;
-      mesh.receiveShadow = false;
-      this.root.add(mesh);
-      this.instanceMeshes.push(mesh);
-    }
-
-    this.writeInstances(this.agents);
-  }
-
-  private writeInstances(agents: readonly SmartPedestrianAgent[]): void {
-    const [torso, head, legs, arms] = this.instanceMeshes;
-    if (!torso || !head || !legs || !arms) return;
-    const stride = new THREE.Vector3();
-    let limbIndex = 0;
-
-    agents.forEach((agent, index) => {
-      const moving = agent.activity === "walking" && agent.speed > 0.12;
-      const seed = this.seeds.get(agent.id) ?? index;
-      torso.setColorAt(index, this.color.set(CLOTHES[seed % CLOTHES.length]));
-      head.setColorAt(index, this.color.set(SKIN[(seed >>> 3) % SKIN.length]));
-      const phase = this.time * (2.4 + agent.speed * 2.2) + (seed % 97) * 0.17;
-      const step = moving ? Math.sin(phase) * 0.34 : 0;
-      const yaw = agent.yaw;
-      const rightX = Math.cos(yaw);
-      const rightZ = -Math.sin(yaw);
-      const forwardX = Math.sin(yaw);
-      const forwardZ = Math.cos(yaw);
-
-      this.dummy.position.set(agent.x, CURB_HEIGHT + 0.99, agent.z);
-      this.dummy.rotation.set(0, yaw, 0);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      torso.setMatrixAt(index, this.dummy.matrix);
-
-      this.dummy.position.set(agent.x, CURB_HEIGHT + 1.48, agent.z);
-      this.dummy.rotation.set(0, yaw, 0);
-      this.dummy.updateMatrix();
-      head.setMatrixAt(index, this.dummy.matrix);
-
-      let armGesture = 0;
-      if (agent.activity === "talking") armGesture = Math.sin(this.time * 2.8 + seed) * 0.2;
-      else if (agent.activity === "vendor") armGesture = Math.sin(this.time * 1.9 + seed) * 0.28;
-      else if (agent.activity === "phone") armGesture = -0.62;
-
-      for (let side = 0; side < 2; side += 1) {
-        const sign = side === 0 ? -1 : 1;
-        const legSwing = side === 0 ? step : -step;
-        stride.set(
-          rightX * sign * 0.095 + forwardX * Math.sin(legSwing) * 0.085,
-          0,
-          rightZ * sign * 0.095 + forwardZ * Math.sin(legSwing) * 0.085,
-        );
-        this.dummy.position.set(agent.x + stride.x, CURB_HEIGHT + 0.275, agent.z + stride.z);
-        this.dummy.rotation.set(legSwing, yaw, 0, "YXZ");
-        this.dummy.scale.set(1, 1, 1);
-        this.dummy.updateMatrix();
-        legs.setColorAt(limbIndex, this.color.set(TROUSERS[(seed >>> 6) % TROUSERS.length]));
-        legs.setMatrixAt(limbIndex, this.dummy.matrix);
-
-        const armSwing = moving ? -legSwing * 0.62 : armGesture;
-        const armZ = agent.activity === "phone" && side === 1 ? 0.12 : 0;
-        stride.set(rightX * sign * 0.22, 0, rightZ * sign * 0.22 + forwardZ * armZ);
-        this.dummy.position.set(agent.x + stride.x, CURB_HEIGHT + 0.98, agent.z + stride.z);
-        this.dummy.rotation.set(armSwing, yaw, side === 0 ? 0.08 : -0.08, "YXZ");
-        this.dummy.scale.set(1, 1, 1);
-        this.dummy.updateMatrix();
-        arms.setColorAt(limbIndex, this.color.set(CLOTHES[seed % CLOTHES.length]));
-        arms.setMatrixAt(limbIndex, this.dummy.matrix);
-        limbIndex += 1;
-      }
-    });
-
-    torso.count = agents.length;
-    head.count = agents.length;
-    legs.count = limbIndex;
-    arms.count = limbIndex;
-    for (const mesh of [torso, head, legs, arms]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
   }
 
   private updatePresenceProxy(agent: SmartPedestrianAgent, distanceSq: number): void {

@@ -9,7 +9,10 @@ const overlaps = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z
 /** Expansion-only detail. Paint and kerbs are sampled against the visible surface, not a bounding box. */
 export function buildCityStreetscape(city: City, surface: CitySurface) {
   const paint: Part[] = [], kerbs: Part[] = [], furniture: Part[] = [], solids: CityRect[] = [];
+  const bins: Array<{x:number;z:number;yaw:number;bounds:CityRect}> = [];
+  const batterySites: Array<{x:number;z:number;yaw:number}> = [];
   const shadeTrees: Array<{x:number;z:number;scale:number}> = [];
+  const existingTrees = city.props.filter((p)=>p.kind==="tree");
   const propClearance = city.props.map((p) => boundsAt(p.x, p.z, p.kind === "moto" || p.kind === "stall" ? 1.8 : 0.85));
   for (const s of surface.segments) {
     const {street, a, ux, uz, length} = s;
@@ -77,16 +80,18 @@ export function buildCityStreetscape(city: City, surface: CitySurface) {
       const walk = sidewalkWidthOf(street);
       if (walk<1.55) continue;
       if (survey) {
-        for (let t=side===1?25:38;t<length-14;t+=31) {
-          const candidates=[t,t+3,t-3,t+6];
+        for (let t=side===1?12:19;t<length-13;t+=18) {
+          const candidates=[t,t+2.5,t-2.5,t+5,t-5];
           for (const at of candidates) {
-            const p=xy(at,side*(half+.94));
+            if(at<7||at>length-11) continue;
+            const p=xy(at,side*(half+.92));
             const bed=boundsAt(p.x,p.z,.59);
             if(!clear(at,4.5)||!surface.onSidewalkFootprint(bed)||surface.intersectsReservation(bed)
               ||propClearance.some((r)=>overlaps(r,bed))
-              ||shadeTrees.some((tree)=>Math.hypot(tree.x-p.x,tree.z-p.z)<14)
+              ||shadeTrees.some((tree)=>Math.hypot(tree.x-p.x,tree.z-p.z)<11)
+              ||existingTrees.some((tree)=>Math.hypot(tree.x-p.x,tree.z-p.z)<4.8)
               ||city.buildings.some((b)=>!b.walkable&&overlaps(b,bed))) continue;
-            shadeTrees.push({...p,scale:1.42+((shadeTrees.length+2)%4)*.14});
+            shadeTrees.push({...p,scale:1.45+((shadeTrees.length+2)%4)*.13});
             solids.push(boundsAt(p.x,p.z,.24));
             furniture.push({...p,y:.173,sx:1.1,sy:.025,sz:1.1,ry,color:"#4f4232"});
             break;
@@ -97,15 +102,23 @@ export function buildCityStreetscape(city: City, surface: CitySurface) {
         const p = xy(t,side*(half+0.34));
         const b = boundsAt(p.x,p.z,0.27);
         if (!clear(t,4) || !surface.onSidewalkFootprint(b) || surface.intersectsReservation(b) ||
-          solids.some((other)=>overlaps(other,b)) || propClearance.some((other)=>overlaps(other,b)) ||
+          solids.some((other)=>overlaps(other,b)) || bins.some((bin)=>overlaps(bin.bounds,b)) || propClearance.some((other)=>overlaps(other,b)) ||
           city.buildings.some((house)=>!house.walkable && overlaps(house,b))) continue;
-        solids.push(b);
-        // Compact curbside bin, with a contrasting lid and recessed opening. Keeps ≥1 m walking clear.
-        furniture.push({ ...p, y:0.17,sx:0.48,sy:0.65,sz:0.48,ry,color:"#355346" },
-          { ...p, y:0.82,sx:0.51,sy:0.075,sz:0.51,ry,color:"#25382d" },
-          { ...xy(t,side*(half+0.12)), y:0.68,sx:0.26,sy:0.095,sz:0.025,ry,color:"#161c18" });
+        bins.push({...p,yaw:ry,bounds:b});
+      }
+      if (survey && side===1 && !batterySites.length) {
+        for (let t=39;t<length-18;t+=7) {
+          const p=xy(t,side*(half+walk-1.14));
+          const bed=boundsAt(p.x,p.z,.95);
+          if(!clear(t,5)||!surface.onSidewalkFootprint(bed)||surface.intersectsReservation(bed)
+            ||propClearance.some((r)=>overlaps(r,bed))||solids.some((r)=>overlaps(r,bed))
+            ||bins.some((bin)=>overlaps(bin.bounds,bed))
+            ||city.buildings.some((b)=>!b.walkable&&overlaps(b,bed))) continue;
+          batterySites.push({...p,yaw:Math.atan2(uz*side,-ux*side)});
+          break;
+        }
       }
     }
   }
-  return {paint,kerbs,furniture,solids,shadeTrees};
+  return {paint,kerbs,furniture,solids,shadeTrees,bins,batterySites};
 }

@@ -15,7 +15,7 @@ import {
   REAL_WORLD_TOWERS,
   inRealWorld,
 } from "./realWorldFootprint";
-import type { City, CityBuilding, CityPropKind, CityRect, CityStreet } from "./cityGen";
+import type { City, CityBuilding, CityRect, CityStreet } from "./cityGen";
 import type { CitySurface } from "./citySurface";
 import {
   CITY_AVENUE_MEDIAN_WIDTH_M,
@@ -149,7 +149,6 @@ const SHOP_COLOR: Record<string, string> = {
 const AWNING = ["#b8452f", "#2f6b7a", "#c2762f", "#3f7a55", "#a8443f"];
 /** Biển dọc (banner) trước cửa hàng: đỏ–xanh–vàng bão hoà, đúng kiểu phố buôn bán. */
 const BANNER = ["#c0392b", "#1f4e79", "#d4a017", "#20694f", "#a12b4a", "#2d6ca8", "#c25a12"];
-const BIKE = ["#22242a", "#2e3440", "#8b1f24", "#1f3f6b", "#c9c9cc", "#3a4a3a", "#6b6f76"];
 const WIRE_SHADES = ["#24262b", "#2b2f36", "#1d2024"];
 
 const hash01 = (n: number): number => {
@@ -255,13 +254,11 @@ export interface BuildCityMeshOptions {
   protectedSolidRects?: readonly CityRect[];
   surface?: CitySurface;
   /** Prop kinds supplied as authored GLB instances by the runtime layer. */
-  modelledPropKinds?: readonly CityPropKind[];
 }
 
 export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): CityMesh => {
   const maxParts = opts.maxParts ?? 120_000;
   const protectedSolidRects = opts.protectedSolidRects ?? [];
-  const modelledPropKinds = new Set(opts.modelledPropKinds ?? []);
   buildSolidBuildingIndex(city.buildings);
   const boxes: Part[] = [];
   const prisms: Part[] = [];
@@ -824,7 +821,10 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     // Q10 shophouse streets have a continuous low-to-mid-rise street wall, not a wall
     // of interchangeable cylindrical towers. Preserve the broader skyline farther back.
     const streetCap = corridorGap < 36 ? 12.2 : corridorGap < 58 ? 16.5 : 22;
-    const heightCap = transitionBuilding ? 9.6 : localQ10Front ? streetCap : Infinity;
+    const frontageVariation = hash01(b.x0 * 4.7 + b.z0 * 2.6);
+    const heightCap = transitionBuilding
+      ? (localQ10Front ? 8.1 + frontageVariation*2.1 : 9.6)
+      : localQ10Front ? streetCap - frontageVariation*2.35 : Infinity;
     const h = Math.min(b.heightM, heightCap);
     const visualFloors = transitionBuilding ? Math.min(b.floors, 3) : Math.min(b.floors, Math.ceil(heightCap / 3.15));
     if (transitionBuilding) transitionLowRiseBuildings += 1;
@@ -852,25 +852,39 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const tile = (Math.floor(hash01(b.x0 * 8.6 + b.z1 * 5.1) * 6) + i * 5) % 6;
           if (localQ10Front && corridorFrontage.length < 1050) {
             const bay = faceWidth / bayCount;
-            const add = (y: number, width: number, hh: number, projection: number, color: string, inset = 0.075) => {
+            const add = (y: number, width: number, hh: number, projection: number, color: string, inset = 0.075, shift = 0) => {
               const out = wallPlane + outDir * (inset + projection/2);
               push(corridorFrontage, alongX
-                ? {x:cx+along,y,z:out,sx:width,sy:hh,sz:projection,color}
-                : {x:out,y,z:cz+along,sx:projection,sy:hh,sz:width,color});
+                ? {x:cx+along+shift,y,z:out,sx:width,sy:hh,sz:projection,color}
+                : {x:out,y,z:cz+along+shift,sx:projection,sy:hh,sz:width,color});
             };
             // Separate units with shallow balcony slabs and well-spaced window reveals;
             // shop awnings are geometry, not additional detail baked into the atlas.
-            if (!secondary && faceHeight > 4.65 && (tile+i)%3!==2) {
-              const canvasColors = ["#747f71","#825e50","#666f79","#887b59"];
-              add(2.75,bay*.84,.10,.75+(tile%3)*.13,canvasColors[(tile+i)%canvasColors.length]);
-              add(2.69,bay*.81,.06,.19,"#424841");
+            const pierTone = ["#baa990","#9da7a0","#8f9c9e","#aea089","#8a8b81","#b1a69b"][tile];
+            const awningTone = ["#667461","#815646","#596b79","#a18856","#526b6a","#796d5f"][tile];
+            add(.10,.12,Math.min(facadeH-.15,faceHeight+1.02),.15,pierTone,.045,-bay*.45);
+            add(.12,bay*.91,.17,.16,"#8b8275");
+            if (faceHeight > 4.65 && (tile+i)%3!==2) {
+              const depth=.74+(tile%3)*.2, trim=secondary ? .78 : 1;
+              add(2.74,bay*.85,.095,depth*trim,awningTone);
+              add(2.67,bay*.81,.075,.12,awningTone,depth*trim-.03);
+              add(2.64,bay*.79,.035,.10,"#53504a",depth*trim-.02);
             }
-            if (faceHeight>5.6) add(faceHeight-.28,bay*.72,.12,.29,"#8f8e81");
-            for (let yy=faceHeight+.55; yy+1.18<facadeH; yy+=2.9) {
-              add(yy,bay*.52,1.15,.095,"#928f83");
-              add(yy+.10,bay*.44,.94,.052,"#3f4b4e",.174);
-              add(yy-.07,bay*.59,.085,.26,"#777971");
+            if (faceHeight>5.6) {
+              add(faceHeight-.31,bay*.66,.115,.30,"#918d82");
+              add(faceHeight+.01,bay*.71,.11,.17,pierTone);
             }
+            for (let yy=faceHeight+.55; yy+1.05<facadeH; yy+=2.9) {
+              add(yy,bay*.52,1.05,.095,pierTone);
+              add(yy+.10,bay*.44,.84,.052,"#3b4849",.174);
+              add(yy+.12,.045,.80,.045,"#888f86",.223);
+              if (tile%3!==1) {
+                add(yy-.08,bay*.59,.09,.31,"#777971");
+                add(yy+.46,bay*.43,.035,.03,"#777971",.24);
+              }
+            }
+            const topBand = facadeH-(.18+(tile%3)*.11);
+            if(topBand>faceHeight+.25) add(topBand,bay*.86,.115,.17,pierTone);
           }
           facadePanels.push({
             x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
@@ -1193,13 +1207,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         box({ x: b.x1 - t / 2, y: h, z: cz, sx: t, sy: 0.34, sz: Math.max(0.2, d - t * 2), color: mixHex(c, "#000000", 0.1) });
       }
     }
-    // bồn nước inox trên mái — chi tiết nhỏ nhưng là "chữ ký" của nhà ống Sài Gòn
-    if (!b.anchor && visualFloors >= 2 && visualFloors <= 6 && w > 3 && d > 3 && !wantGable && hash01(b.x0 * 1.7 + b.z1 * 2.3) > 0.45) {
-      push(drums, {
-        x: b.x0 + w * 0.3, y: h, z: b.z0 + d * 0.66,
-        sx: 0.55, sy: 1.4, sz: 0.55, color: "#c9cdd2",
-      });
-    }
+
   }
 
 
@@ -1207,7 +1215,6 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   // Ảnh tham chiếu phố Phan Tôn (quận 1): bó dây điện võng ngang mặt phố, xe máy dựng kín hai bên hè.
   // Thiếu hai thứ này thì phố chỉ là dãy hộp có cửa sổ.
   let overhead = 0;
-  let bikes = 0;
   const parkedBikeFootprints: Array<{ x: number; z: number; yaw: number; halfLength: number; halfWidth: number }> = [];
   addingFacades = false;
   const PARKED_BIKE_HALF_LENGTH = 0.8;
@@ -1372,22 +1379,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     });
     overhead += 1;
   };
-  const parkBike = (x: number, z: number, ry: number, seed: number) => {
-    if (!parkedBikePlacementClear(x, z, ry)) return;
-    registerParkedBike(x, z, ry);
-    const dx = Math.cos(ry);
-    const dz = -Math.sin(ry);
-    const c = BIKE[Math.floor(hash01(seed) * BIKE.length) % BIKE.length];
-    flatBox({ x, y: 0.44, z, sx: 1.5, sy: 0.32, sz: 0.4, ry, color: c });
-    flatBox({ x: x - dx * 0.12, y: 0.76, z: z - dz * 0.12, sx: 0.72, sy: 0.1, sz: 0.34, ry, color: "#2a2a2e" });
-    flatBox({ x: x + dx * 0.6, y: 0.92, z: z + dz * 0.6, sx: 0.1, sy: 0.46, sz: 0.62, ry, color: "#3a3a41" });
-    for (const k of [-0.62, 0.6]) {
-      push(drums, {
-        x: x + dx * k, y: 0.31, z: z + dz * k,
-        sx: 0.31, sy: 0.1, sz: 0.31, ry, rx: Math.PI / 2, color: "#232327",
-      });
-    }
-    bikes += 1;
+  // Preserve validated parking positions; cityLayer renders only real GLBs at them.
+  const parkBike = (x: number, z: number, ry: number) => {
+    if (parkedBikePlacementClear(x, z, ry)) registerParkedBike(x, z, ry);
   };
 
   for (const s of city.streets) {
@@ -1467,14 +1461,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const px = ax + (bx - ax) * t + Math.sin(ry) * bOff * sideB;
           const pz = az + (bz - az) * t + Math.cos(ry) * bOff * sideB;
           const lean = sideB > 0 ? 0.46 : -0.46;
-          parkBike(px, pz, ry + lean + (hash01(seed + 3) - 0.5) * 0.22, seed);
+          parkBike(px, pz, ry + lean + (hash01(seed + 3) - 0.5) * 0.22);
           if (hash01(seed + 5) > 0.55) {
             const t2 = t + 1.15 / n;
             parkBike(
               ax + (bx - ax) * t2 + Math.sin(ry) * (bOff + 0.1) * sideB,
               az + (bz - az) * t2 + Math.cos(ry) * (bOff + 0.1) * sideB,
               ry + lean + (hash01(seed + 7) - 0.5) * 0.22,
-              seed + 17,
             );
           }
         }
@@ -1530,7 +1523,6 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   // --- cây, cột đèn, vật thể vỉa hè -----------------------------------------------------------
   let props = 0;
   for (const p of city.props) {
-    if (modelledPropKinds.has(p.kind)) continue;
     if (p.kind === "tree") {
       const hh = 3.8 + hash01(p.x + p.z) * 1.4;
       const trunkH = hh * 0.42;
@@ -1559,39 +1551,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       push(details, { x: hx, y: 7.78, z: hz, sx: 0.64, sy: 0.14, sz: 0.34, ry: p.rot, color: "#2a3034" });
       push(details, { x: hx, y: 7.68, z: hz, sx: 0.52, sy: 0.06, sz: 0.24, ry: p.rot, color: "#ffdca4" });
       props += 1;
-    } else if (p.kind === "stall") {
-      flatBox({ x: p.x, y: 0, z: p.z, sx: 1.5, sy: 2.1, sz: 1.5, color: "#b06a4a" });
-      flatBox({ x: p.x, y: 2.1, z: p.z, sx: 2.1, sy: 0.16, sz: 2.1, color: "#c94f3a" });
-      props += 1;
-    } else if (p.kind === "moto") {
-      flatBox({ x: p.x, y: 0, z: p.z, sx: 0.8, sy: 1.05, sz: 1.9, ry: p.rot, color: "#5a5f6a" });
-      props += 1;
-    } else if (p.kind === "bin") {
-      // Thùng rác nhựa xanh — đúng màu `binGreen` (0x2c4236) của `saigonProps.ts` bên map chuẩn.
-      push(drums, { x: p.x, y: 0, z: p.z, sx: 0.62, sy: 1.02, sz: 0.62, color: "#2c4236" });
-      props += 1;
-    } else if (p.kind === "sign") {
-      // Biển treo/băng-rôn trước quán: tấm dọc 0,1 m, cao 1,2 m, đặt ở 2,4 m như biển hiệu thật.
-      const c = BANNER[Math.floor(hash01(p.x * 2.3 + p.z * 5.1) * BANNER.length)];
-      push(details, { x: p.x, y: 2.4, z: p.z, sx: 0.12, sy: 1.2, sz: 0.8, ry: hash01(p.z) * 3.14, color: c });
-      props += 1;
-    } else if (p.kind === "shrine") {
-      // Bàn thờ Thổ Địa nhỏ trước cửa — có thật ở gần như mọi căn phố Sài Gòn.
-      push(details, { x: p.x, y: 0.35, z: p.z, sx: 0.62, sy: 0.7, sz: 0.46, color: "#8a3f34" });
-      push(details, { x: p.x, y: 1.05, z: p.z, sx: 0.72, sy: 0.1, sz: 0.56, color: "#c9a24a" });
-      props += 1;
-    } else if (p.kind === "hoarding") {
-      // Tôn chắn công trường: tấm 3,2 m × 1,8 m, KHÔNG dựng thành hàng rào liền — đặt sát nhau thì
-      // 98 tấm thành một bức tường xanh chạy dọc phố (đã thấy trong ảnh kiểm tra). Chỉ dựng khi ô
-      // đó thật sự là công trường, và dựng thấp, lùi vào trong hè.
-      if (hash01(p.x * 3.7 + p.z * 1.9) > 0.55) {
-        flatBox({ x: p.x, y: 0, z: p.z, sx: 3.2, sy: 1.8, sz: 0.08, ry: hash01(p.x + p.z) * 3.14, color: "#2f5f86" });
-      }
-      props += 1;
-    } else if (p.kind === "cone") {
-      push(drums, { x: p.x, y: 0, z: p.z, sx: 0.36, sy: 0.62, sz: 0.36, color: "#b8542f" });
-      props += 1;
     }
+    // Standalone street furniture is loaded from models in cityLayer. No mesh fallback.
   }
 
   // --- ĐAI CHUYỂN TIẾP quanh map dựng tay -------------------------------------------------------

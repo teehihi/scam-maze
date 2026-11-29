@@ -17,10 +17,13 @@ describe("Saigon street details use the live surface", () => {
   it("continues Double Yellow and both lane stripes, keeps sidewalk furniture outside traffic, and gives the nearest houses atlas frontage", () => {
     const city=generateCity(undefined,{realWorld:true});
     const surface=buildCitySurface(city,{coreAttached:true});
-    const {paint,kerbs,solids,shadeTrees}=buildCityStreetscape(city,surface);
-    expect(shadeTrees.length).toBeGreaterThanOrEqual(4);
-    expect(solids.length).toBeGreaterThan(20);
-    expect(solids.every((r)=>surface.onSidewalkFootprint(r) && !surface.intersectsReservation(r))).toBe(true);
+    const {paint,kerbs,solids,shadeTrees,bins,batterySites}=buildCityStreetscape(city,surface);
+    expect(shadeTrees.length).toBeGreaterThanOrEqual(6);
+    expect(shadeTrees.some((p)=>p.x>=135 && p.x<154)).toBe(true);
+    expect(bins.length).toBeGreaterThan(20);
+    expect(batterySites).toHaveLength(1);
+    expect(surface.onSurface(batterySites[0].x,batterySites[0].z,"sidewalk")).toBe(true);
+    expect([...solids,...bins.map(({bounds})=>bounds)].every((r)=>surface.onSidewalkFootprint(r) && !surface.intersectsReservation(r))).toBe(true);
     const nearQ9 = (p: { x: number; z: number }) => p.x > 128 && p.x < 190 && Math.abs(p.z+76)<11;
     const markings=paint.filter(nearQ9);
     for(const z of [-79,-76.15,-75.85,-73]) {
@@ -29,7 +32,7 @@ describe("Saigon street details use the live surface", () => {
     expect(kerbs.some(nearQ9)).toBe(true);
     const mesh=buildCityMesh(city,{surface});
     const panels=mesh.facadePanels;
-    expect(mesh.corridorFrontage.some((p)=>p.x>140 && p.x<290 && p.y===2.75 && Math.max(p.sx,p.sz)>.8)).toBe(true);
+    expect(mesh.corridorFrontage.some((p)=>p.x>140 && p.x<290 && p.y===2.74 && Math.max(p.sx,p.sz)>.8)).toBe(true);
     expect(new Set(panels.map(({tile})=>tile)).size).toBe(6);
     expect(panels.filter((p)=>p.x>128 && p.x<240 && Math.abs(p.z+76)<40).length).toBeGreaterThan(2);
     expect(panels.filter((p)=>p.x>128 && p.x<180 && Math.abs(p.z+76)<44 && p.ry === -Math.PI/2).length).toBeGreaterThan(3);

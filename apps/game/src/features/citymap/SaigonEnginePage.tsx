@@ -1,3 +1,4 @@
+import { installSaigonDaySky } from "./saigonDaySky";
 import { useEffect, useRef, useState } from "react";
 import { generateCity } from "./cityGen";
 import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
@@ -108,6 +109,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     const el = mountRef.current;
     if (!el) return;
     let engine: OpenWorldEngine | null = null;
+    let restoreDaySky: (()=>void) | undefined;
     let coreAttachment: CoreWorldAttachment | null = null;
     let cityPopulation: CityPedestrianPopulation | null = null;
     let cityCrosswalks: THREE.Group | null = null;
@@ -134,6 +136,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           engine.dispose();
           return;
         }
+
+        restoreDaySky = installSaigonDaySky(engine.atmosphere.skyMesh);
 
         // Một khung hình trước khi dựng thành phố, để khung nhìn đầu tiên có ngay map chuẩn.
         await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -189,6 +193,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               medianLengthM: 0,
               chunks: 0,
               trees: 0,
+              corridorTrees: 0,
+              furnitureModels: 0,
               wind: null,
               lightSpecs: [],
               update() {},
@@ -313,6 +319,9 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               solids: citySignalSolids,
               curbHeight: CURB_HEIGHT,
               parent: engine.outdoorRoot,
+              onAssetLoaded: (container) => {
+                if (!container.getObjectByName("MastArmSignalGlb")) container.visible = false;
+              },
             })
           : null;
         // The shared builder remains untouched: resolve only generated signal bases
@@ -378,6 +387,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           buildMs,
           software,
           trees: layer.trees,
+          corridorTrees: layer.corridorTrees,
+          furnitureModels: layer.furnitureModels,
           cityChunks: layer.chunks ?? 0,
           corridors: extension.corridors,
           signalizedIntersections: citySignals?.groups.size ?? 0,
@@ -535,6 +546,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       coreAttachment?.dispose();
       const debugWindow = window as unknown as { __saigonEngine?: { engine?: OpenWorldEngine } };
       if (debugWindow.__saigonEngine?.engine === engine) delete debugWindow.__saigonEngine;
+      restoreDaySky?.();
       engine?.dispose();
     };
   }, []);

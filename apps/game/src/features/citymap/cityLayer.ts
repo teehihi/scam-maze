@@ -1,3 +1,4 @@
+import { placeStreetProps } from "../testbus/openworld/simulation/streetPropsGlb";
 import { buildCityStreetscape } from "./cityStreetscape";
 import { driveSurface } from "../testbus/openworld/simulation/drive-look";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
@@ -5,7 +6,7 @@ import * as THREE from "three";
 import { buildCityMesh, type CityMesh, type Part } from "./cityMesh";
 import type { City, CityPropKind, CityRect } from "./cityGen";
 import { SaigonBotanicalBatch } from "../testbus/openworld/world/foliageAndProps";
-import { hasProp, placeStreetFurniture, type PropKind, type WorldPropPlacement } from "../khupho/world/streetFurniture";
+import { hasProp, placeStreetFurniture, propSize, type PropKind, type WorldPropPlacement } from "../khupho/world/streetFurniture";
 import type { PooledLightSpec } from "../testbus/openworld/world/boardingHouse";
 import { createGranitePlazaPBR, createRealTreeBarkPBR, createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { inRealWorld } from "./realWorldFootprint";
@@ -72,6 +73,8 @@ export interface CityLayer {
   /** Updates distance LOD for small storefront / street-prop batches. */
   update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number): void;
   trees: number;
+  corridorTrees: number;
+  furnitureModels: number;
   /** Uniform gió của bộ cây, cập nhật mỗi khung bằng `uTime.value = t`. */
   wind: { uTime: { value: number }; uWind: { value: number } } | null;
   /** Lamp locations registered with the OpenWorldEngine's shared day/night light pool. */
@@ -83,12 +86,6 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const SOFT_GL = Boolean(opts.software);
   const parkedBikeKinds = (["bike-cg125", "bike-supercub", "bike-pcx", "bike-bobber", "bike-fatboy"] as PropKind[])
     .filter(hasProp);
-  const modelledPropKinds = (["stall", "bin", "moto"] as CityPropKind[])
-    .filter((kind) => kind === "stall"
-      ? hasProp("stool-low") || hasProp("table-set")
-      : kind === "bin"
-        ? hasProp("trash-bin")
-        : parkedBikeKinds.length > 0);
   const surface = buildCitySurface(city, {
     protectedSolids: opts.protectedSolidRects,
     coreAttached: opts.coreAttached,
@@ -97,7 +94,6 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const meshData = opts.meshData ?? buildCityMesh(city, {
     surface,
     protectedSolidRects: opts.protectedSolidRects,
-    modelledPropKinds,
   });
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
@@ -112,6 +108,9 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
   const shadowCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
   let chunks = 0;
+  let furnitureModels = 0;
+  const furnitureDraws: Array<{mesh:THREE.InstancedMesh;center:THREE.Vector3;radius:number}> = [];
+  const renderedBinBounds: CityRect[] = [];
   const addCityChunks = (
     geometry: THREE.BufferGeometry,
     parts: Part[],
@@ -698,10 +697,10 @@ const addChunked = (
     // tắt bóng — không đổi thành nón/cylinder; GPU thật giữ mật độ + 20 thẻ lá. Hai lớp vẫn instanced.
     let treeWind: { uTime: { value: number }; uWind: { value: number } } | null = null;
     let renderedTreeCount = 0;
-    if (meshData.trunks.length && meshData.trunks.length === meshData.canopies.length) {
+    if ((meshData.trunks.length && meshData.trunks.length === meshData.canopies.length) || streetscape.shadeTrees.length) {
       const batch = new SaigonBotanicalBatch();
       const treeLod = resolveCityTreeLod(SOFT_GL);
-      for (let i = 0; i < meshData.trunks.length; i += treeLod.stride) {
+      for (let i = 0; i < Math.min(meshData.trunks.length, meshData.canopies.length); i += treeLod.stride) {
         const t = meshData.trunks[i];
         const c = meshData.canopies[i];
         // Cây đường phố thật cao 7–11 m; khung xương mẫu cao 5,2 m nên scale suy từ chiều cao cũ.
@@ -709,73 +708,98 @@ const addChunked = (
         batch.addShadeTree(t.x, t.y, t.z, scale, treeLod.leafCards);
         renderedTreeCount += 1;
       }
-      for (const tree of streetscape.shadeTrees) {
-        batch.addShadeTree(tree.x, CURB_HEIGHT, tree.z, tree.scale, treeLod.leafCards);
-        renderedTreeCount += 1;
-      }
       const wind = { uTime: { value: 0 }, uWind: { value: 0.55 } };
       const trees = new THREE.Group();
       trees.name = "city-trees";
       batch.commit(trees, createRealTreeBarkPBR(1, 3), wind, treeLod.castTrunkShadow, { castLeafShadow: false });
       root.add(trees);
+      // The camera looks along this curb for the entire Long Q9 reveal. Batch the hero trees
+      // separately so dense crowns remain visible even on software mode, without thickening
+      // every tree elsewhere in the city.
+      if (streetscape.shadeTrees.length) {
+        const heroTrees = new THREE.Group();
+        heroTrees.name = "long-q9-shade-trees";
+        const heroBatch = new SaigonBotanicalBatch();
+        for (const tree of streetscape.shadeTrees) {
+          heroBatch.addShadeTree(tree.x, CURB_HEIGHT, tree.z, tree.scale, 20);
+        }
+        heroBatch.commit(heroTrees, createRealTreeBarkPBR(1, 3), wind, !SOFT_GL, { castLeafShadow: false });
+        for (const obj of heroTrees.children) {
+          if (!(obj instanceof THREE.InstancedMesh) || !(obj.material instanceof THREE.MeshStandardMaterial)
+            || obj.material.alphaTest <= 0) continue;
+          obj.geometry.scale(1.43, 1.32, 1.43);
+          obj.material.alphaTest = 0.25;
+          const tint = new THREE.Color();
+          for(let i=0;i<obj.count;i++) {
+            tint.setHSL(.23+(i%7)*.007,.20+(i%9)*.018,.29+(i%5)*.041);
+            tint.lerp(new THREE.Color("#ffffff"), .70);
+            obj.setColorAt(i,tint);
+          }
+          if(obj.instanceColor)obj.instanceColor.needsUpdate=true;
+          obj.computeBoundingSphere();
+        }
+        root.add(heroTrees);
+        renderedTreeCount += streetscape.shadeTrees.length;
+      }
       treeWind = wind;
     }
-    // Replace the blue block stools from the old table-set asset with the authored low stool model
-    // used throughout Khupho. Build only the small table from instanced pieces so no old seats remain.
-    const modeledFurniture: WorldPropPlacement[] = [];
-    const modeledTables: Part[] = [];
-    const addSampledFurniture = (sourceKind: CityPropKind, propKind: PropKind, limit: number, yawOffset = 0) => {
-      if (!modelledPropKinds.includes(sourceKind)) return;
-      const candidates = city.props.filter((p) => p.kind === sourceKind && !inRealWorld(p.x, p.z, 2));
-      const step = Math.max(1, Math.ceil(candidates.length / limit));
-      let index = 0;
-      for (let i = 0; i < candidates.length && index < limit; i += step) {
-        const p = candidates[i];
-        modeledFurniture.push({ kind: propKind, x: p.x, y: 0.16, z: p.z, yaw: p.rot + yawOffset });
-        index += 1;
+    // Model-only streets: if a GLB is unavailable it is not represented by a cuboid.
+    const modelled: WorldPropPlacement[] = [];
+    const addSampledFurniture = (sourceKind: CityPropKind, propKind: PropKind, limit: number) => {
+      if (!hasProp(propKind)) return;
+      const items = city.props.filter((p) => p.kind === sourceKind && !inRealWorld(p.x,p.z,2));
+      const stride = Math.max(1,Math.ceil(items.length/limit));
+      for(let i=0;i<items.length;i+=stride){
+        const p=items[i];
+        modelled.push({ kind:propKind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot });
       }
     };
-    if (hasProp("stool-low")) {
-      const stalls = city.props
-        .filter((p) => p.kind === "stall" && !inRealWorld(p.x, p.z, 2));
-      const step = Math.max(1, Math.ceil(stalls.length / 100));
-      for (let i = 0; i < stalls.length; i += step) {
-        const p = stalls[i];
-        const sin = Math.sin(p.rot);
-        const cos = Math.cos(p.rot);
-        const at = (x: number, z: number) => ({ x: p.x + x * cos + z * sin, z: p.z - x * sin + z * cos });
-        const y = 0.16;
-        const top = at(0, 0);
-        modeledTables.push({ x: top.x, y: y + 0.46, z: top.z, sx: 1.05, sy: 0.07, sz: 0.74, ry: p.rot, color: "#9a704d" });
-        for (const [x, z] of [[-0.39, -0.25], [0.39, -0.25], [-0.39, 0.25], [0.39, 0.25]] as const) {
-          const leg = at(x, z);
-          modeledTables.push({ x: leg.x, y: y + 0.22, z: leg.z, sx: 0.055, sy: 0.44, sz: 0.055, ry: p.rot, color: "#55483e" });
-        }
-        // Four low stools per table, each an authored model rather than a colored cuboid.
-        for (const [x, z] of [[-0.78, 0], [0.78, 0], [0, -0.62], [0, 0.62]] as const) {
-          const seat = at(x, z);
-          modeledFurniture.push({ kind: "stool-low", x: seat.x, y, z: seat.z, yaw: p.rot });
-        }
-        if (modeledFurniture.length >= 400) break;
-      }
-    } else {
-      addSampledFurniture("stall", "table-set", 100);
-    }
-    addSampledFurniture("bin", "trash-bin", 72);
-    if (modelledPropKinds.includes("moto")) {
-      const candidates = city.props.filter((p) => p.kind === "moto" && !inRealWorld(p.x, p.z, 2));
-      const step = Math.max(1, Math.ceil(candidates.length / 90));
-      for (let i = 0; i < candidates.length && modeledFurniture.length < 262; i += step) {
-        const p = candidates[i];
-        const bike = parkedBikeKinds[Math.floor(i / step) % parkedBikeKinds.length];
-        modeledFurniture.push({ kind: bike, x: p.x, y: 0.16, z: p.z, yaw: p.rot });
+    addSampledFurniture("stall","table-set",44);
+    addSampledFurniture("bin","trash-bin",32);
+    if (hasProp("trash-bin")) {
+      const bins = streetscape.bins.filter((bin)=>bin.x>130&&bin.x<285&&Math.abs(bin.z+76)<12);
+      const near=new Set(bins);
+      const rest=streetscape.bins.filter((bin)=>!near.has(bin));
+      const stride=Math.max(1,Math.ceil(rest.length/44));
+      for (const bin of [...bins,...rest.filter((_,i)=>i%stride===0)]) {
+        modelled.push({kind:"trash-bin",x:bin.x,y:CURB_HEIGHT,z:bin.z,yaw:bin.yaw,scale:.78});
+        renderedBinBounds.push(bin.bounds);
       }
     }
-    placeStreetFurniture(root, modeledFurniture);
-    addDistanceChunks(cube, modeledTables, CITY_DETAIL_CULL_METERS, {
-      materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
-      castShadow: false,
-    });
+    const safeParked = parkedBikeKinds.filter(kind=>kind!=="bike-fatboy");
+    if (safeParked.length) {
+      const spots=meshData.parkedBikeFootprints;
+      const near=spots.filter(p=>p.x>130&&p.x<285&&Math.abs(p.z+76)<12);
+      const nearSet=new Set(near);
+      const other=spots.filter(p=>!nearSet.has(p));
+      const stride=Math.max(1,Math.ceil(other.length/72));
+      const chosen=[...near,...other.filter((_,i)=>i%stride===0)];
+      chosen.forEach(({x,z,yaw},i)=>modelled.push({
+        kind:safeParked[i%safeParked.length],x,z,y:CURB_HEIGHT,yaw:yaw+Math.PI/2,scale:.95,
+      }));
+      const props=city.props.filter(p=>p.kind==="moto"&&!inRealWorld(p.x,p.z,2));
+      const step=Math.max(1,Math.ceil(props.length/38));
+      for(let i=0;i<props.length;i+=step){
+        const p=props[i];
+        const kind=safeParked[i%safeParked.length], size=propSize(kind);
+        if(!size) continue;
+        // Fit the real model inside the footprint already audited by CityGen.
+        const scale=Math.min(1,.8/Math.max(size.x,.01),1.9/Math.max(size.z,.01));
+        modelled.push({kind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot,scale});
+      }
+    }
+    const furnitureRoot=new THREE.Group();
+    furnitureRoot.name="saigon-model-furniture";
+    root.add(furnitureRoot);
+    furnitureModels=placeStreetFurniture(furnitureRoot,modelled);
+    for (const mesh of furnitureRoot.children) {
+      if (!(mesh instanceof THREE.InstancedMesh)||!mesh.boundingSphere) continue;
+      mesh.castShadow=false;
+      furnitureDraws.push({mesh,center:mesh.boundingSphere.center,radius:mesh.boundingSphere.radius});
+    }
+    if (streetscape.batterySites.length) {
+      void placeStreetProps(root,streetscape.batterySites.map(p=>({...p,node:"Prop_BatterySwap",y:CURB_HEIGHT})));
+    }
 
     litFrontageMaterial = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#a06532", roughness: 0.68 });
     addDistanceChunks(cube, meshData.litFrontages, 210, { materials: litFrontageMaterial, castShadow: false });
@@ -850,6 +874,7 @@ const addChunked = (
     poleSolids: [
       ...meshData.poleSolids,
       ...streetscape.solids,
+      ...renderedBinBounds,
       ...meshData.utilityPoles.map(({ x, z }) => ({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22 })),
     ],
     medianSegments: meshData.stats.physicalMedians,
@@ -857,6 +882,10 @@ const addChunked = (
     chunks,
     update(cameraX, cameraZ, nightFactor = 0, wetness = 0) {
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
+      for (const {mesh,center,radius} of furnitureDraws) {
+        const max=(mesh.visible?137:119)+radius;
+        mesh.visible=(center.x-cameraX)**2+(center.z-cameraZ)**2 < max*max;
+      }
       const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
@@ -886,6 +915,8 @@ const addChunked = (
         mesh.castShadow = distance <= maxDistance;
       }
     },
+    corridorTrees: streetscape.shadeTrees.length,
+    furnitureModels,
     trees: renderedTreeCount,
     wind: treeWind,
     lightSpecs,

@@ -31,3 +31,9 @@ The WebP atlas at `apps/game/public/assets/saigon/textures/q10-shophouses-albedo
 ### Long Q9 visual continuity
 
 The actual TestBus boulevard sidewalk at the join uses gray granite; its separate Lý Thái Tổ east sidewalk uses small weathered pavers. Use matching granite material and phase for the first 15 m of the new connection, then subdued clay pavers at a curb joint. Near the street, taller generic cylinders are replaced by a lower street wall with upper-window recesses, canopy geometry and balcony ledges, without moving the collision footprint. Planting bases are placed only on the clipped sidewalk, away from conflicting furniture and lanes. Reference: [Quận 10, Thành Thái / 3 Tháng 2](https://commons.wikimedia.org/wiki/File:Ng%C3%A3_t%C6%B0_Th%C3%A0nh_th%C3%A1i-Ba_th%C3%A1ng_hai_%2CNguy%E1%BB%85n_tri_ph%C6%B0%C6%A1ng-ph%C6%B0%E1%BB%9Dng_9%2C_Qu%E1%BA%ADn_10%2C_TPHCM%2C_Vi%E1%BB%87t_Nam_-_panoramio.jpg). This is a visual approximation, not a recreation of each business or building.
+
+### Day sky, planting, and model-only props
+
+The Long Q9 curb now has a separate batch of mature shade-tree crowns. Sidewalk positions must be paved, avoid protected solids and junction mouths, and leave the walking path clear. New façade trim, window mullions and awnings give neighboring bays different profiles. The generated daytime panorama is shipped as a small WebP used only by the visible `/saigon` dome; after dark the texture contributes zero and the original wind, night, fog and illumination remain in charge.
+
+Expansion furniture and residents no longer have cuboid/capsule render fallbacks. Bins, table sets, scooters and the battery swap station use checked-in models. Remove a missing model from the view rather than replacing it with a shape. The road, tree, curb and building structure geometry remains separate from these props.

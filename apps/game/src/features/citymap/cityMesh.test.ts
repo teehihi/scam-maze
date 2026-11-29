@@ -71,7 +71,7 @@ describe("buildCityMesh", () => {
     // dốc: vẫn là "thành phố không phải toàn hộp", chỉ khác là đất đó do map chuẩn dựng.
     expect(mesh.stats.gabledRoofs).toBeGreaterThan(600);
     expect(mesh.details.length).toBeGreaterThan(5_000);
-    expect(mesh.drums.length).toBeGreaterThan(300);
+    expect(mesh.drums).toHaveLength(0); // Standalone props are model-only.
     expect(mesh.stats.maxY).toBeGreaterThan(200);
   });
 
