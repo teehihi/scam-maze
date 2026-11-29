@@ -115,7 +115,7 @@ function mountGrove(parent: THREE.Object3D, software: boolean, register?: Regist
 }
 
 /** Screen thickness and panel joints are modeled; the scanned maps supply the fine ribs. */
-function hoardingPanelMesh(length: number, height: number) {
+export function hoardingPanelMesh(length: number, height: number) {
   const pos: number[] = [], uv: number[] = [], colors: number[] = [], index: number[] = [];
   const panels = Math.max(1, Math.ceil(length / 1.08));
   const textureSpanM = 2.7;
@@ -141,7 +141,7 @@ function hoardingPanelMesh(length: number, height: number) {
   return geometry;
 }
 
-function hoardingMaterial(software: boolean) {
+export function hoardingMaterial(software: boolean) {
   const map = texture("saigon/worksite/hoarding-color.webp", software);
   const normalMap = texture("saigon/worksite/hoarding-normal.webp", software);
   const roughnessMap = texture("saigon/worksite/hoarding-rough.webp", software);
