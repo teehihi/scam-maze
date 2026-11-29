@@ -2,7 +2,7 @@ import type { City, CityRect, CityStreet } from "./cityGen";
 import { REAL_WORLD_RECTS } from "./realWorldFootprint";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 import { DISTRICT_START } from "../testbus/openworld/simulation/q10-plan";
-import { D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, sidewalkWidthOf } from "./roadSpec";
+import { D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M, sidewalkWidthOf } from "./roadSpec";
 
 // The walkable boundary ends at z=48, but the authored survey asphalt continues to z=99
 // (STREET_MAX in simulation/street.ts). Protect the physical surface rather than drawing over it.
@@ -80,6 +80,21 @@ function difference(p: Polygon, cutter: Polygon): Polygon[] {
     remaining = halfPlane(remaining, a, b, true);
   }
   return out;
+}
+
+// Match the last authored boulevard sidewalk for a short landing. Stop at a stable curb
+// joint before switching to the warmer, independently laid paving of the new block.
+export const D32_PAVING_CHANGE_X = 143;
+const d32Half = D32_EAST_WIDTH_M / 2;
+const d32Landing = [-1, 1].map((side) => {
+  const a = D32_EAST_CENTER_Z + side * d32Half;
+  const b = a + side * D32_EAST_SIDEWALK_M;
+  return rectPoly({x0:D32_EAST_ROAD_END_X,x1:D32_PAVING_CHANGE_X,z0:Math.min(a,b),z1:Math.max(a,b)});
+});
+export function partitionSidewalkPaving(polygon: Polygon): { landing: Polygon[]; street: Polygon[] } {
+  const landing = d32Landing.map((cut)=>intersection(polygon,cut)).filter(valid);
+  const street = d32Landing.reduce((parts,cut)=>parts.flatMap((p)=>difference(p,cut)),[polygon]);
+  return {landing,street};
 }
 
 interface Segment { street: CityStreet; a: SurfacePoint; b: SurfacePoint; ux: number; uz: number; length: number }

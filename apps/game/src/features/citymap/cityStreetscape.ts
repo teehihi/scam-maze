@@ -9,6 +9,7 @@ const overlaps = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z
 /** Expansion-only detail. Paint and kerbs are sampled against the visible surface, not a bounding box. */
 export function buildCityStreetscape(city: City, surface: CitySurface) {
   const paint: Part[] = [], kerbs: Part[] = [], furniture: Part[] = [], solids: CityRect[] = [];
+  const shadeTrees: Array<{x:number;z:number;scale:number}> = [];
   const propClearance = city.props.map((p) => boundsAt(p.x, p.z, p.kind === "moto" || p.kind === "stall" ? 1.8 : 0.85));
   for (const s of surface.segments) {
     const {street, a, ux, uz, length} = s;
@@ -75,6 +76,23 @@ export function buildCityStreetscape(city: City, surface: CitySurface) {
         (l,h)=>piece(kerbs,l,h,side*(half+0.08),0.16,0.006,0.164,"#a5a093"));
       const walk = sidewalkWidthOf(street);
       if (walk<1.55) continue;
+      if (survey) {
+        for (let t=side===1?25:38;t<length-14;t+=31) {
+          const candidates=[t,t+3,t-3,t+6];
+          for (const at of candidates) {
+            const p=xy(at,side*(half+.94));
+            const bed=boundsAt(p.x,p.z,.59);
+            if(!clear(at,4.5)||!surface.onSidewalkFootprint(bed)||surface.intersectsReservation(bed)
+              ||propClearance.some((r)=>overlaps(r,bed))
+              ||shadeTrees.some((tree)=>Math.hypot(tree.x-p.x,tree.z-p.z)<14)
+              ||city.buildings.some((b)=>!b.walkable&&overlaps(b,bed))) continue;
+            shadeTrees.push({...p,scale:1.42+((shadeTrees.length+2)%4)*.14});
+            solids.push(boundsAt(p.x,p.z,.24));
+            furniture.push({...p,y:.173,sx:1.1,sy:.025,sz:1.1,ry,color:"#4f4232"});
+            break;
+          }
+        }
+      }
       for(let t=side===1?15:29;t<length-8;t+=41) {
         const p = xy(t,side*(half+0.34));
         const b = boundsAt(p.x,p.z,0.27);
@@ -89,5 +107,5 @@ export function buildCityStreetscape(city: City, surface: CitySurface) {
       }
     }
   }
-  return {paint,kerbs,furniture,solids};
+  return {paint,kerbs,furniture,solids,shadeTrees};
 }

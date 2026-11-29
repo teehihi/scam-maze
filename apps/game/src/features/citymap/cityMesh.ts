@@ -23,6 +23,8 @@ import {
   CITY_MEDIAN_END_CLEARANCE_M,
   CITY_MEDIAN_MIN_SPAN_M,
   CITY_MEDIAN_REAL_WORLD_END_CLEARANCE_M,
+  D32_EAST_CENTER_Z,
+  D32_EAST_ROAD_END_X,
 } from "./roadSpec";
 
 const STREET_RENDER_PRIORITY: Record<CityStreet["klass"], number> = {
@@ -88,6 +90,7 @@ export interface CityMesh {
   rejectedUtilitySites: Array<{ x: number; z: number }>;
   litFrontages: Part[];
   facadePanels: Array<Part & { tile: number }>;
+  corridorFrontage: Part[];
   lampEmitters: Array<{ x: number; z: number; yaw: number }>;
   /** XZ collision bounds matching each rendered street-lamp pole. */
   poleSolids: Array<{ x0: number; x1: number; z0: number; z1: number }>;
@@ -269,6 +272,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   const litFrontages: Part[] = [];
   const lampEmitters: CityMesh["lampEmitters"] = [];
   const facadePanels: CityMesh["facadePanels"] = [];
+  const corridorFrontage: Part[] = [];
   // Khối "phẳng": mặt đường, vỉa hè, mặt nước, sân, cột đèn, sạp, xe. Trước đây chúng nằm chung
   // `boxes` nên bị dán vân cửa sổ của toà nhà — mặt đường vì thế thành một tấm lưới đen.
   const flat: Part[] = [];
@@ -802,7 +806,11 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   for (const { b } of visualBuildingOrder) {
     if (b.walkable) continue; // mặt công viên / sân: đã có ở lớp nền
     const klass = byDistrict.get(b.district)?.klass ?? "residential";
-    const palette = WALL[klass] ?? WALL.residential;
+    const cx = (b.x0 + b.x1) / 2;
+    const cz = (b.z0 + b.z1) / 2;
+    const corridorGap = Math.abs(cz - D32_EAST_CENTER_Z);
+    const localQ10Front = !b.anchor && b.x0 >= D32_EAST_ROAD_END_X && cx < 312 && corridorGap < 78;
+    const palette = localQ10Front ? ["#bcb3a0","#b6bbb0","#aeb5bd","#c9bba8","#a2a6a4"] : WALL[klass] ?? WALL.residential;
     const pickIdx = Math.floor(hash01(b.x0 * 3.1 + b.z0 * 7.7) * palette.length) % palette.length;
     const base = b.anchor ? "#9aa3ad" : palette[pickIdx];
     const w = b.x1 - b.x0;
@@ -813,11 +821,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     // First row of procedural frontage after the protected 18 m building setback stays low-rise;
     // its complete wall + roof silhouette is capped at 12 m without moving any footprint.
     const transitionBuilding = !b.anchor && mapGap <= REAL_WORLD_BUILD_MARGIN_M + 16;
-    const h = transitionBuilding ? Math.min(b.heightM, 9.6) : b.heightM;
-    const visualFloors = transitionBuilding ? Math.min(b.floors, 3) : b.floors;
+    // Q10 shophouse streets have a continuous low-to-mid-rise street wall, not a wall
+    // of interchangeable cylindrical towers. Preserve the broader skyline farther back.
+    const streetCap = corridorGap < 36 ? 12.2 : corridorGap < 58 ? 16.5 : 22;
+    const heightCap = transitionBuilding ? 9.6 : localQ10Front ? streetCap : Infinity;
+    const h = Math.min(b.heightM, heightCap);
+    const visualFloors = transitionBuilding ? Math.min(b.floors, 3) : Math.min(b.floors, Math.ceil(heightCap / 3.15));
     if (transitionBuilding) transitionLowRiseBuildings += 1;
-    const cx = (b.x0 + b.x1) / 2;
-    const cz = (b.z0 + b.z1) / 2;
     const tileC = TILE[Math.floor(hash01(b.x1 + b.z1) * TILE.length) % TILE.length];
 
     // --- chi tiết mặt tiền ---------------------------------------------------------------------
@@ -840,6 +850,28 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         for (let i = 0; i < bayCount; i += 1) {
           const along = faceWidth * ((i + 0.5) / bayCount - 0.5);
           const tile = (Math.floor(hash01(b.x0 * 8.6 + b.z1 * 5.1) * 6) + i * 5) % 6;
+          if (localQ10Front && corridorFrontage.length < 1050) {
+            const bay = faceWidth / bayCount;
+            const add = (y: number, width: number, hh: number, projection: number, color: string, inset = 0.075) => {
+              const out = wallPlane + outDir * (inset + projection/2);
+              push(corridorFrontage, alongX
+                ? {x:cx+along,y,z:out,sx:width,sy:hh,sz:projection,color}
+                : {x:out,y,z:cz+along,sx:projection,sy:hh,sz:width,color});
+            };
+            // Separate units with shallow balcony slabs and well-spaced window reveals;
+            // shop awnings are geometry, not additional detail baked into the atlas.
+            if (!secondary && faceHeight > 4.65 && (tile+i)%3!==2) {
+              const canvasColors = ["#747f71","#825e50","#666f79","#887b59"];
+              add(2.75,bay*.84,.10,.75+(tile%3)*.13,canvasColors[(tile+i)%canvasColors.length]);
+              add(2.69,bay*.81,.06,.19,"#424841");
+            }
+            if (faceHeight>5.6) add(faceHeight-.28,bay*.72,.12,.29,"#8f8e81");
+            for (let yy=faceHeight+.55; yy+1.18<facadeH; yy+=2.9) {
+              add(yy,bay*.52,1.15,.095,"#928f83");
+              add(yy+.10,bay*.44,.94,.052,"#3f4b4e",.174);
+              add(yy-.07,bay*.59,.085,.26,"#777971");
+            }
+          }
           facadePanels.push({
             x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
             y: 0.045, sx: faceWidth / bayCount - (bayCount > 1 ? 0.04 : 0), sy: faceHeight,
@@ -1018,7 +1050,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     };
 
     const roofPick = hash01(b.x0 * 5.3 + b.z1 * 3.7);
-    const isTower = !transitionBuilding && (visualFloors >= 9 || b.anchor === "bitexco") && w > 7.5 && d > 7.5;
+    const isTower = !transitionBuilding && !localQ10Front && (visualFloors >= 9 || b.anchor === "bitexco") && w > 7.5 && d > 7.5;
     if (isTower) {
       const minSide = Math.min(w, d);
       const wide = minSide >= 14;
@@ -1781,7 +1813,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, litFrontages, facadePanels, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,

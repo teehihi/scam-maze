@@ -7,9 +7,9 @@ import type { City, CityPropKind, CityRect } from "./cityGen";
 import { SaigonBotanicalBatch } from "../testbus/openworld/world/foliageAndProps";
 import { hasProp, placeStreetFurniture, type PropKind, type WorldPropPlacement } from "../khupho/world/streetFurniture";
 import type { PooledLightSpec } from "../testbus/openworld/world/boardingHouse";
-import { createRealTreeBarkPBR, createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
+import { createGranitePlazaPBR, createRealTreeBarkPBR, createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { inRealWorld } from "./realWorldFootprint";
-import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, type CitySurface, type SurfaceTile } from "./citySurface";
+import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, partitionSidewalkPaving, type CitySurface, type SurfaceTile } from "./citySurface";
 
 /**
  * CẤY THÀNH PHỐ SAIGON VÀO MỘT SCENE CÓ SẴN.
@@ -105,6 +105,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
   let cityRoadMaterial: THREE.MeshStandardMaterial | null = null;
+  let sidewalkLandingMaterial: THREE.MeshStandardMaterial | null = null;
   let sidewalkBrickMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
@@ -534,6 +535,11 @@ const addChunked = (
         addDistanceChunks(geo, panels, 265, { materials: shophouseMaterial, receiveShadow: true });
       }
     }
+    // Shallow street-facing geometry shades the textured panels without multiplying materials.
+    addDistanceChunks(cube, meshData.corridorFrontage, 160, {
+      materials: new THREE.MeshStandardMaterial({roughness: .88, metalness: .03}),
+      castShadow: false, receiveShadow: true,
+    });
     // Đường, hè, nước, sân, vật thể: màu phẳng. Dán vân cửa sổ lên mặt đường là biến phố thành
     // một tấm lưới đen (lỗi nhìn thấy ngay ở khung ngang tầm mắt).
     // Mặt đường/sân/nước chỉ nhận bóng: cho 30 000 tấm phẳng ném bóng là tiền mất tật mang.
@@ -570,7 +576,10 @@ const addChunked = (
       roadMat.roughnessMap = null;
     }
     cityRoadMaterial = roadMat;
-    const addSurface = (kind: keyof SurfaceTile, material: THREE.Material, pitch: number, elevation: number) => {
+    const addSurface = (
+      kind: keyof SurfaceTile, material: THREE.Material, pitch: number, elevation: number,
+      paving?: "landing" | "street",
+    ) => {
       // Coalesce several tessellation cells into a render chunk. Vertex positions remain absolute.
       const data = new Map<string, { pos: number[]; uv: number[] }>();
       for (const [key, tile] of surface.tiles) {
@@ -580,12 +589,18 @@ const addChunked = (
           : "all";
         const chunk = data.get(renderCell) ?? { pos: [], uv: [] };
         data.set(renderCell, chunk);
-        for (const polygon of tile[kind]) {
+        const polygons = paving ? tile[kind].flatMap((p)=>partitionSidewalkPaving(p)[paving]) : tile[kind];
+        for (const polygon of polygons) {
           for (let i = 1; i + 1 < polygon.length; i += 1) {
             // A counterclockwise polygon in XZ faces down. Reverse the fan for an upward normal.
             for (const [px, pz] of [polygon[0], polygon[i + 1], polygon[i]]) {
               chunk.pos.push(px, elevation, pz);
-              chunk.uv.push(px / pitch, pz / pitch);
+              if (paving === "landing") {
+                // Last TestBus sidewalk segment: x=62..128, 16 horizontal repeats and
+                // 10 across 4.4 m. Carry that phase into the new landing.
+                const southEdge = pz < -76 ? -82 : -65.6;
+                chunk.uv.push((px - 62) * 16 / 66, (southEdge - pz) * 10 / 4.4);
+              } else chunk.uv.push(px / pitch, paving ? -pz / pitch : pz / pitch);
             }
           }
         }
@@ -598,7 +613,7 @@ const addChunked = (
         geometry.computeVertexNormals();
         geometry.computeBoundingSphere();
         const mesh = new THREE.Mesh(geometry, material);
-        mesh.name = `saigon-${kind}`;
+        mesh.name = paving === "landing" ? "saigon-sidewalk-landing" : `saigon-${kind}`;
         mesh.receiveShadow = !SOFT_GL;
         root.add(mesh);
         chunks += 1;
@@ -640,11 +655,17 @@ const addChunked = (
     // The source scan itself is cement-grey; tint the PBR colour to terracotta so
     // the generated walk actually reads as red over neutral daylight and wet skies.
     sidewalkBrickMaterial = driveSurface(new THREE.TextureLoader(), "brick", !SOFT_GL, 1, 1, true);
-    sidewalkBrickMaterial.color.set("#cf866f");
+    sidewalkBrickMaterial.color.set("#bd9685");
     for (const map of [sidewalkBrickMaterial.map, sidewalkBrickMaterial.normalMap, sidewalkBrickMaterial.roughnessMap]) {
       if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
     }
-    addSurface("sidewalk", sidewalkBrickMaterial, 2, CURB_HEIGHT);
+    addSurface("sidewalk", sidewalkBrickMaterial, 2, CURB_HEIGHT, "street");
+    sidewalkLandingMaterial = createGranitePlazaPBR(1, 1);
+    if (SOFT_GL) {
+      sidewalkLandingMaterial.normalMap = null;
+      sidewalkLandingMaterial.roughnessMap = null;
+    }
+    addSurface("sidewalk", sidewalkLandingMaterial, 2, CURB_HEIGHT + 0.004, "landing");
     // Painted markings, water, park ground, stalls, and parked scooters keep their instance colours;
     // applying a slab image to them used to turn all street props into textured grey boxes.
     addCityChunks(cube, otherFlat, {
@@ -686,6 +707,10 @@ const addChunked = (
         // Cây đường phố thật cao 7–11 m; khung xương mẫu cao 5,2 m nên scale suy từ chiều cao cũ.
         const scale = Math.min(2.1, Math.max(0.9, (t.sy + c.sy) / 5.2));
         batch.addShadeTree(t.x, t.y, t.z, scale, treeLod.leafCards);
+        renderedTreeCount += 1;
+      }
+      for (const tree of streetscape.shadeTrees) {
+        batch.addShadeTree(tree.x, CURB_HEIGHT, tree.z, tree.scale, treeLod.leafCards);
         renderedTreeCount += 1;
       }
       const wind = { uTime: { value: 0 }, uWind: { value: 0.55 } };
@@ -842,6 +867,10 @@ const addChunked = (
         cityRoadMaterial.metalness = THREE.MathUtils.lerp(0.06, 0.42, wetness);
       }
       if (sidewalkBrickMaterial) sidewalkBrickMaterial.roughness = 0.91 - wetness * 0.44;
+      if (sidewalkLandingMaterial) {
+        sidewalkLandingMaterial.roughness = THREE.MathUtils.lerp(0.64, 0.16, wetness);
+        sidewalkLandingMaterial.metalness = THREE.MathUtils.lerp(0.08, 0.34, wetness);
+      }
       if (litFrontageMaterial) litFrontageMaterial.emissiveIntensity = lampLit * 0.84;
       if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);
       for (const { mesh, maxDistance } of distanceCull) {
