@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { City, CityRect } from "./cityGen";
 import { parkTurfGeometry } from "./cityParkTurf";
+import { mountCityCornerGreens } from "./cityCornerGreens";
 import { mountParkModels } from "./cityParkModels";
 import { Q10_POCKET_PARK, type ParkModel } from "./cityPocketPark";
 import type { CitySurface, SurfacePoint } from "./citySurface";
@@ -340,34 +341,40 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, extendCorner: 
   }).catch((error: unknown) => console.warn("[saigon] Worksite van could not be loaded", error));
 }
 
-function mountGroveBackScreens(parent: THREE.Object3D, city: City, surface: CitySurface, software: boolean, register?: RegisterSolid) {
-  // Screen the neighboring back lots, not the park axis or its perpendicular public crossing.
-  const runs = [[295.35,304.10], [308.20,333.35]];
-  const edges = [-82.18,-69.17];
+/** Screen the rear wall visible across the road from (337.09,-116.48). */
+function mountRearBuildingScreens(parent: THREE.Object3D, city: City, surface: CitySurface, software: boolean, register?: RegisterSolid) {
+  const runs = [
+    { x0:331.24, z0:-126.85, x1:331.24, z1:-114.03 },
+    { x0:321.15, z0:-114.03, x1:331.24, z1:-114.03 },
+  ];
   const material = hoardingMaterial(software);
   const steel = new THREE.MeshStandardMaterial({ color:"#8b9591", roughness:.71, metalness:.25 });
   const height = 3.25;
   const postGeo = new THREE.BoxGeometry(.083,height+.04,.09);
   const group = new THREE.Group();
-  group.name = "saigon-grove-back-screens";
+  group.name = "saigon-rear-building-screens";
   parent.add(group);
-  for (const z of edges) for (const [x0,x1] of runs) {
-    const bounds = { x0:x0-.05,x1:x1+.05,z0:z-.095,z1:z+.095 };
+  for (const {x0,z0,x1,z1} of runs) {
+    const bounds = { x0:Math.min(x0,x1)-.08,x1:Math.max(x0,x1)+.08,
+      z0:Math.min(z0,z1)-.08,z1:Math.max(z0,z1)+.08 };
     if (!canPlaceCityExtraLot(bounds,city,surface,true)) continue;
-    const length = x1-x0;
+    const length = Math.hypot(x1-x0,z1-z0);
+    const angle = -Math.atan2(z1-z0,x1-x0);
     const sheet = new THREE.Mesh(hoardingPanelMesh(length,height), material);
-    sheet.name = "saigon-grove-opaque-screen";
-    sheet.position.set(x0,.052,z);
+    sheet.name = "saigon-rear-building-opaque-screen";
+    sheet.position.set(x0,.052,z0);
+    sheet.rotation.y = angle;
     sheet.castShadow = sheet.receiveShadow = !software;
     group.add(sheet);
     const cap = new THREE.Mesh(new THREE.BoxGeometry(length,.044,.065),steel);
-    cap.position.set((x0+x1)/2,.052+height,z);
+    cap.position.set((x0+x1)/2,.052+height,(z0+z1)/2);
+    cap.rotation.y = angle;
     group.add(cap);
     const bays = Math.ceil(length/3.1);
     const posts = new THREE.InstancedMesh(postGeo,steel,bays+1);
     const matrix = new THREE.Matrix4();
     for (let i = 0; i <= bays; i++) {
-      posts.setMatrixAt(i,matrix.makeTranslation(x0+length*i/bays,.052+height/2,z));
+      posts.setMatrixAt(i,matrix.makeTranslation(x0+(x1-x0)*i/bays,.052+height/2,z0+(z1-z0)*i/bays));
     }
     posts.computeBoundingSphere();
     group.add(posts);
@@ -432,8 +439,19 @@ export function mountCityExtraLots(parent: THREE.Object3D, city: City, surface: 
   if (canPlaceCityExtraLot(SAIGON_GROVE_PLAZA, city, surface, true)) {
     mountGrove(lots, software, register);
     mountGroveApproachGrass(lots, city, surface, software);
-    mountGroveBackScreens(lots, city, surface, software, register);
+    const entranceTrees = [
+      { x: 298.7, z: -79.5, height: 5.7, width: .80, yaw: 1.2 },
+      { x: 316.2, z: -72.0, height: 5.2, width: .77, yaw: 2.0 },
+      { x: 330.6, z: -79.3, height: 5.9, width: .74, yaw: .6 },
+    ].filter(({x,z}) => canPlaceCityExtraLot(around(x,z,.43),city,surface,true));
+    const entranceCanopy = new THREE.Group();
+    entranceCanopy.name = "saigon-grove-entrance-trees";
+    lots.add(entranceCanopy);
+    if (entranceTrees.length) void import("./cityGroveShade").then(({ mountGroveShade }) =>
+      mountGroveShade(entranceCanopy, software, register, entranceTrees));
   }
+  mountRearBuildingScreens(lots, city, surface, software, register);
+  mountCityCornerGreens(lots, city, surface, software, register);
   if (canPlaceCityExtraLot(SAIGON_WORK_SITE, city, surface, false)) {
     const cornerPad = { x0:343.31, x1:354.74, z0:-51.43, z1:-47.63 };
     mountWorkYard(lots, software, canPlaceCityExtraLot(cornerPad, city, surface, false), register);
