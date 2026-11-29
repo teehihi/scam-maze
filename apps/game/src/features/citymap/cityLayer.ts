@@ -1,3 +1,4 @@
+import { insideVinfastLot, vinfastLotClear } from "./vinfastShowroomSite";
 import { PARK_TURF_CELL_METERS, parkTurfGeometry, parkTurfProfile, planParkTurf } from "./cityParkTurf";
 import { mountParkModels } from "./cityParkModels";
 import { buildQ10PocketPark, medianPlantings, Q10_POCKET_PARK } from "./cityPocketPark";
@@ -59,6 +60,7 @@ export interface CityLayerOptions {
   /** Existing OpenWorldEngine/core building footprints; city road surfaces must stop before these solids. */
   protectedSolidRects?: readonly CityRect[];
   coreAttached?: boolean;
+  reserveVinfastShowroom?: boolean;
   onParkPropMounted?: (footprint: CityRect) => void;
 }
 
@@ -66,6 +68,7 @@ export interface CityLayer {
   /** Every generated city mesh is grouped here for room-portal visibility and lifecycle ownership. */
   root: THREE.Group;
   surface: CitySurface;
+  vinfastSiteReady: boolean;
   rejectedUtilitySites: CityMesh["rejectedUtilitySites"];
   anchors: CityMesh["anchors"];
   /** Raised avenue islands also block the player in the OpenWorldEngine's collision pass. */
@@ -96,6 +99,8 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
     protectedSolids: opts.protectedSolidRects,
     coreAttached: opts.coreAttached,
   });
+  const vinfastSiteReady = Boolean(opts.reserveVinfastShowroom && vinfastLotClear(city, surface, opts.protectedSolidRects ?? []));
+  const skipTree = (x:number,z:number) => vinfastSiteReady && insideVinfastLot(x,z);
   const streetscape = buildCityStreetscape(city, surface);
   const meshData = opts.meshData ?? buildCityMesh(city, {
     surface,
@@ -901,6 +906,7 @@ const addChunked = (
       for (let i = 0; i < Math.min(meshData.trunks.length, meshData.canopies.length); i += treeLod.stride) {
         const t = meshData.trunks[i];
         const c = meshData.canopies[i];
+        if (skipTree(t.x,t.z)) continue;
         // Cây đường phố thật cao 7–11 m; khung xương mẫu cao 5,2 m nên scale suy từ chiều cao cũ.
         const scale = Math.min(2.1, Math.max(0.9, (t.sy + c.sy) / 5.2));
         batch.addShadeTree(t.x, t.y, t.z, scale, treeLod.leafCards);
@@ -908,7 +914,7 @@ const addChunked = (
       }
       const wind = { uTime: { value: 0 }, uWind: { value: 0.55 } };
       const parkTrees = new SaigonBotanicalBatch();
-      for (const tree of park.trees) parkTrees.addShadeTree(tree.x, 0.054, tree.z, tree.scale, treeLod.leafCards);
+      for (const tree of park.trees) if (!skipTree(tree.x,tree.z)) parkTrees.addShadeTree(tree.x, 0.054, tree.z, tree.scale, treeLod.leafCards);
       if (park.trees.length) {
         const parkTreeRoot = new THREE.Group();
         parkTreeRoot.name = "saigon-park-trees";
@@ -936,6 +942,7 @@ const addChunked = (
         heroTrees.name = "long-q9-shade-trees";
         const heroBatch = new SaigonBotanicalBatch();
         for (const tree of streetscape.shadeTrees) {
+          if (skipTree(tree.x,tree.z)) continue;
           heroBatch.addShadeTree(tree.x, CURB_HEIGHT, tree.z, tree.scale, 20);
         }
         heroBatch.commit(heroTrees, createRealTreeBarkPBR(1, 3), wind, !SOFT_GL, { castLeafShadow: false });
@@ -1147,6 +1154,7 @@ const addChunked = (
         mesh.castShadow = distance <= maxDistance;
       }
     },
+    vinfastSiteReady,
     corridorTrees: streetscape.shadeTrees.length,
     furnitureModels,
     trees: renderedTreeCount,
