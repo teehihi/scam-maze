@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { City, CityRect } from "./cityGen";
+import { parkTurfGeometry } from "./cityParkTurf";
+import { mountCityCornerGreens } from "./cityCornerGreens";
 import { mountParkModels } from "./cityParkModels";
 import { Q10_POCKET_PARK, type ParkModel } from "./cityPocketPark";
 import type { CitySurface, SurfacePoint } from "./citySurface";
@@ -139,6 +141,17 @@ function hoardingPanelMesh(length: number, height: number) {
   return geometry;
 }
 
+function hoardingMaterial(software: boolean) {
+  const map = texture("saigon/worksite/hoarding-color.webp", software);
+  const normalMap = texture("saigon/worksite/hoarding-normal.webp", software);
+  const roughnessMap = texture("saigon/worksite/hoarding-rough.webp", software);
+  normalMap.colorSpace = roughnessMap.colorSpace = THREE.NoColorSpace;
+  return new THREE.MeshStandardMaterial({
+    map, normalMap, roughnessMap, normalScale: new THREE.Vector2(.78,.78),
+    vertexColors: true, roughness: 1, metalness: .08, side: THREE.DoubleSide,
+  });
+}
+
 /** Tube-like authored infrastructure, with visible concrete rim and open interior. */
 function drainSections(parent: THREE.Group, material: THREE.Material, software: boolean) {
   const outer = .43, inner = .356, depth = 1.52;
@@ -200,7 +213,7 @@ function worksiteHazardStripe(width:number) {
   return new THREE.MeshStandardMaterial({map,roughness:.92});
 }
 
-function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: RegisterSolid) {
+function mountWorkYard(parent: THREE.Object3D, software: boolean, extendCorner: boolean, register?: RegisterSolid) {
   const g = new THREE.Group();
   g.name = "saigon-drainage-works";
   parent.add(g);
@@ -209,14 +222,7 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
   const soil = new THREE.MeshStandardMaterial({ map: aggregate, color: "#786751", roughness: .97 });
   const worn = new THREE.MeshStandardMaterial({ map: slab, color: "#8b7761", roughness: .97 });
   const concrete = new THREE.MeshStandardMaterial({ map: aggregate, color: "#8f8980", roughness: .92, side: THREE.DoubleSide });
-  const map = texture("saigon/worksite/hoarding-color.webp", software);
-  const normalMap = texture("saigon/worksite/hoarding-normal.webp", software);
-  const roughnessMap = texture("saigon/worksite/hoarding-rough.webp", software);
-  normalMap.colorSpace = roughnessMap.colorSpace = THREE.NoColorSpace;
-  const sheet = new THREE.MeshStandardMaterial({
-    map, normalMap, roughnessMap, normalScale: new THREE.Vector2(.78,.78),
-    vertexColors: true, roughness: 1, metalness: .08, side: THREE.DoubleSide,
-  });
+  const sheet = hoardingMaterial(software);
   const gateSheet = sheet.clone();
   gateSheet.color.set("#c7e2d1");
   const post = new THREE.MeshStandardMaterial({ color: "#8b9591", roughness: .71, metalness: .25 });
@@ -245,6 +251,13 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
       support.position.set(x+Math.cos(turn)*d,fenceY+(fenceHeight+.08)/2,z-Math.sin(turn)*d);
       g.add(support);
     }
+  }
+  if (extendCorner) {
+    // Tie into the existing west post. Stop inside the lot, behind both public sidewalks.
+    closedRun(343.45,-51.28,11.25,0);
+    closedRun(343.45,-47.74,3.54,Math.PI/2);
+    register?.(around(349.075,-51.28,5.66,.095));
+    register?.(around(343.45,-49.51,.095,1.81));
   }
   closedRun(354.7,-51.28,8.3,0);
   closedRun(370.5,-51.28,2.8,0);
@@ -328,12 +341,120 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
   }).catch((error: unknown) => console.warn("[saigon] Worksite van could not be loaded", error));
 }
 
+/** Screen the rear wall visible across the road from (337.09,-116.48). */
+function mountRearBuildingScreens(parent: THREE.Object3D, city: City, surface: CitySurface, software: boolean, register?: RegisterSolid) {
+  const runs = [
+    { x0:331.76, z0:-126.85, x1:331.76, z1:-114.03 },
+    { x0:321.15, z0:-114.03, x1:331.76, z1:-114.03 },
+  ];
+  const material = hoardingMaterial(software);
+  const steel = new THREE.MeshStandardMaterial({ color:"#8b9591", roughness:.71, metalness:.25 });
+  const height = 3.25;
+  const postGeo = new THREE.BoxGeometry(.083,height+.04,.09);
+  const group = new THREE.Group();
+  group.name = "saigon-rear-building-screens";
+  parent.add(group);
+  for (const {x0,z0,x1,z1} of runs) {
+    const bounds = { x0:Math.min(x0,x1)-.08,x1:Math.max(x0,x1)+.08,
+      z0:Math.min(z0,z1)-.08,z1:Math.max(z0,z1)+.08 };
+    if (!canPlaceCityExtraLot(bounds,city,surface,true)) continue;
+    const length = Math.hypot(x1-x0,z1-z0);
+    const angle = -Math.atan2(z1-z0,x1-x0);
+    const sheet = new THREE.Mesh(hoardingPanelMesh(length,height), material);
+    sheet.name = "saigon-rear-building-opaque-screen";
+    sheet.position.set(x0,.052,z0);
+    sheet.rotation.y = angle;
+    sheet.castShadow = sheet.receiveShadow = !software;
+    group.add(sheet);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(length,.044,.065),steel);
+    cap.position.set((x0+x1)/2,.052+height,(z0+z1)/2);
+    cap.rotation.y = angle;
+    group.add(cap);
+    const bays = Math.ceil(length/3.1);
+    const posts = new THREE.InstancedMesh(postGeo,steel,bays+1);
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i <= bays; i++) {
+      posts.setMatrixAt(i,matrix.makeTranslation(x0+(x1-x0)*i/bays,.052+height/2,z0+(z1-z0)*i/bays));
+    }
+    posts.computeBoundingSphere();
+    group.add(posts);
+    register?.(bounds);
+  }
+}
+
+/** Upgrade the unlandscaped east end of the same parcel, leaving the cross paths open. */
+function mountGroveApproachGrass(parent: THREE.Object3D, city: City, surface: CitySurface, software: boolean) {
+  const parcel = city.buildings.find(b => b.kind === "park" && b.walkable && b.x0 < 305 && b.x1 > 305 && b.z0 < -75.65 && b.z1 > -75.65);
+  if (!parcel) return;
+  const cx = (parcel.x0 + parcel.x1) / 2, cz = (parcel.z0 + parcel.z1) / 2;
+  // The generic park uses a 3.2 m cross path; keep a small turf setback from it.
+  const bands = [[SAIGON_GROVE_PLAZA.x1 + .04, cx - 1.74], [cx + 1.74, parcel.x1 - .22]];
+  const sides = [[parcel.z0 + .24, cz - 1.74], [cz + 1.74, parcel.z1 - .24]];
+  const group = new THREE.Group();
+  group.name = "saigon-grove-approach-grass";
+  parent.add(group);
+  const material = new THREE.MeshStandardMaterial({
+    map: texture("saigon/park/lawn-color.webp", software), color: "#9ca97f", roughness: .98,
+  });
+  const blade = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true });
+  const geometry = parkTurfGeometry(3, false);
+  const dummy = new THREE.Object3D();
+  const palette = ["#697b4d","#758453","#66754d"];
+  for (const [x0,x1] of bands) for (const [z0,z1] of sides) {
+    if (x1 <= x0 || z1 <= z0) continue;
+    const bounds = { x0,x1,z0,z1 };
+    const patches = surface.clipGroundOverlay(bounds);
+    if (!patches.length) continue;
+    ground(group, patches, .051, 1.14, material, software);
+    const spacing = software ? .82 : .55;
+    const positions: [number,number,number][] = [];
+    for (let x = x0 + .26; x < x1 - .23; x += spacing) for (let z = z0 + .26; z < z1 - .23; z += spacing) {
+      const wave = Math.sin(x * 3.61 + z * 2.37);
+      if (wave < -.48) continue;
+      const px = x + wave * .12, pz = z + Math.cos(x * 2.79 - z) * .12;
+      if (!canPlaceCityExtraLot(around(px,pz,.15),city,surface,true)) continue;
+      positions.push([px,pz,wave]);
+    }
+    if (!positions.length) continue;
+    const tufts = new THREE.InstancedMesh(geometry,blade,positions.length);
+    tufts.name = "saigon-grove-approach-tufts";
+    for (const [i,[x,z,wave]] of positions.entries()) {
+      dummy.position.set(x,.053,z);
+      dummy.rotation.y = wave * Math.PI;
+      dummy.scale.set(1,.67 + wave * .23,1);
+      dummy.updateMatrix();
+      tufts.setMatrixAt(i,dummy.matrix);
+      tufts.setColorAt(i,new THREE.Color(palette[i % palette.length]));
+    }
+    tufts.computeBoundingSphere();
+    group.add(tufts);
+  }
+}
+
 export function mountCityExtraLots(parent: THREE.Object3D, city: City, surface: CitySurface,
   software: boolean, register?: RegisterSolid): THREE.Group {
   const lots = new THREE.Group();
   lots.name = "saigon-extra-lots";
   parent.add(lots);
-  if (canPlaceCityExtraLot(SAIGON_GROVE_PLAZA, city, surface, true)) mountGrove(lots, software, register);
-  if (canPlaceCityExtraLot(SAIGON_WORK_SITE, city, surface, false)) mountWorkYard(lots, software, register);
+  if (canPlaceCityExtraLot(SAIGON_GROVE_PLAZA, city, surface, true)) {
+    mountGrove(lots, software, register);
+    mountGroveApproachGrass(lots, city, surface, software);
+    const entranceTrees = [
+      { x: 298.7, z: -79.5, height: 5.7, width: .80, yaw: 1.2 },
+      { x: 316.2, z: -72.0, height: 5.2, width: .77, yaw: 2.0 },
+      { x: 330.6, z: -79.3, height: 5.9, width: .74, yaw: .6 },
+    ].filter(({x,z}) => canPlaceCityExtraLot(around(x,z,.43),city,surface,true));
+    const entranceCanopy = new THREE.Group();
+    entranceCanopy.name = "saigon-grove-entrance-trees";
+    lots.add(entranceCanopy);
+    if (entranceTrees.length) void import("./cityGroveShade").then(({ mountGroveShade }) =>
+      mountGroveShade(entranceCanopy, software, register, entranceTrees));
+  }
+  mountRearBuildingScreens(lots, city, surface, software, register);
+  mountCityCornerGreens(lots, city, surface, software, register);
+  if (canPlaceCityExtraLot(SAIGON_WORK_SITE, city, surface, false)) {
+    const cornerPad = { x0:343.31, x1:354.74, z0:-51.43, z1:-47.63 };
+    mountWorkYard(lots, software, canPlaceCityExtraLot(cornerPad, city, surface, false), register);
+  }
   return lots;
 }

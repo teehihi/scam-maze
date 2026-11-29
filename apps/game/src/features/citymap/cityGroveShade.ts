@@ -40,6 +40,7 @@ export async function mountGroveShade(
   grove: THREE.Object3D,
   software: boolean,
   register?: (trunk: CityRect) => void,
+  placements: readonly { x: number; z: number; height: number; width: number; yaw: number }[] = trees,
 ): Promise<void> {
   try {
     const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -58,7 +59,7 @@ export async function mountGroveShade(
       polygonOffsetFactor: -1, toneMapped: false,
     }) : null;
     const shadePlane = shadeMaterial ? new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2) : null;
-    for (const {x,z,height,width,yaw} of trees) {
+    for (const {x,z,height,width,yaw} of placements) {
       const tree = scene.clone(true);
       const scale = height / size.y;
       tree.scale.set(scale*width, scale, scale*width);
