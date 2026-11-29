@@ -22,6 +22,18 @@ describe("Saigon wildlife groups", () => {
     }
   });
 
+  it("moves the park flock through the air rather than hovering at walking speed", () => {
+    for (let t = 0; t < 20; t += .2) {
+      const before = pose("dove", 0, t);
+      const after = pose("dove", 0, t + .05);
+      const speed = distance(before, after) / .05;
+      expect(speed).toBeGreaterThan(2.9);
+      expect(speed).toBeLessThan(4.1);
+      expect(before.y).toBeGreaterThan(.74);
+      expect(before.y).toBeLessThan(2.32);
+    }
+  });
+
   it("keeps sparrows in a neighborhood while staggering the ground hops", () => {
     const t = .04;
     const leader = pose("sparrow",0,t,.85), follower = pose("sparrow",2,t,.85);
