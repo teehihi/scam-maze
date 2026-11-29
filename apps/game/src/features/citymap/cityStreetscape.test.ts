@@ -49,8 +49,17 @@ describe("Saigon street details use the live surface", () => {
     expect(entries.some(([x]) => x > 236)).toBe(true);
     expect(park.paths.some((poly) => poly.length > 12)).toBe(true);
     expect(park.beds).toHaveLength(7);
-    for (const kind of ["tee-bamboo", "tee-banana", "marigold-edging-row", "red-rose-bush"] as const) {
-      expect(park.models.filter(m => m.kind === kind).length, kind).toBeGreaterThan(0);
+    const bananas = park.models.filter(({kind}) => kind === "tee-banana");
+    expect(bananas).toHaveLength(3);
+    expect(bananas.every(({scale, collider}) => (scale ?? 0) >= 1.5 &&
+      collider && !surface.intersectsReservation(collider))).toBe(true);
+    const bamboo = park.models.filter(({kind}) => kind === "tee-bamboo" || kind === "bamboo-clump");
+    expect(bamboo.filter(({kind}) => kind === "tee-bamboo")).toHaveLength(2);
+    expect(bamboo.length).toBeGreaterThanOrEqual(12);
+    expect(bamboo.every((p) => bamboo.some((q) => q !== p &&
+      Math.hypot(q.x - p.x, q.z - p.z) < 1.8))).toBe(true);
+    for (const [kind, minimum] of [["marigold-edging-row", 25], ["red-rose-bush", 17]] as const) {
+      expect(park.models.filter(m => m.kind === kind).length, kind).toBeGreaterThanOrEqual(minimum);
     }
     for (const kind of ["playground-slide-tower", "playground-two-seat-swing", "tree-fern", "bamboo-clump"] as const) {
       const models = park.models.filter((model) => model.kind === kind);

@@ -732,7 +732,8 @@ const addChunked = (
         shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 lawnPosition;")
           .replace("#include <map_fragment>", `#include <map_fragment>
             float mottling = sin(lawnPosition.x * .49 + lawnPosition.y * .24) * sin(lawnPosition.y * .71 - lawnPosition.x * .13);
-            diffuseColor.rgb *= 0.96 + mottling * 0.07;
+            float fineMottling = sin(lawnPosition.x * 2.35 - lawnPosition.y * .93) * sin(lawnPosition.y * 2.24 + lawnPosition.x * .51);
+            diffuseColor.rgb *= 0.95 + mottling * 0.085 + fineMottling * 0.027;
           `);
       };
       parkLawnMaterial = lawn;
@@ -770,10 +771,11 @@ const addChunked = (
       const verts: number[] = [];
       for (let i = 0; i < 12; i++) {
         const a = i * 2.39996, dx = Math.cos(a), dz = Math.sin(a);
-        const x = dx * 0.075, z = dz * 0.075;
-        const h = 0.016 + (i % 7) * 0.005;
+        const spread = 0.025 + (i % 5) * 0.019;
+        const x = dx * spread, z = dz * spread;
+        const h = 0.022 + (i % 7) * 0.007;
         verts.push(x - dz * 0.008, 0, z + dx * 0.008, x + dz * 0.008, 0, z - dx * 0.008,
-          x + dx * 0.029, h, z + dz * 0.029);
+          x + dx * 0.044, h, z + dz * 0.044);
       }
       blades.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
       blades.computeVertexNormals();
@@ -785,19 +787,28 @@ const addChunked = (
         }
         return inPoly;
       };
-      const exclusions = [...park.edging, ...park.beds, ...park.playSurface];
-      const grassColors = ["#71814a", "#818e52", "#667b46", "#78854d"];
+      const exclusions = [...park.edging, ...park.beds, ...park.playSurface].map(polygon => ({
+        polygon,
+        x0: Math.min(...polygon.map(([x]) => x)), x1: Math.max(...polygon.map(([x]) => x)),
+        z0: Math.min(...polygon.map(([,z]) => z)), z1: Math.max(...polygon.map(([,z]) => z)),
+      }));
+      const grassColors = ["#70814b", "#818f51", "#647846", "#78874e", "#6a7d4a"];
       const tufts: Part[] = [];
       let seed = 38231;
       const jitter = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
       const lawnRect = park.lawn[0];
-      for (let i = 0; i < (SOFT_GL ? 2200 : 4000); i++) {
+      // Maintain short ground cover throughout, punctuated by taller irregular
+      // patches. Reuse one instanced geometry; the software budget is capped.
+      for (let i = 0; i < (SOFT_GL ? 3300 : 5700); i++) {
         const x = lawnRect.x + (jitter() - 0.5) * (lawnRect.sx - 0.4);
         const z = lawnRect.z + (jitter() - 0.5) * (lawnRect.sz - 0.4);
-        if (surface.onSurface(x,z,"asphalt") || surface.onSurface(x,z,"sidewalk") ||
-          exclusions.some(q => inLawn(q,x,z))) continue;
-        const k = 0.72 + jitter() * 0.8;
-        tufts.push({x,y:0.053,z,sx:k,sy:k,sz:k,ry:jitter()*Math.PI,color:grassColors[i % grassColors.length]});
+        const patch = 0.5 + Math.sin(x * 0.71 - z * 0.33) * Math.sin(z * 1.02 + x * 0.22) * 0.5;
+        if ((i % 3 === 0 && jitter() > patch) ||
+          exclusions.some(({polygon,x0,x1,z0,z1}) => x >= x0 && x <= x1 && z >= z0 && z <= z1 && inLawn(polygon,x,z)) ||
+          surface.onSurface(x,z,"asphalt") || surface.onSurface(x,z,"sidewalk")) continue;
+        const width = 0.77 + jitter() * 0.85;
+        const height = 0.52 + patch * 0.67 + jitter() * 0.42;
+        tufts.push({x,y:0.054,z,sx:width,sy:height,sz:width,ry:jitter()*Math.PI,color:grassColors[i % grassColors.length]});
       }
       addDistanceChunks(blades, tufts, 48, {
         materials: new THREE.MeshLambertMaterial({side:THREE.DoubleSide,emissive:"#303823",emissiveIntensity:0.26}), castShadow:false, receiveShadow:!SOFT_GL,

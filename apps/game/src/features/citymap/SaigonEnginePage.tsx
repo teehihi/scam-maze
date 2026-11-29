@@ -1,3 +1,4 @@
+import { addCityWildlife } from "./cityWildlife";
 import { protectBitexcoJunction } from "./bitexcoJunction";
 import { installSaigonDaySky } from "./saigonDaySky";
 import { useEffect, useRef, useState } from "react";
@@ -113,6 +114,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let restoreDaySky: (()=>void) | undefined;
     let coreAttachment: CoreWorldAttachment | null = null;
     let cityPopulation: CityPedestrianPopulation | null = null;
+    let wildlife: ReturnType<typeof addCityWildlife> | null = null;
     let cityCrosswalks: THREE.Group | null = null;
     let surfaceOverlay: THREE.Group | null = null;
     let frameId = 0;
@@ -390,6 +392,9 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             humanPresence: engine.humanPresence,
           });
         }
+        if (cityEnabled && layer.surface && qs.get("wildlife") !== "0") {
+          wildlife = addCityWildlife(engine.outdoorRoot, layer.surface, engine.traffic, software);
+        }
         if (citySignals || cityCrosswalks) engine.renderer.shadowMap.needsUpdate = true;
         if (qs.get("veh") !== "0") {
           void spawnCityVehicles(engine.traffic, extension, engine.outdoorRoot, {
@@ -516,6 +521,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
                 engine.atmosphere.state.wetness,
               );
               cityPopulation?.update(dt, engine.camera.position.x, engine.camera.position.z);
+              wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z);
             }
             if (wind?.uTime) wind.uTime.value = now / 1000;
             frameId = requestAnimationFrame(tick);
@@ -543,6 +549,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       cancelled = true;
       if (frameId) cancelAnimationFrame(frameId);
       if (diagnosticsTimer !== null) window.clearInterval(diagnosticsTimer);
+      wildlife?.dispose();
       cityPopulation?.dispose();
       cityCrosswalks?.traverse((object) => {
         const mesh = object as THREE.Mesh;
