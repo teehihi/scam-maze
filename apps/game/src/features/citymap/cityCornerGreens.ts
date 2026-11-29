@@ -17,22 +17,25 @@ const area = (points: SurfacePoint[]) => Math.abs(points.reduce((sum, [x,z], i) 
 }, 0)) * .5;
 const asset = (name: string) => `${import.meta.env.BASE_URL}assets/${name}`;
 const lawnY = .055;
+// With the authored solids attached, the north-side house extends to the curb.
+// Use the unoccupied setback at the south corner of the same junction instead.
+export const SAIGON_HEM216_SOUTH_GREEN = { x0:413.92,x1:424.85,z0:-181.38,z1:-178.65 } as const;
 
-export function canPlantHem216Corner(city: Pick<City, "buildings" | "water" | "core">,
-  surface: Pick<CitySurface, "clipGroundOverlay" | "intersectsReservation">) {
-  const r = SAIGON_HEM216_GREEN;
-  return city.buildings.some(b => !b.walkable && b.facing === "w" &&
-      b.x0 < r.x0 && b.x1 > r.x1 && b.z1 < r.z0 && r.z0 - b.z1 < .6) &&
-    !city.buildings.some(b => !b.walkable && overlap(r, b)) &&
-    !city.water.some(w => overlap(r, w)) && !overlap(r, city.core) &&
-    !surface.intersectsReservation(r) &&
-    surface.clipGroundOverlay(r).reduce((sum, polygon) => sum + area(polygon), 0) >
-      (r.x1-r.x0) * (r.z1-r.z0) - .005;
+export function resolveHem216Corner(city: Pick<City, "buildings" | "water" | "core">,
+  surface: Pick<CitySurface, "clipGroundOverlay" | "intersectsReservation">): CityRect | null {
+  for (const r of [SAIGON_HEM216_GREEN,SAIGON_HEM216_SOUTH_GREEN]) {
+    if (city.buildings.some(b => !b.walkable && overlap(r,b)) ||
+      city.water.some(w => overlap(r,w)) || overlap(r,city.core) ||
+      surface.intersectsReservation(r)) continue;
+    const land = surface.clipGroundOverlay(r).reduce((sum,p) => sum+area(p),0);
+    if (land >= (r.x1-r.x0)*(r.z1-r.z0)-.005) return r;
+  }
+  return null;
 }
 
-function drawGround(parent: THREE.Group, surface: CitySurface, software: boolean) {
+function drawGround(parent: THREE.Group, surface: CitySurface, software: boolean, plot: CityRect) {
   const positions: number[] = [], uvs: number[] = [];
-  for (const polygon of surface.clipGroundOverlay(SAIGON_HEM216_GREEN)) {
+  for (const polygon of surface.clipGroundOverlay(plot)) {
     for (let i = 1; i + 1 < polygon.length; i++) for (const [x,z] of [polygon[0],polygon[i+1],polygon[i]]) {
       positions.push(x,lawnY,z);
       uvs.push(x/1.08,z/1.08);
@@ -56,8 +59,8 @@ function drawGround(parent: THREE.Group, surface: CitySurface, software: boolean
   parent.add(lawn);
 }
 
-function drawLeaves(parent: THREE.Group, surface: CitySurface, software: boolean) {
-  const {base,detail} = planParkTurf(SAIGON_HEM216_GREEN,[],surface,software);
+function drawLeaves(parent: THREE.Group, surface: CitySurface, software: boolean, plot: CityRect) {
+  const {base,detail} = planParkTurf(plot,[],surface,software);
   const tufts = [...base,...detail];
   if (!tufts.length) return;
   // This 27 m² infill is small enough for one frustum-culled batch.
@@ -78,7 +81,7 @@ function drawLeaves(parent: THREE.Group, surface: CitySurface, software: boolean
   parent.add(blades);
 }
 
-async function mountTrees(parent: THREE.Group, software: boolean, register?: (r: CityRect) => void) {
+async function mountTrees(parent: THREE.Group, software: boolean, plot: CityRect, register?: (r: CityRect) => void) {
   try {
     // Reuse the grove's authored GLB, with narrower street-side crowns at this wall.
     const {scene} = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -89,7 +92,9 @@ async function mountTrees(parent: THREE.Group, software: boolean, register?: (r:
     scene.traverse(node => {
       if (node instanceof THREE.Mesh) node.castShadow = node.receiveShadow = !software;
     });
-    for (const [x,z,width,height,depth] of [[416.8,-189.31,3.8,5.5,1.94],[422.8,-189.27,3.3,4.8,1.85]]) {
+    const z = (plot.z0+plot.z1)/2;
+    for (const [t,width,height,depth] of [[.27,3.8,5.5,1.94],[.77,3.3,4.8,1.85]]) {
+      const x = THREE.MathUtils.lerp(plot.x0,plot.x1,t);
       const tree = scene.clone(true);
       tree.name = "hem216-street-tree";
       tree.scale.set(width/size.x,height/size.y,depth/size.z);
@@ -104,12 +109,13 @@ async function mountTrees(parent: THREE.Group, software: boolean, register?: (r:
 
 export function mountCityCornerGreens(parent: THREE.Object3D, city: City, surface: CitySurface, software: boolean,
   register?: (r: CityRect) => void): THREE.Group | null {
-  if (!canPlantHem216Corner(city,surface)) return null;
+  const plot = resolveHem216Corner(city,surface);
+  if (!plot) return null;
   const garden = new THREE.Group();
   garden.name = "saigon-hem216-corner-greens";
   parent.add(garden);
-  drawGround(garden,surface,software);
-  drawLeaves(garden,surface,software);
+  drawGround(garden,surface,software,plot);
+  drawLeaves(garden,surface,software,plot);
   const plants: ParkModel[] = [
     {kind:"tree-fern",x:424.15,z:-189.2,y:lawnY,yaw:1.37,scale:.73},
     {kind:"heliconia-clump",x:414.43,z:-189.17,y:lawnY,yaw:-.39,scale:1.03},
@@ -118,7 +124,13 @@ export function mountCityCornerGreens(parent: THREE.Object3D, city: City, surfac
     {kind:"red-rose-bush",x:415.23,z:-188.78,y:lawnY,yaw:2.32,scale:.77},
     {kind:"red-rose-bush",x:421.32,z:-188.74,y:lawnY,yaw:-1.92,scale:.88},
   ];
+  const xSpan = (plot.x1-plot.x0)/(SAIGON_HEM216_GREEN.x1-SAIGON_HEM216_GREEN.x0);
+  const dz = plot.z0 - SAIGON_HEM216_GREEN.z0;
+  for (const plant of plants) {
+    plant.x = plot.x0 + (plant.x-SAIGON_HEM216_GREEN.x0)*xSpan;
+    plant.z += dz;
+  }
   void mountParkModels(garden,plants,software,[]);
-  void mountTrees(garden,software,register);
+  void mountTrees(garden,software,plot,register);
   return garden;
 }

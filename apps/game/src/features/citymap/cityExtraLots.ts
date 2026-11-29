@@ -344,8 +344,8 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, extendCorner: 
 /** Screen the rear wall visible across the road from (337.09,-116.48). */
 function mountRearBuildingScreens(parent: THREE.Object3D, city: City, surface: CitySurface, software: boolean, register?: RegisterSolid) {
   const runs = [
-    { x0:331.24, z0:-126.85, x1:331.24, z1:-114.03 },
-    { x0:321.15, z0:-114.03, x1:331.24, z1:-114.03 },
+    { x0:331.76, z0:-126.85, x1:331.76, z1:-114.03 },
+    { x0:321.15, z0:-114.03, x1:331.76, z1:-114.03 },
   ];
   const material = hoardingMaterial(software);
   const steel = new THREE.MeshStandardMaterial({ color:"#8b9591", roughness:.71, metalness:.25 });
