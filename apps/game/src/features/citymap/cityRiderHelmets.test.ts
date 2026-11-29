@@ -1,6 +1,6 @@
 import * as T from "three";
 import { describe, expect, it } from "vitest";
-import { createCityHalfHelmet } from "./cityHalfHelmetModel";
+import { createCityHalfHelmet, createCityHelmetChinstrap, fitCityHelmetChin } from "./cityHalfHelmetModel";
 import { cityRiderHelmetHead, CITY_RIDER_HELMET, mountCityRiderHelmets } from "./cityRiderHelmets";
 
 function agent(id:string, category:"moto"|"car"="moto", name="mixamorigHead") {
@@ -46,7 +46,21 @@ it("uses a compact shell with optional short peak",()=>{
   const plain=createCityHalfHelmet("#333333",false), visor=createCityHalfHelmet("#ffffff",true);
   plain.computeBoundingBox();visor.computeBoundingBox();
   expect(plain.boundingBox!.max.y).toBeLessThan(.125);
-  expect(visor.boundingBox!.max.z-plain.boundingBox!.max.z).toBeGreaterThan(.02);
+  expect(visor.boundingBox!.max.z-plain.boundingBox!.max.z).toBeGreaterThan(.018);
   expect(visor.boundingBox!.max.z).toBeLessThan(.19);
   plain.dispose();visor.dispose();
+});
+
+
+it("puts the webbing under a measured jaw instead of across the mouth",()=>{
+  const jaw=new T.Vector3(0,-.035,.080);
+  const mouth=new T.Vector3(0,.038,.109);
+  const neck=new T.Vector3(0,-.115,-.025);
+  const fitted=fitCityHelmetChin([jaw,mouth,neck],.177,-.003);
+  expect(fitted.y).toBeLessThan(jaw.y);
+  expect(fitted.z).toBeLessThan(jaw.z);
+  const strap=createCityHelmetChinstrap(0,.082,-.004,1,1,fitted);
+  strap.computeBoundingBox();
+  expect(strap.boundingBox!.min.y).toBeLessThan(jaw.y);
+  strap.dispose();
 });

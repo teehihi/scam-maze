@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { VehicleAgent } from "../testbus/openworld/traffic/types";
-import { createCityHalfHelmet, HALF_HELMET_CROWN, HALF_HELMET_STYLES } from "./cityHalfHelmetModel";
+import { createCityHalfHelmet, createCityHelmetChinstrap, fitCityHelmetChin, HALF_HELMET_CROWN, HALF_HELMET_STYLES } from "./cityHalfHelmetModel";
 
 export const CITY_RIDER_HELMET="saigon-rider-helmet";
 const STORY_RIDER=/(?:grab|long[-_ ]?q?9|chu[-_ ]?long|baothu|bao[-_ ]?thu|ninja)/i;
@@ -46,29 +46,38 @@ function bindHelmet(head:T.Object3D, crew:T.Object3D, geometry:T.BufferGeometry,
       for(let j=0;j<Math.min(4,index.itemSize);j++)if(headIndices.has(index.getComponent(i,j)))weight+=weights.getComponent(i,j);
       if(weight<.52)continue;
       node.getVertexPosition(i,p);p.applyMatrix4(node.matrixWorld).sub(origin).applyQuaternion(inverse);
-      if(p.y>-.075&&p.y<.30&&Math.abs(p.x)<.18&&Math.abs(p.z)<.24)sample.push(p.clone());
+      if(p.y>-.17&&p.y<.30&&Math.abs(p.x)<.18&&Math.abs(p.z)<.24)sample.push(p.clone());
     }
   });
   const bounds=new T.Box3().setFromPoints(sample);
   const usable=sample.length>=12 && bounds.max.y-bounds.min.y>.09;
-  const skull=usable ? new T.Box3().setFromPoints(sample.filter(v=>v.y>bounds.min.y+.43*(bounds.max.y-bounds.min.y))) : null;
+  const skull=usable ? new T.Box3().setFromPoints(sample.filter(v=>v.y>bounds.max.y-.117)) : null;
   const size=skull?skull.getSize(new T.Vector3()):new T.Vector3(.165,.11,.181);
   const center=skull?skull.getCenter(new T.Vector3()):new T.Vector3(0,.08,.032);
-  const sx=T.MathUtils.clamp((size.x+.020)/.202,.75,1.19);
-  const sy=T.MathUtils.clamp((usable?(bounds.max.y-bounds.min.y):.205)/.207,.78,1.08);
-  const sz=T.MathUtils.clamp((size.z+.026)/.230,.77,1.13);
+  const sx=T.MathUtils.clamp((size.x+.027)/.205,.78,1.22);
+  const sy=T.MathUtils.clamp((usable?(bounds.max.y-bounds.min.y):.205)/.222,.81,1.12);
+  const sz=T.MathUtils.clamp((size.z+.048)/.229,.88,1.23);
   const top=usable?bounds.max.y:.147;
-  const position=new T.Vector3(center.x,top+.022-HALF_HELMET_CROWN*sy,center.z+.003).applyQuaternion(orientation).add(origin);
+  const centerZ=center.z-.010, rimY=top+.030-HALF_HELMET_CROWN*sy;
+  const position=new T.Vector3(center.x,rimY,centerZ).applyQuaternion(orientation).add(origin);
   const world=new T.Matrix4().compose(position,orientation,new T.Vector3(sx,sy,sz));
   const helmet=new T.Mesh(geometry,material);
   helmet.name=CITY_RIDER_HELMET;
-  head.matrixWorld.clone().invert().multiply(world).decompose(helmet.position,helmet.quaternion,helmet.scale);
+  const intoHead=head.matrixWorld.clone().invert();
+  intoHead.clone().multiply(world).decompose(helmet.position,helmet.quaternion,helmet.scale);
   head.add(helmet);
-  return helmet;
+
+  const chin=fitCityHelmetChin(sample,top,center.z);
+  const strap=new T.Mesh(createCityHelmetChinstrap(center.x,rimY,centerZ,sx,sz,chin),material);
+  strap.name="saigon-rider-chinstrap";
+  const strapWorld=new T.Matrix4().compose(origin,orientation,new T.Vector3(1,1,1));
+  intoHead.multiply(strapWorld).decompose(strap.position,strap.quaternion,strap.scale);
+  head.add(strap);
+  return {helmet,strap};
 }
 
 export function mountCityRiderHelmets(vehicles:readonly VehicleAgent[]) {
-  const attached:T.Mesh[]=[];
+  const attached:{helmet:T.Mesh;strap:T.Mesh}[]=[];
   const tuckedHair=new Set<T.Object3D>();
   const processed=new WeakMap<T.Object3D,T.Object3D>();
   const variants=HALF_HELMET_STYLES.map(s=>createCityHalfHelmet(s.color,s.peak));
@@ -104,7 +113,7 @@ export function mountCityRiderHelmets(vehicles:readonly VehicleAgent[]) {
       }
     },
     dispose() {
-      attached.forEach(h=>h.removeFromParent());tuckedHair.forEach(h=>{h.visible=true;});variants.forEach(g=>g.dispose());paint.dispose();
+      attached.forEach(({helmet,strap})=>{helmet.removeFromParent();strap.removeFromParent();strap.geometry.dispose();});tuckedHair.forEach(h=>{h.visible=true;});variants.forEach(g=>g.dispose());paint.dispose();
     },
   };
 }
