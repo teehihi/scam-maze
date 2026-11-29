@@ -326,13 +326,14 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             if (!pole || !original) continue;
             const right = rightOf(approach.heading);
             let site: (typeof citySignalSolids)[number] | undefined;
-            for (const back of [0, 1, 2, 3, 4]) {
-              for (const out of [0, 0.45, 0.9, 1.35, 1.8]) {
+            for (const back of [0, 1, 2, 3, 4, 5, 6]) {
+              for (const out of [0, 0.45, 0.9, 1.35, 1.8, 2.25, 2.7]) {
                 const x = original.x + right.x * out - approach.heading.dx * back;
                 const z = original.z + right.z * out - approach.heading.dz * back;
                 const foot = { x0: x - 0.28, x1: x + 0.28, z0: z - 0.28, z1: z + 0.28 };
                 if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) continue;
                 if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) continue;
+                if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) continue;
                 pole.position.x = x;
                 pole.position.z = z;
                 site = foot;

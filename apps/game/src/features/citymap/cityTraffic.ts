@@ -25,7 +25,7 @@ export interface CityTrafficExtension {
   edgeIds: string[];
   /** All city junction/terminal IDs; register these so IntersectionManager can reserve unsignalized turns too. */
   intersectionIds: string[];
-  /** Four-approach junctions with signal phases; the visual builder only receives these IDs. */
+  /** Four-leg and selected major T-junctions with signal phases; the visual builder only receives these IDs. */
   signalizedIntersectionIds: string[];
   /** Zebra crossings attached to the same intersection, signal and vehicle-yield graph. */
   crosswalkIds: string[];
@@ -385,9 +385,9 @@ export function extendTrafficGraph(
     routePlans.set(i, { routeNodes, startPortal, endPortal, includeStartTerminal, includeEndTerminal });
   }
 
-  // Count real incoming approaches after stop-line offsets. A 2- or 3-leg endpoint junction stays
-  // connected but is not given a four-way traffic signal. Portals suppressed for insufficient run-up
-  // are never counted, so this cannot create a visually convincing but unusable short approach.
+  // Count real incoming approaches after stop-line offsets. Major three-leg junctions
+  // can be signalled, but bends, dead ends and narrow residential T-junctions stay yield-controlled.
+  // Portals suppressed for insufficient run-up are never counted.
   const crossingApproachCounts = new Map(crossings.map((crossing) => [crossing.id, 0]));
   for (const { routeNodes } of routePlans.values()) {
     for (let n = 1; n < routeNodes.length; n += 1) {
@@ -409,8 +409,14 @@ export function extendTrafficGraph(
   let litJunctionIndex = 0;
   for (const crossing of crossings) {
     const roads = [...crossing.roads].map((road) => candidates[road]);
-    const signalized = (crossingApproachCounts.get(crossing.id) ?? 0) >= 4;
-    const name = `${signalized ? "Ngã tư" : "Nút giao"} ${roads.map((road) => road.st.name).join(" × ")}`;
+    const legs = crossingApproachCounts.get(crossing.id) ?? 0;
+    const longQ9 = roads.some(({st}) => st.id === D32_EAST_LINK_ID);
+    const majorT = legs === 3 && roads.length === 2 && (
+      (longQ9 && roads.every(({st}) => st.widthM >= 7.2)) ||
+      (roads.every(({st}) => st.widthM >= 11.5) && roads.some(({st}) => st.klass === "avenue"))
+    );
+    const signalized = legs >= 4 || majorT;
+    const name = `${legs >= 4 ? "Ngã tư" : legs === 3 ? "Ngã ba" : "Nút giao"} ${roads.map((road) => road.st.name).join(" × ")}`;
     graph.addCityIntersection({
       id: crossing.id,
       name,

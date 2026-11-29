@@ -366,6 +366,9 @@ describe("giao thông trên phố thủ tục", () => {
       const ext = extendTrafficGraph(traffic.graph, realCity, { hasAsphalt: surface.onSurface });
       expect(ext.d32Connector).not.toBeNull();
       const link = ext.d32Connector!;
+      const firstIntersection = traffic.graph.edges.get(link.generatedEastbound)!.toNode;
+      expect(ext.signalizedIntersectionIds).toContain(firstIntersection);
+      expect(deriveSignalApproaches(traffic.graph).filter((p)=>p.intersectionId===firstIntersection).length).toBeGreaterThanOrEqual(3);
       traffic.registerCityIntersections(ext.intersectionIds);
       expect(traffic.graph.turns.has("D32_E_EB__D32_E_WB")).toBe(true);
       const route = eastbound ? ["D32_E_EB", link.eastbound, link.generatedEastbound]
@@ -430,9 +433,10 @@ describe("giao thông trên phố thủ tục", () => {
       const intersection = traffic.graph.intersections.get(id)!;
       expect(intersection.signalized).toBe(true);
       expect(traffic.signals.getSnapshot(id)).toBeDefined();
-      expect([...traffic.graph.edges.values()].filter((edge) => edge.toNode === id)).toHaveLength(4);
-      expect([...traffic.graph.edges.values()].filter((edge) => edge.fromNode === id)).toHaveLength(4);
-      expect(intersection.turnIds).toHaveLength(12);
+      const legs = [...traffic.graph.edges.values()].filter((edge) => edge.toNode === id).length;
+      expect([3,4]).toContain(legs);
+      expect([...traffic.graph.edges.values()].filter((edge) => edge.fromNode === id)).toHaveLength(legs);
+      expect(intersection.turnIds).toHaveLength(legs*(legs-1));
       for (const turnId of intersection.turnIds) {
         const turn = traffic.graph.turns.get(turnId)!;
         for (const conflictId of turn.conflicts) {
@@ -519,7 +523,8 @@ describe("giao thông trên phố thủ tục", () => {
     expect(fullTraffic.registerCityIntersections(full.intersectionIds)).toBe(full.signalizedIntersectionIds.length);
     expect(full.crosswalkIds.every((id) => fullTraffic.graph.intersections.get(fullTraffic.graph.crosswalks.get(id)!.intersectionId)?.crosswalkIds.includes(id))).toBe(true);
     const fullApproaches = deriveSignalApproaches(fullTraffic.graph).filter((approach) => full.signalizedIntersectionIds.includes(approach.intersectionId));
-    expect(fullApproaches).toHaveLength(full.signalizedIntersectionIds.length * 4);
+    const fullLegCount = [...fullTraffic.graph.edges.values()].filter((edge) => full.signalizedIntersectionIds.includes(edge.toNode)).length;
+    expect(fullApproaches).toHaveLength(fullLegCount);
     for (const approach of fullApproaches) {
       expect(validateApproach(approach, fullTraffic.graph).ok, approach.id).toBe(true);
       const pole = signalBasePosition(approach);

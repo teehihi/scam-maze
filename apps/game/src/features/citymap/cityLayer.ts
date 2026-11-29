@@ -7,7 +7,7 @@ import type { City, CityPropKind, CityRect } from "./cityGen";
 import { SaigonBotanicalBatch } from "../testbus/openworld/world/foliageAndProps";
 import { hasProp, placeStreetFurniture, type PropKind, type WorldPropPlacement } from "../khupho/world/streetFurniture";
 import type { PooledLightSpec } from "../testbus/openworld/world/boardingHouse";
-import { createRealTreeBarkPBR } from "../testbus/openworld/world/pbrTextures";
+import { createRealTreeBarkPBR, createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { inRealWorld } from "./realWorldFootprint";
 import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, type CitySurface, type SurfaceTile } from "./citySurface";
 
@@ -104,7 +104,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   (opts.parent ?? scene).add(root);
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
-  let nightRoadMaterial: THREE.MeshStandardMaterial | null = null;
+  let cityRoadMaterial: THREE.MeshStandardMaterial | null = null;
   let sidewalkBrickMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
@@ -540,7 +540,7 @@ const addChunked = (
     // MẶT ĐƯỜNG LẤY TỪ MAP CHUẨN. `survey/map.webp` (+ normal, + rough) là bộ quét nhựa đường thật
     // mà phố Lý Thái Tổ của `/testbus` dùng. Trước đây mặt đường thành phố chỉ là màu phẳng
     // `#5a5964`; giờ nó là cùng một vật liệu với map chuẩn, nên chỗ giáp ranh không còn "đổi chất".
-    // Máy chạy renderer phần mềm (SwiftShader/llvmpipe) thì giữ màu phẳng: nhựa đường có normal map
+    // Máy chạy renderer phần mềm (SwiftShader/llvmpipe) vẫn giữ albedo nhưng bỏ normal/roughness: nhựa đường có normal map
     // phủ toàn màn hình làm khung hình trong sandbox rớt tới mức không chụp nổi ảnh (đã đo: quá 150 s
     // cho một khung). Trên GPU thật thì bật — cùng cách map chuẩn tự hạ chi tiết khi gặp software.
 
@@ -562,30 +562,14 @@ const addChunked = (
       !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color)
         || p.color === PARK_GROUND_COLOR || p.color === DECK_COLOR)),
     ).map((p) => p.color === "#12414d" ? { ...p, y: -0.20, sy: 0.14 } : p);
-    // Use the authored survey texture and wet environment. Software avoids the extra normal
-    // and roughness samples, but still receives the same albedo and metric UVs.
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: "#d4d8dc", roughness: 0.94, metalness: 0.02, envMapIntensity: 0.9,
-      emissive: "#555c66", emissiveIntensity: 0,
-    });
-    nightRoadMaterial = roadMat;
-    // The authored road repeats the survey scan once per road width (~12.8 m).
-    // Bake the same world-space pitch directly into every polygon; the albedo, normal and
-    // roughness maps now share UVs across bends, junctions, and chunks, without per-instance stretch.
-    const survey = new THREE.TextureLoader();
-    const loadSurvey = (file: string, color: boolean) => {
-      const texture = survey.load(`/assets/testbus/ow/images/survey/${file}.webp`);
-      texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.anisotropy = 4;
-      return texture;
-    };
-    roadMat.map = loadSurvey("map", true);
-    if (!SOFT_GL) {
-      roadMat.normalMap = loadSurvey("normal", false);
-      roadMat.roughnessMap = loadSurvey("rough", false);
-      roadMat.normalScale.set(0.45, 0.45);
+    // Keep the same tint, weather shader and wet response as the authored boulevards.
+    // The generated mesh already carries world UVs, so don't multiply the texture repeat twice.
+    const roadMat = createSaigonAsphaltPBR(1, 1);
+    if (SOFT_GL) {
+      roadMat.normalMap = null;
+      roadMat.roughnessMap = null;
     }
+    cityRoadMaterial = roadMat;
     const addSurface = (kind: keyof SurfaceTile, material: THREE.Material, pitch: number, elevation: number) => {
       // Coalesce several tessellation cells into a render chunk. Vertex positions remain absolute.
       const data = new Map<string, { pos: number[]; uv: number[] }>();
@@ -653,7 +637,10 @@ const addChunked = (
     addCityChunks(cube, pavementParts, { materials: slabMat, castShadow: false });
     // The eastern Lý Thái Tổ sidewalk uses the red brick set. Reuse the exact asset/material
     // recipe on generated sidewalks, with 2 m repeats baked into the polygon UVs.
+    // The source scan itself is cement-grey; tint the PBR colour to terracotta so
+    // the generated walk actually reads as red over neutral daylight and wet skies.
     sidewalkBrickMaterial = driveSurface(new THREE.TextureLoader(), "brick", !SOFT_GL, 1, 1, true);
+    sidewalkBrickMaterial.color.set("#cf866f");
     for (const map of [sidewalkBrickMaterial.map, sidewalkBrickMaterial.normalMap, sidewalkBrickMaterial.roughnessMap]) {
       if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
     }
@@ -850,7 +837,10 @@ const addChunked = (
       for (const light of lightSpecs) light.intensity = lampIntensity;
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
       if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
-      if (nightRoadMaterial) nightRoadMaterial.emissiveIntensity = lampLit * 0.14;
+      if (cityRoadMaterial) {
+        cityRoadMaterial.roughness = THREE.MathUtils.lerp(0.84, 0.14, wetness);
+        cityRoadMaterial.metalness = THREE.MathUtils.lerp(0.06, 0.42, wetness);
+      }
       if (sidewalkBrickMaterial) sidewalkBrickMaterial.roughness = 0.91 - wetness * 0.44;
       if (litFrontageMaterial) litFrontageMaterial.emissiveIntensity = lampLit * 0.84;
       if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);
