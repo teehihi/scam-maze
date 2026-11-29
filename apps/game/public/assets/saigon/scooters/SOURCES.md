@@ -9,3 +9,11 @@ To regenerate with the original owner-supplied `vario.glb` and `vision.glb`:
 ```sh
 node apps/game/scripts/optimize-saigon-scooters.cjs /path/to/source-directory
 ```
+
+`mtp-rider.glb` uses the owner-supplied helmeted T-pose scan, with its original costume
+atlas. The source has no skeleton; the runtime version adds the standard street NPC
+joint names and takes a scooter-specific seated pose. It is only used on Vario/Vision.
+
+```sh
+node apps/game/scripts/optimize-saigon-mtp.cjs /path/to/mtp.glb
+```

@@ -7,6 +7,7 @@ import { generateCity } from "./cityGen";
 import { mountCityExtraLots } from "./cityExtraLots";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { mountVinfastShowroom } from "./cityVinfastShowroom";
+import { mountVinfastStaff } from "./cityVinfastStaff";
 import { mountCityShowroom } from "./cityShowroom";
 import { mountCityPetrolimex } from "./cityPetrolimex";
 import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
@@ -124,6 +125,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let extraLots: ReturnType<typeof mountCityExtraLots> | null = null;
     let petrolimex: ReturnType<typeof mountCityPetrolimex> = null;
     let vinfast: ReturnType<typeof mountVinfastShowroom> | null = null;
+    let vinfastStaff: ReturnType<typeof mountVinfastStaff> | null = null;
     let riderHelmets: ReturnType<typeof mountCityRiderHelmets> | null = null;
     let showroom: ReturnType<typeof mountCityShowroom> = null;
     let cityCrosswalks: THREE.Group | null = null;
@@ -257,7 +259,10 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             if (!cancelled) engine?.citySolids.push(rect);
           };
           petrolimex = mountCityPetrolimex(engine.outdoorRoot, city, layer.surface, software, protectedSolidRects, registerLotSolid);
-          if (layer.vinfastSiteReady) vinfast = mountVinfastShowroom(engine.outdoorRoot, engine.scene, software, registerLotSolid);
+          if (layer.vinfastSiteReady) {
+            vinfast = mountVinfastShowroom(engine.outdoorRoot, engine.scene, software, registerLotSolid);
+            vinfastStaff = mountVinfastStaff(engine.outdoorRoot, layer.surface, software);
+          }
           showroom = mountCityShowroom(engine.outdoorRoot, city, layer.surface, software, protectedSolidRects, registerLotSolid);
           extraLots = mountCityExtraLots(engine.outdoorRoot, city, layer.surface, software, registerLotSolid);
         }
@@ -548,6 +553,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               showroom?.update(engine.camera.position.x, engine.camera.position.z);
               riderHelmets?.update(dt);
               vinfast?.update(engine.camera.position.x, engine.camera.position.z, engine.atmosphere.state.nightFactor);
+              vinfastStaff?.update(dt, engine.atmosphere.state.timeOfDay, engine.camera.position.x, engine.camera.position.z);
               wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z, Math.min(.2, frameDelta / 1000));
             }
             if (wind?.uTime) wind.uTime.value = now / 1000;
@@ -581,6 +587,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       showroom?.dispose();
       riderHelmets?.dispose();
       vinfast?.dispose();
+      vinfastStaff?.dispose();
       wildlife?.dispose();
       cityPopulation?.dispose();
       cityCrosswalks?.traverse((object) => {
