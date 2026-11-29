@@ -3,6 +3,9 @@ import { protectBitexcoJunction } from "./bitexcoJunction";
 import { installSaigonDaySky } from "./saigonDaySky";
 import { useEffect, useRef, useState } from "react";
 import { generateCity } from "./cityGen";
+import { mountCityExtraLots } from "./cityExtraLots";
+import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
+import { mountCityPetrolimex } from "./cityPetrolimex";
 import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
 import { addCityCrosswalkVisuals, extendTrafficGraph, spawnCityVehicles } from "./cityTraffic";
 import { addCityPedestrianPopulation, type CityPedestrianPopulation } from "./cityPedestrians";
@@ -115,6 +118,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let coreAttachment: CoreWorldAttachment | null = null;
     let cityPopulation: CityPedestrianPopulation | null = null;
     let wildlife: ReturnType<typeof addCityWildlife> | null = null;
+    let extraLots: ReturnType<typeof mountCityExtraLots> | null = null;
+    let petrolimex: ReturnType<typeof mountCityPetrolimex> = null;
     let cityCrosswalks: THREE.Group | null = null;
     let surfaceOverlay: THREE.Group | null = null;
     let frameId = 0;
@@ -238,6 +243,13 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             ...layer.medianSolids,
             ...layer.poleSolids,
           ];
+        }
+        if (layer.surface) {
+          const registerLotSolid = (rect: { x0:number; x1:number; z0:number; z1:number }) => {
+            if (!cancelled) engine?.citySolids.push(rect);
+          };
+          petrolimex = mountCityPetrolimex(engine.outdoorRoot, city, layer.surface, software, protectedSolidRects, registerLotSolid);
+          extraLots = mountCityExtraLots(engine.outdoorRoot, city, layer.surface, software, registerLotSolid);
         }
         const cityBuildingSolidCount = cityEnabled ? city.buildings.filter((b) => !b.walkable).length : 0;
         engine.renderer.shadowMap.needsUpdate = true;
@@ -521,6 +533,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
                 engine.atmosphere.state.wetness,
               );
               cityPopulation?.update(dt, engine.camera.position.x, engine.camera.position.z);
+              petrolimex?.update(engine.atmosphere.state.nightFactor);
               wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z, Math.min(.2, frameDelta / 1000));
             }
             if (wind?.uTime) wind.uTime.value = now / 1000;
@@ -549,6 +562,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       cancelled = true;
       if (frameId) cancelAnimationFrame(frameId);
       if (diagnosticsTimer !== null) window.clearInterval(diagnosticsTimer);
+      if (extraLots) { extraLots.removeFromParent(); disposeScene(extraLots); }
+      petrolimex?.dispose();
       wildlife?.dispose();
       cityPopulation?.dispose();
       cityCrosswalks?.traverse((object) => {
