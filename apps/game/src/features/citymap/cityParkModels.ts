@@ -6,6 +6,7 @@ import type { ParkModel } from "./cityPocketPark";
 const MODEL_HEIGHT: Record<ParkModel["kind"], number> = {
   "park-bench": 0.92, "concrete-planter": 0.88, "heliconia-clump": 0.95, "street-lamp": 3.5,
   "playground-slide-tower": 2.68, "playground-two-seat-swing": 2.32, "tree-fern": 2.85, "bamboo-clump": 4.5,
+  "tee-bamboo": 4.65, "tee-banana": 2.65, "marigold-edging-row": 0.32, "red-rose-bush": 0.79,
 };
 
 /** Real local GLBs. Missing models never show a primitive stand-in. */

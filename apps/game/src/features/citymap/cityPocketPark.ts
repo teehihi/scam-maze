@@ -26,7 +26,7 @@ function oval(x: number, z: number, rx: number, rz: number): SurfacePoint[] {
 }
 
 export interface ParkModel {
-  kind: "park-bench" | "concrete-planter" | "heliconia-clump" | "street-lamp" | "playground-slide-tower" | "playground-two-seat-swing" | "tree-fern" | "bamboo-clump";
+  kind: "park-bench" | "concrete-planter" | "heliconia-clump" | "street-lamp" | "playground-slide-tower" | "playground-two-seat-swing" | "tree-fern" | "bamboo-clump" | "tee-bamboo" | "tee-banana" | "marigold-edging-row" | "red-rose-bush";
   x: number;
   y: number;
   z: number;
@@ -106,7 +106,24 @@ export function buildQ10PocketPark(city: City, surface: CitySurface) {
     put({kind:"tree-fern",x,y:0.064,z,yaw:x*.83,scale},0.24,0.24,true,true);
   }
   for (const [x,z,scale] of [[205.2,-109,0.88],[215.8,-109.1,1],[225.15,-109.4,0.86],[234.5,-109.14,0.92]]) {
-    put({kind:"bamboo-clump",x,y:0.064,z,yaw:x*.28,scale},0.34,0.34,true,true);
+    put({kind:x < 221 ? "tee-bamboo" : "bamboo-clump",x,y:0.064,z,yaw:x*.28,scale},0.34,0.34,true,true);
+  }
+  for (const [x,z,scale] of [[186.2,-96.9,0.93],[212.6,-101.3,0.87],[234.5,-102.8,1.05]]) {
+    put({kind:"tee-banana",x,y:0.064,z,yaw:x*.68,scale},0.25,0.25,true,true);
+  }
+  // Color is concentrated at both gates and the seating islands, not scattered on the lawn.
+  beds.push(oval(186.8,-92.6,1.48,1.35), oval(240.6,-93.7,1.65,1.1));
+  for (const [x,z,yaw,scale] of [
+    [186.9,-91.9,-0.2,1.12],[187.75,-92.55,-0.9,1.02],[187.55,-93.48,.9,.91],
+    [186.3,-93.72,.26,.91],[185.8,-94.8,-.61,1.05],
+    [201.3,-101.05,.63,.94],[202.45,-100.88,-.2,1.11],[203.55,-101.19,-.25,1.02],
+    [211.5,-100.35,.35,.94],[212.64,-100.09,-.18,1.08],[213.8,-100.2,-.28,1.05],
+    [239.5,-93.55,.11,1.04],[240.55,-93.22,-.08,1.09],[241.67,-93.5,-.22,1.0],
+  ]) put({kind:"marigold-edging-row",x,y:0.064,z,yaw,scale},.51,.28,false,true);
+  for (const [x,z,scale] of [[186.3,-92.8,.85],[184.9,-95.7,.95],[187.3,-99.7,.91],
+    [201.75,-102.8,.82],[203.4,-102.5,.89],[212.9,-102.1,.83],
+    [233.8,-103.3,.94],[236.3,-104.1,.93],[240.6,-94.4,.84]]) {
+    put({kind:"red-rose-bush",x,y:0.064,z,yaw:(x-z)*1.1,scale},.47,.44,false,true);
   }
   for (const [cx, cz, rx, rz, count] of [[187,-97.6,2.05,4.15,10],[202.5,-102,2.4,0.85,6],
     [212.6,-101.15,2.9,1.24,8],[235,-103.4,2.5,2.2,9],[221.5,-109.15,14.7,0.95,18]]) {

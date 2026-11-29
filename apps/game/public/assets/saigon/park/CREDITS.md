@@ -16,3 +16,13 @@ Additional v1 CC0 models from tevy (also transcoded locally to embedded WebP):
 - [Two-Seat Playground Swing (LOD0)](https://tevy.dev/models/playground-two-seat-swing)
 - [Tree Fern (LOD2)](https://tevy.dev/models/tree-fern)
 - [Bamboo Clump (LOD2)](https://tevy.dev/models/bamboo-clump)
+
+## Flower beds
+
+- [Marigold Edging Row](https://tevy.dev/models/marigold-edging-row) by tevy, v1 LOD1, CC0 1.0.
+- [Red Rose Bush](https://tevy.dev/models/red-rose-bush) by tevy, v1 LOD2, CC0 1.0.
+
+## Sketchfab models supplied by the project owner
+
+- `tee-bamboo.glb`: “[Bamboo](https://sketchfab.com/3d-models/bamboo-420d5be345904567a51466259c9476a2)” by [1-3D.com](https://sketchfab.com/1-3D.com), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The adapted GLB is shared under CC BY-SA 4.0. Geometry was simplified and meshopt-compressed; textures were resized and transcoded to WebP.
+- `tee-banana.glb`: “[Banana tree](https://sketchfab.com/3d-models/banana-tree-3b658ecad29f4d9a9606dbf8fea7c9bb)” by [Alnazir](https://sketchfab.com/Nzr.3d), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted legacy specular/glossiness materials for WebGL, reduced and compressed geometry, and resized and transcoded textures to WebP.

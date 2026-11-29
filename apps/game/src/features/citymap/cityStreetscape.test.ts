@@ -48,7 +48,10 @@ describe("Saigon street details use the live surface", () => {
     expect(entries.some(([x]) => x < 192)).toBe(true);
     expect(entries.some(([x]) => x > 236)).toBe(true);
     expect(park.paths.some((poly) => poly.length > 12)).toBe(true);
-    expect(park.beds).toHaveLength(5);
+    expect(park.beds).toHaveLength(7);
+    for (const kind of ["tee-bamboo", "tee-banana", "marigold-edging-row", "red-rose-bush"] as const) {
+      expect(park.models.filter(m => m.kind === kind).length, kind).toBeGreaterThan(0);
+    }
     for (const kind of ["playground-slide-tower", "playground-two-seat-swing", "tree-fern", "bamboo-clump"] as const) {
       const models = park.models.filter((model) => model.kind === kind);
       expect(models.length, kind).toBeGreaterThan(0);
