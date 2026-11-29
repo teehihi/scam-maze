@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { addCrew, type SeatSpec } from "../testbus/openworld/simulation/vehicleCrew";
+import { MTP_SCOOTER_ASSET, mountCityMtpScooterRider } from "./cityMtpScooterRider";
 
 const SCOOTER_NAMES = ["vario", "vision"] as const;
 type CityScooterName = (typeof SCOOTER_NAMES)[number];
@@ -52,9 +53,11 @@ export function cityScooterWheels(bike: THREE.Object3D): readonly THREE.Object3D
 export interface CityScooterTemplate {
   name: CityScooterName;
   chassis: THREE.Group;
+  mtpChassis?: THREE.Group;
 }
 
 export async function loadCityScooters(loader: GLTFLoader, cancelled: () => boolean): Promise<CityScooterTemplate[]> {
+  const mtpSource = loader.loadAsync(MTP_SCOOTER_ASSET).then(gltf => gltf.scene, () => null);
   const results = await Promise.all(SCOOTER_NAMES.map(async (name): Promise<CityScooterTemplate | null> => {
     try {
       const { scene } = await loader.loadAsync(`/assets/saigon/scooters/${name}.glb`);
@@ -68,8 +71,17 @@ export async function loadCityScooters(loader: GLTFLoader, cancelled: () => bool
           node.receiveShadow = true;
         }
       });
-      const rider = await addCrew(chassis, cityScooterSeat(name), "moto", LANDMARKS[name].riderVariant, cancelled);
-      return rider && !cancelled() ? { name, chassis } : null;
+      const seat = cityScooterSeat(name);
+      const [rider, source] = await Promise.all([addCrew(chassis, seat, "moto", LANDMARKS[name].riderVariant, cancelled), mtpSource]);
+      if (!rider || cancelled()) return null;
+      const mtpChassis = new THREE.Group();
+      mtpChassis.add(scene.clone(true));
+      try {
+        if (source && mountCityMtpScooterRider(mtpChassis, source, seat)) return { name, chassis, mtpChassis };
+      } catch (error) {
+        console.warn(`[saigon] could not pose MTP on ${name}; retaining the normal rider`, error);
+      }
+      return { name, chassis };
     } catch (error) {
       console.warn(`[saigon] could not prepare ${name}; retaining the original scooter`, error);
       return null;
@@ -84,8 +96,8 @@ export function selectCityScooter(templates: readonly CityScooterTemplate[], mot
   return motoOrdinal % 4 === 0 && templates.length > 0 ? templates[((motoOrdinal / 4) % templates.length)] : undefined;
 }
 
-export function cloneCityScooter(template: CityScooterTemplate): { chassis: THREE.Group; wheels: readonly THREE.Object3D[] } {
-  const chassis = cloneSkinned(template.chassis) as THREE.Group;
+export function cloneCityScooter(template: CityScooterTemplate, withMtp = false): { chassis: THREE.Group; wheels: readonly THREE.Object3D[] } {
+  const chassis = cloneSkinned((withMtp && template.mtpChassis) || template.chassis) as THREE.Group;
   const wheels = cityScooterWheels(chassis);
   for (const wheel of wheels) {
     // Traffic applies X wheel roll and Y front steering. Resolve steering first so the

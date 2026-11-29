@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { City, CityStreet } from './cityGen';
 import { cloneCityScooter, loadCityScooters, selectCityScooter } from './cityScooters';
+import { isCityMtpScooterSlot } from './cityMtpScooterRider';
 import type { SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
@@ -903,6 +904,8 @@ export async function spawnCityVehicles(
   const target = Math.min(maxVehicles, slots.length);
   if (!target) return { spawned: 0, motorcycles: 0, cars: 0 };
 
+  const motoBudget = Math.floor(target / 25) * 18 + Math.min(18, target % 25);
+  const namedRiders = new Map<string, number>();
   let spawned = 0;
   let motorcycles = 0;
   let cars = 0;
@@ -927,7 +930,8 @@ export async function spawnCityVehicles(
     const root = new THREE.Group();
     root.name = `city-vehicle-${spawned}`;
     const template = category === 'moto' ? selectCityScooter(cityScooters, motorcycles) : undefined;
-    const custom = template ? cloneCityScooter(template) : null;
+    const withMtp = Boolean(template?.mtpChassis && isCityMtpScooterSlot(motorcycles, motoBudget) && (namedRiders.get(template.name) ?? 0) < 2);
+    const custom = template ? cloneCityScooter(template, withMtp) : null;
     const chassis = custom?.chassis ?? new THREE.Group();
     const wheels = [...(custom?.wheels ?? [])];
     if (!custom) {
@@ -979,7 +983,10 @@ export async function spawnCityVehicles(
           lights: null,
         },
       });
-      if (category === 'moto') motorcycles += 1;
+      if (category === 'moto') {
+        motorcycles += 1;
+        if (template && withMtp) namedRiders.set(template.name, (namedRiders.get(template.name) ?? 0) + 1);
+      }
       else cars += 1;
       spawned += 1;
     } catch (err) {
