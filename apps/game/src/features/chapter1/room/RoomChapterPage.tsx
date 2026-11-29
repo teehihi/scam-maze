@@ -57,6 +57,13 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const [roomUI, setRoomUI] = useState<RoomUI | null>(null);
   const [paused, setPaused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Settings is opened from Pause and keeps the game paused until Resume.
+  // The render loop must see the keystroke before React commits the menu.
+  const dogPaused = useRef(false);
+  const dogEncounterHost = useMemo(() => ({
+    ...bridge.dogEncounterHost,
+    isPaused: () => dogPaused.current,
+  }), [bridge]);
   const engineRef = useRef<RoomEngine | null>(null);
   // The Saigon open world around the room: live through the window and the open door, walkable with no cut.
   const [roomEngine, setRoomEngine] = useState<RoomEngine | null>(null);
@@ -69,7 +76,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     (npcId, replyId) => bridge.storyReply(npcId, replyId),
     (npcId) => bridge.storyStart(npcId),
     bridge.transitHost,
-    bridge.dogEncounterHost,
+    dogEncounterHost,
   );
 
   // The chapter happens in the apartment, whatever scene a new or old session names.
@@ -99,12 +106,14 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const playing = engineReady && !!roomUI?.started && !roomUI.ended;
 
   const openPause = useCallback(() => {
+    dogPaused.current = true;
     engineRef.current?.setCursorMode(false);
     if (document.pointerLockElement) document.exitPointerLock();
     setPaused(true);
   }, []);
 
   const resume = useCallback(() => {
+    dogPaused.current = false;
     setSettingsOpen(false);
     setPaused(false);
     engineRef.current?.lock();

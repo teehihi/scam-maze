@@ -6,13 +6,14 @@ import { CITY_STRAY_ACTOR, getCityStrayPose } from "../../../citymap/cityStrayCo
 
 class Playback {
   static played: string[] = [];
+  static paused: string[] = [];
   private readonly url: string;
   constructor(url: string) { this.url = url; }
   play() { Playback.played.push(this.url); return Promise.resolve(); }
-  pause() {}
+  pause() { Playback.paused.push(this.url); }
   removeAttribute() {}
 }
-afterEach(() => { vi.unstubAllGlobals(); Playback.played = []; });
+afterEach(() => { vi.unstubAllGlobals(); Playback.played = []; Playback.paused = []; });
 
 function fixture() {
   vi.stubGlobal("Audio", Playback);
@@ -27,8 +28,10 @@ function fixture() {
     lastSnapshot: null, citySolids: [], hudPrompt: null as string | null, interact: vi.fn(),
   };
   const settle = vi.fn((_outcome, amount: number) => amount);
-  const dog = mountGameplayDogEncounter(engine as unknown as OpenWorldEngine, { available: () => true, settle });
-  return { engine, stray, dog, settle };
+  let paused = false;
+  const host = { available: () => true, settle, isPaused: () => paused };
+  const dog = mountGameplayDogEncounter(engine as unknown as OpenWorldEngine, host);
+  return { engine, stray, dog, settle, setPaused: (value: boolean) => { paused = value; } };
 }
 
 describe("chapter outside-world dog mount", () => {
@@ -59,6 +62,39 @@ describe("chapter outside-world dog mount", () => {
     expect(Playback.played.filter(url => url.endsWith("escape-cash.mp3"))).toHaveLength(1);
     dog.dispose();
     expect(getCityStrayPose(stray)).toBeUndefined();
+  });
+
+  it("blocks E synchronously and freezes pursuit, audio, and settlement until resume", () => {
+    const { dog, settle, setPaused } = fixture();
+    dog.update(.05, true);
+    expect(dog.hud.canProvoke).toBe(true);
+    setPaused(true);
+    expect(dog.interact()).toBe(false); // Even before the next rendered frame.
+    dog.update(.05, true);
+    expect(dog.hud.canProvoke).toBe(false);
+    setPaused(false);
+    dog.update(.05, true);
+    expect(dog.interact()).toBe(true);
+    const marker = dog.hud.marker;
+    expect(marker).not.toBeNull();
+    const barkCount = Playback.played.length;
+
+    setPaused(true);
+    for (let frame = 0; frame < 60; frame++) dog.update(.05, true);
+    expect(dog.hud.marker).toEqual(marker);
+    expect(dog.hud.result).toBeNull();
+    expect(Playback.played).toHaveLength(barkCount);
+    expect(Playback.paused).toHaveLength(4); // Two clips, once for each pause transition.
+    expect(settle).not.toHaveBeenCalled();
+
+    setPaused(false);
+    for (let frame = 0; frame < 10; frame++) dog.update(.05, true);
+    expect(dog.hud.marker).not.toEqual(marker);
+    expect(settle).not.toHaveBeenCalled();
+    for (let frame = 0; frame < 20; frame++) dog.update(.05, true);
+    expect(dog.hud.result?.outcome).toBe("bitten");
+    expect(settle).toHaveBeenCalledTimes(1);
+    dog.dispose();
   });
 
   it("moving back into the house out of the chase cancels without granting cash or charging", () => {

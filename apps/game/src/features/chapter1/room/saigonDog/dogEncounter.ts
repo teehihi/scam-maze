@@ -12,6 +12,8 @@ export interface DogEncounterHud {
 }
 export interface DogEncounterHost {
   available(): boolean;
+  /** Read live because the room keeps rendering behind Pause and Settings. */
+  isPaused?(): boolean;
   /** Returns the signed applied change; null if no persistent settlement occurred. */
   settle(outcome: DogEncounterOutcome, amount: number): number | null;
 }

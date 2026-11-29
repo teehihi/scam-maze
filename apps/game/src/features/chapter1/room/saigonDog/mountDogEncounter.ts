@@ -27,6 +27,8 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
   bark.volume = .62;
   cash.volume = .54;
   let muted = false;
+  let wasPaused = false;
+  const isPaused = () => host.isPaused?.() === true;
   const encounter = new DogEncounter(host, { bark: () => play(bark, muted), cash: () => play(cash, muted) });
   const dogs = new Map<string, Object3D>();
   let wildlifeRoot: Object3D | undefined;
@@ -48,8 +50,17 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
   };
 
   return {
-    get hud() { return encounter.hud; },
+    get hud() {
+      const hud = encounter.hud;
+      return isPaused() && hud.canProvoke ? { ...hud, canProvoke: false } : hud;
+    },
     update(dt: number, outdoors: boolean) {
+      if (isPaused()) {
+        if (!wasPaused) { bark.pause(); cash.pause(); }
+        wasPaused = true;
+        return; // Keep the pursuit and marker where they were; this isn't an indoor exit.
+      }
+      wasPaused = false;
       if (outdoors) findDogs(dt);
       const snap = world.lastSnapshot;
       const groundedStreet = outdoors && !world.onBus && world.feet.y < 1.2;
@@ -70,7 +81,7 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
       controlled = next;
       if (wasChasing && !encounter.hud.marker) bark.pause();
     },
-    interact() { return encounter.interact(); },
+    interact() { return !isPaused() && encounter.interact(); },
     setMuted(value: boolean) {
       muted = value;
       if (value) { bark.pause(); cash.pause(); }
