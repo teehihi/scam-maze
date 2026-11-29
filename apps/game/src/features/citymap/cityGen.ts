@@ -16,6 +16,7 @@
 //     khung 47% đi được, vô nghĩa).
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
 import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH } from "./roadSpec.ts";
+import { connectRoadNetwork } from "./cityRoadNetwork.ts";
 import {
   REAL_WORLD_BUILD_MARGIN_M,
   REAL_WORLD_TOWERS,
@@ -582,7 +583,12 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     if (streetOnWater(s)) return null;
     const existing = streetByKey.get(s.id);
     if (existing) {
-      existing.widthM = Math.max(existing.widthM, s.widthM);
+      if (s.widthM > existing.widthM) {
+        // The road raster is the build exclusion mask used by every later frontage lot. When
+        // duplicate tile plans merge, keep that mask in sync with the final rendered road width.
+        existing.widthM = s.widthM;
+        paintRoad(existing);
+      }
       return existing;
     }
     streetByKey.set(s.id, s);
@@ -1192,6 +1198,13 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
       }
     }
   }
+
+  // Finalize street connections before any frontage lots or courtyard buildings are placed. Extend
+  // open orthogonal road ends only to real perpendicular intersections; reject links that cross
+  // water or hand-built solids. The same canonical streets then drive asphalt, sidewalks, collision,
+  // and the shared traffic graph.
+  const repairedRoadEnds = connectRoadNetwork(streets, [...water, ...protectedSolidRects], { frame });
+  repairedRoadEnds.forEach(paintRoad);
 
   // (b) Mặt phố: rải lô từ từng bên của từng tuyến đường
   const mouthHit = (r: CityRect) => mouths.some((mm) => overlaps(mm.rect, r));

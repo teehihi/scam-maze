@@ -14,7 +14,7 @@ dòng nào: ba mục đó là hợp đồng kiến trúc, không phải gợi ý
 | `/saigon` chạy trên **chính** `OpenWorldEngine` của `/testbus` | xong (`SaigonEnginePage.tsx`) |
 | A. Gắn khu phố gốc vào scene/runtime | xong (`f1007db`; `coreWorldAttachment.ts`) |
 | B. Đai chuyển tiếp lọc khỏi map dựng tay | xong (`a4ce3a1`; `cityMesh.ts`) |
-| C. Vân đất 9 km tất định | xong (`c3e18f2`; `cityLayer.ts`) |
+| C. Vân đất nền đô thị, giới hạn theo khung chơi | xong (`cityLayer.ts`; visual review pending) |
 | D. Giao lộ, xung đột rẽ, đèn QCVN + vạch qua đường | xong; runtime nối 24 tuyến / 174 cạnh thành phố / 48 nút qua đường / 192 crosswalk / 19 nút đèn / 29 nút không đèn; 76 hướng tiếp cận đèn hợp lệ và toàn graph (kể cả 2 connector Bus 06) liên thông |
 | E. Dải phân cách vật lý trên đại lộ | xong; 28 đoạn / 2.692,6 m, rộng tổng 1,2 m **bên trong** 21,2 m; có collider; test clearance ≥1,5 m ô tô / ≥0,6 m xe máy |
 | F. Nối mạng Bus 06 với phố sinh | xong; mô phỏng một xe của traffic manager đi từ `LTT_S_SB` qua nhánh phố sinh rồi nhập lại `LTT_S_NB`; circuit cố định 11 cạnh, 2 trạm và luật cũ không đổi |
@@ -27,6 +27,14 @@ dòng nào: ba mục đó là hợp đồng kiến trúc, không phải gợi ý
 | Chất lượng hình khối / vật liệu | đã tích hợp: mid-rise giật cấp, wall/roof material groups, asphalt + pavement tách map |
 | Hardening render / placement | xong bằng regression trên seed `scammaze-saigon-2026`: 139 tuyến, 605 asphalt parts; 1.467 xe máy và 881 đèn được render đúng transform; wrapper khu phố đặt đúng mà shadow proxy vẫn bake ở gốc local |
 | Kiểm bằng mắt / xác nhận hình ảnh cuối | người dùng xác nhận screenshot `/saigon` cho thấy một toà nhà nằm lên lòng đường — đây là lỗi thật, không phải visual pass. Đã thêm clearance/regression cho nhà–asphalt và các solid dựng tay; code tests pass, nhưng chưa có kiểm tra hình ảnh mới nên visual sign-off vẫn chờ preview (§6–7.1) |
+
+### Local reconstruction follow-up — 2026-11-29
+
+- The generated network is repaired before frontage lots are placed. Current graph analysis reduces the generated city from 53 disconnected components to one; the same repaired `CityStreet` data feeds road geometry and the shared traffic extension.
+- Road mesh now adds a small asphalt node at real centerline crossings and textured corner pads where orthogonal sidewalk strips stop. Corner pads are omitted when they overlap water, buildings, protected solids, or the hand-built map.
+- `cityRoadNetwork.test.ts` covers disconnected graphs, safe endpoint extension, blockers, and generated-city connectivity. `cityMesh.test.ts` covers corner-pad presence and building/water clearance.
+- Browser review was performed at the user-guided generated-city connection in rain/night. Vehicles reached the junction, but the expanded streets still read too dark and building facades too repetitive; a narrow branch was visually difficult to read. This is a recorded defect, not visual sign-off. Day/night traversal across several generated junctions remains open.
+- Follow-up material pass limits the base plane to the playable frame with a 160 m border, repeats deterministic ground grain at a 16 m scale, and adds restrained emissive response. Four scanned facade finishes are grouped by 160 m cells. The facade color/normal/roughness maps now tile at building scale, while shallow geometric upper-floor windows are generated per frontage alongside projecting balcony slabs and railings. Build and browser review are still required; this does not resolve all dark street corridors or box-like building silhouettes by itself.
 
 A–I, traffic/NPC/tree LOD, performance/material follow-up và geometry hardening đã commit trong PR #3 trên fork; bản port này tách riêng phần bản đồ để gửi upstream. Visual sign-off vẫn pending.
 
@@ -48,7 +56,7 @@ Nguồn: `apps/game/src/features/citymap/SaigonEnginePage.tsx`
             └─ outdoorRoot (engine ẩn khi Room 6.07 đóng)
                  ├─ core world / city signals / zebra crosswalks / vehicles / pedestrian population
                  └─ addCityLayer(..., { parent: outdoorRoot })
-                      ├─ nền 9 km (y −0,12)
+                      ├─ nền textured trong khung chơi + 160 m lề (y −0,12)
                       ├─ cityMesh: đường, hè, bó vỉa, median vật lý, nhà, cây, cột đèn, props
                       └─ chunked InstancedMesh + distance/shadow culling; gió shader cây (uTime)
 ```
@@ -91,7 +99,7 @@ public citySolids: Solid[] = [];   // AABB, cùng kiểu với boarding.ts:rect(
 | File | Vai trò | Ghi chú |
 | --- | --- | --- |
 | `citymap/SaigonEnginePage.tsx` | trang `/saigon` mới | mount engine → cấy thành phố dưới `outdoorRoot` → nối giao thông → mở biên giới → debug overlay |
-| `citymap/cityLayer.ts` | **cấy** thành phố vào runtime | nền 9 km, ô 320 m mặc định, distance/shadow culling, asphalt/pavement/facade materials, cây thật, đồ GLB |
+| `citymap/cityLayer.ts` | **cấy** thành phố vào runtime | nền textured theo khung chơi, ô 320 m mặc định, distance/shadow culling, asphalt/pavement/facade materials, cây thật, đồ GLB |
 | `citymap/cityMesh.ts` | hình học thành phố | `partHitsRealMap`, chia tấm phẳng 24 m, mid-rise stepped roofs, median 1,2 m + collision AABBs cho median/cột đèn; road-cut intervals được sort/merge trước khi tạo asphalt |
 | `citymap/cityGen.ts` (2427) | quy hoạch | lề 18 m cho lô + prop; `anchorsServedByRealWorld` gồm `room`; prop curb lưu `streetId`, hướng đèn/xe máy được kiểm tra với geometry render |
 | `citymap/coreWorld.ts` | đặt khu phố gốc | dựng và bake shadow proxy ở gốc local; sau đó mới dịch wrapper, callback và scene nhận wrapper đã đặt |

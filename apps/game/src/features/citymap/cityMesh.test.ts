@@ -147,4 +147,15 @@ describe("buildCityMesh", () => {
     const walkTop = Math.max(...walk.map((b) => b.y + b.sy));
     expect(walkTop).toBeGreaterThan(roadTop);
   });
+
+  it("lấp bốn góc vỉa hè tại giao lộ bằng cùng vật liệu lát", () => {
+    expect(mesh.stats.intersectionAprons).toBeGreaterThan(100);
+    const aprons = mesh.intersectionCornerPads;
+    expect(aprons.length).toBeGreaterThan(100);
+    for (const apron of aprons) {
+      const bounds = { x0: apron.x - apron.sx / 2, x1: apron.x + apron.sx / 2, z0: apron.z - apron.sz / 2, z1: apron.z + apron.sz / 2 };
+      expect(city.water.some((waterRect) => bounds.x0 < waterRect.x1 && bounds.x1 > waterRect.x0 && bounds.z0 < waterRect.z1 && bounds.z1 > waterRect.z0)).toBe(false);
+      expect(city.buildings.some((building) => !building.walkable && bounds.x0 < building.x1 && bounds.x1 > building.x0 && bounds.z0 < building.z1 && bounds.z1 > building.z0)).toBe(false);
+    }
+  });
 });

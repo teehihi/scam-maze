@@ -176,9 +176,16 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               chunks: 0,
               trees: 0,
               wind: null,
+              lightSpecs: [],
               update() {},
             };
-        layer.update(engine.camera.position.x, engine.camera.position.z);
+        engine.registerOutdoorLightSpecs(layer.lightSpecs);
+        layer.update(
+          engine.camera.position.x,
+          engine.camera.position.z,
+          engine.atmosphere.state.nightFactor,
+          engine.atmosphere.state.wetness,
+        );
         // Vòng chân trời giả của map chuẩn (11 cụm tháp tối + tấm nền 880 m) thay cho thành phố ở
         // phía xa khi map đứng một mình ở `/testbus`. Ở đây thành phố thật đã có, để nguyên thì mười
         // một khối đen mọc giữa phố (đúng lỗi đã thấy trong ảnh kiểm tra của `/saigon` bản cũ).
@@ -393,7 +400,12 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             elapsedSeconds += dt;
             coreAttachment?.update(dt, elapsedSeconds);
             if (engine) {
-              layer.update(engine.camera.position.x, engine.camera.position.z);
+              layer.update(
+                engine.camera.position.x,
+                engine.camera.position.z,
+                engine.atmosphere.state.nightFactor,
+                engine.atmosphere.state.wetness,
+              );
               cityPopulation?.update(dt, engine.camera.position.x, engine.camera.position.z);
             }
             if (wind?.uTime) wind.uTime.value = now / 1000;

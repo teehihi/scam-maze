@@ -252,6 +252,10 @@ export class OpenWorldEngine {
   public get outdoorRoot(): T.Group {
     return this.exteriorGroup;
   }
+  /** Register lights from an attached outdoor district with the engine's shared day/night pool. */
+  public registerOutdoorLightSpecs(specs: readonly PooledLightSpec[]) {
+    this.outdoorLightSpecs.push(...specs);
+  }
   private streetGroup = new T.Group();
   private busCastGroup = new T.Group();
   private roomLightsGroup = new T.Group();

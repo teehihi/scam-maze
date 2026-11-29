@@ -15,7 +15,7 @@ import {
   REAL_WORLD_TOWERS,
   inRealWorld,
 } from "./realWorldFootprint";
-import type { City, CityBuilding, CityRect, CityStreet } from "./cityGen";
+import type { City, CityBuilding, CityPropKind, CityRect, CityStreet } from "./cityGen";
 import {
   CITY_AVENUE_MEDIAN_WIDTH_M,
   CITY_AVENUE_WIDTH,
@@ -64,6 +64,8 @@ export interface CityMesh {
   flat: Part[];
   /** Bó vỉa: dải đá granite giữa lòng đường và hè — thứ làm mép phố có cạnh như phố thật. */
   kerbs: Part[];
+  /** Textured corner pads that keep orthogonal sidewalks continuous across generated junctions. */
+  intersectionCornerPads: Part[];
   /** Raised grass/concrete islands on long avenues; width is reserved inside the road specification. */
   medians: Part[];
   /** XZ collision AABBs for the raised median islands, returned to the playable engine. */
@@ -93,6 +95,7 @@ export interface CityMesh {
     gabledRoofs: number;
     parts: number;
     roads: number;
+    intersectionAprons: number;
     props: number;
     physicalMedians: number;
     medianLengthM: number;
@@ -109,7 +112,7 @@ export interface CityMesh {
 }
 
 const WALL: Record<string, string[]> = {
-  residential: ["#ddd6c6", "#cfd6c9", "#c4d0d3", "#dcc9bd", "#c8a878", "#c0b2c4", "#e4e0d5", "#b9c6b9"],
+  residential: ["#ddd6c6", "#d4d0c3", "#c8cbbc", "#d8c9ba"],
   market: ["#c98f5a", "#b7743f", "#d3a06b", "#a8724a", "#cfae7d"],
   tourist: ["#9aa8b4", "#b9b2a0", "#8d9aa6", "#c6b79e", "#a5b0a8"],
   corporate: ["#8b8f96", "#6f7a86", "#a19c92", "#7b828c", "#8d9aa0"],
@@ -149,6 +152,40 @@ const overlapsRect = (
   a: { x0: number; x1: number; z0: number; z1: number },
   b: { x0: number; x1: number; z0: number; z1: number },
 ): boolean => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.z1, b.z1) > Math.max(a.z0, b.z0);
+
+const BUILDING_INDEX_CELL_M = 24;
+const solidBuildingCells = new Map<string, CityBuilding[]>();
+const buildSolidBuildingIndex = (buildings: readonly CityBuilding[]) => {
+  solidBuildingCells.clear();
+  for (const building of buildings) {
+    if (building.walkable) continue;
+    const x0 = Math.floor(building.x0 / BUILDING_INDEX_CELL_M);
+    const x1 = Math.floor(building.x1 / BUILDING_INDEX_CELL_M);
+    const z0 = Math.floor(building.z0 / BUILDING_INDEX_CELL_M);
+    const z1 = Math.floor(building.z1 / BUILDING_INDEX_CELL_M);
+    for (let x = x0; x <= x1; x += 1) for (let z = z0; z <= z1; z += 1) {
+      const key = `${x}:${z}`;
+      const bucket = solidBuildingCells.get(key);
+      if (bucket) bucket.push(building);
+      else solidBuildingCells.set(key, [building]);
+    }
+  }
+};
+const intersectsSolidBuilding = (rect: CityRect): boolean => {
+  const x0 = Math.floor(rect.x0 / BUILDING_INDEX_CELL_M);
+  const x1 = Math.floor(rect.x1 / BUILDING_INDEX_CELL_M);
+  const z0 = Math.floor(rect.z0 / BUILDING_INDEX_CELL_M);
+  const z1 = Math.floor(rect.z1 / BUILDING_INDEX_CELL_M);
+  const seen = new Set<CityBuilding>();
+  for (let x = x0; x <= x1; x += 1) for (let z = z0; z <= z1; z += 1) {
+    for (const building of solidBuildingCells.get(`${x}:${z}`) ?? []) {
+      if (seen.has(building)) continue;
+      seen.add(building);
+      if (overlapsRect(rect, building)) return true;
+    }
+  }
+  return false;
+};
 
 const rectGap = (
   a: { x0: number; x1: number; z0: number; z1: number },
@@ -207,11 +244,15 @@ export interface BuildCityMeshOptions {
   maxParts?: number;
   /** Existing solid building footprints from OpenWorldEngine and the attached core neighborhood. */
   protectedSolidRects?: readonly CityRect[];
+  /** Prop kinds supplied as authored GLB instances by the runtime layer. */
+  modelledPropKinds?: readonly CityPropKind[];
 }
 
 export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): CityMesh => {
   const maxParts = opts.maxParts ?? 120_000;
   const protectedSolidRects = opts.protectedSolidRects ?? [];
+  const modelledPropKinds = new Set(opts.modelledPropKinds ?? []);
+  buildSolidBuildingIndex(city.buildings);
   const boxes: Part[] = [];
   const prisms: Part[] = [];
   const gables: Part[] = [];
@@ -222,6 +263,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   // `boxes` nên bị dán vân cửa sổ của toà nhà — mặt đường vì thế thành một tấm lưới đen.
   const flat: Part[] = [];
   const kerbs: Part[] = [];
+  const intersectionCornerPads: Part[] = [];
   const medians: Part[] = [];
   const medianSolids: Array<{ x0: number; x1: number; z0: number; z1: number }> = [];
   let medianLengthM = 0;
@@ -313,6 +355,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
 
   // --- nền: đường, vỉa hè, nước ---------------------------------------------------------------
   let roads = 0;
+  let intersectionAprons = 0;
   for (const s of city.streets) {
     const w = s.widthM;
     const walk = s.klass === "alley" ? 0.45 : s.klass === "avenue" ? 2.8 : 1.6;
@@ -619,6 +662,112 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       roads += 1;
     }
   }
+
+  // Fill the four pedestrian corners left open where each road's sidewalks stop at a junction.
+  // These pads bridge the orthogonal sidewalk runs instead of leaving bare terrain around every
+  // generated intersection. Their dimensions follow the two actual road classes and widths.
+  const apronJunctions = new Map<string, { x: number; z: number; horizontal: CityStreet; vertical: CityStreet }>();
+  for (let i = 0; i < city.streets.length; i += 1) {
+    const first = city.streets[i];
+    for (let j = i + 1; j < city.streets.length; j += 1) {
+      const second = city.streets[j];
+      for (let ai = 1; ai < first.points.length; ai += 1) {
+        const a0 = first.points[ai - 1];
+        const a1 = first.points[ai];
+        const aHorizontal = Math.abs(a1[1] - a0[1]) <= 0.75;
+        const aVertical = Math.abs(a1[0] - a0[0]) <= 0.75;
+        if (aHorizontal === aVertical) continue;
+        for (let bi = 1; bi < second.points.length; bi += 1) {
+          const b0 = second.points[bi - 1];
+          const b1 = second.points[bi];
+          const bHorizontal = Math.abs(b1[1] - b0[1]) <= 0.75;
+          const bVertical = Math.abs(b1[0] - b0[0]) <= 0.75;
+          if (bHorizontal === bVertical || aHorizontal === bHorizontal) continue;
+          const horizontal = aHorizontal ? first : second;
+          const vertical = aVertical ? first : second;
+          const h0 = aHorizontal ? a0 : b0;
+          const h1 = aHorizontal ? a1 : b1;
+          const v0 = aVertical ? a0 : b0;
+          const v1 = aVertical ? a1 : b1;
+          const x = v0[0];
+          const z = h0[1];
+          if (x < Math.min(h0[0], h1[0]) - 0.5 || x > Math.max(h0[0], h1[0]) + 0.5) continue;
+          if (z < Math.min(v0[1], v1[1]) - 0.5 || z > Math.max(v0[1], v1[1]) + 0.5) continue;
+          const key = `${Math.round(x * 10)}:${Math.round(z * 10)}`;
+          if (!apronJunctions.has(key)) apronJunctions.set(key, { x, z, horizontal, vertical });
+        }
+      }
+    }
+  }
+  const sidewalkWidth = (street: CityStreet) => street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
+  for (const { x, z, horizontal, vertical } of apronJunctions.values()) {
+    const hWalk = sidewalkWidth(horizontal);
+    const vWalk = sidewalkWidth(vertical);
+    if (hWalk < 0.3 || vWalk < 0.3) continue;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const apron: Part = {
+        x: x + sx * (vertical.widthM / 2 + vWalk / 2),
+        y: 0.10,
+        z: z + sz * (horizontal.widthM / 2 + hWalk / 2),
+        sx: vWalk,
+        sy: 0.14,
+        sz: hWalk,
+        color: "#8e8b86",
+      };
+      const bounds = { x0: apron.x - apron.sx / 2, x1: apron.x + apron.sx / 2, z0: apron.z - apron.sz / 2, z1: apron.z + apron.sz / 2 };
+      if (city.water.some((waterRect) => overlapsRect(bounds, waterRect))) continue;
+      if (protectedSolidRects.some((solid) => overlapsRect(bounds, solid))) continue;
+      if (intersectsSolidBuilding(bounds)) continue;
+      if (push(flat, apron)) {
+        intersectionCornerPads.push(apron);
+        intersectionAprons += 1;
+      }
+    }
+  }
+
+  // Endpoint-to-endpoint T/corner joins have no through slab to cover their shared center point.
+  // Add one small asphalt node at every real centerline crossing so width changes and segment caps
+  // cannot leave a black/ground pinhole in the rendered intersection.
+  const junctions = new Map<string, { x: number; z: number; width: number }>();
+  for (let i = 0; i < city.streets.length; i += 1) {
+    const a = city.streets[i];
+    for (let j = i + 1; j < city.streets.length; j += 1) {
+      const b = city.streets[j];
+      for (let ai = 1; ai < a.points.length; ai += 1) {
+        const [ax, az] = a.points[ai - 1];
+        const [bx, bz] = a.points[ai];
+        const adx = bx - ax;
+        const adz = bz - az;
+        for (let bi = 1; bi < b.points.length; bi += 1) {
+          const [cx, cz] = b.points[bi - 1];
+          const [dx, dz] = b.points[bi];
+          const bdx = dx - cx;
+          const bdz = dz - cz;
+          const den = adx * bdz - adz * bdx;
+          if (Math.abs(den) < 1e-7) continue;
+          const ta = ((cx - ax) * bdz - (cz - az) * bdx) / den;
+          const tb = ((cx - ax) * adz - (cz - az) * adx) / den;
+          const toleranceA = 0.4 / Math.max(1, Math.hypot(adx, adz));
+          const toleranceB = 0.4 / Math.max(1, Math.hypot(bdx, bdz));
+          if (ta < -toleranceA || ta > 1 + toleranceA || tb < -toleranceB || tb > 1 + toleranceB) continue;
+          const t = Math.max(0, Math.min(1, ta));
+          const x = ax + adx * t;
+          const z = az + adz * t;
+          const width = Math.max(a.widthM, b.widthM);
+          if (city.water.some((r) => x > r.x0 - width / 2 && x < r.x1 + width / 2 && z > r.z0 - width / 2 && z < r.z1 + width / 2)) continue;
+          if (protectedSolidRects.some((r) => x > r.x0 - width / 2 && x < r.x1 + width / 2 && z > r.z0 - width / 2 && z < r.z1 + width / 2)) continue;
+          const key = `${Math.round(x * 10)}:${Math.round(z * 10)}`;
+          const current = junctions.get(key);
+          if (current) current.width = Math.max(current.width, width);
+          else junctions.set(key, { x, z, width });
+        }
+      }
+    }
+  }
+  for (const { x, z, width } of junctions.values()) {
+    flatBox({ x, y: -0.028, z, sx: width, sy: 0.06, sz: width, color: "#5a5964" });
+  }
+
   for (const wt of city.water) {
     flatBox({ x: (wt.x0 + wt.x1) / 2, y: -0.1, z: (wt.z0 + wt.z1) / 2, sx: wt.x1 - wt.x0, sy: 0.16, sz: wt.z1 - wt.z0, color: "#12414d" });
   }
@@ -707,6 +856,24 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           ? { x: b.x0 + w * 0.35, y: 3.6, z: off, sx: 0.16, sy: 1.25, sz: 0.85, color: shopC }
           : { x: off, y: 3.6, z: b.z0 + d * 0.35, sx: 0.85, sy: 1.25, sz: 0.16, color: shopC });
       }
+      // Upper-floor windows are shallow 3D assemblies, not part of a repeated painted window atlas.
+      // One or two bays per narrow Vietnamese frontage keeps the wall rhythm tied to each lot width.
+      const windowFloors = Math.min(2, Math.max(0, Math.floor((facadeH - 1.2) / 3.2)));
+      const windowBays = Math.max(1, Math.floor(faceLen / 4.1));
+      const bayWidth = faceLen / windowBays;
+      for (let floor = 1; floor <= windowFloors; floor += 1) {
+        for (let bay = 0; bay < windowBays; bay += 1) {
+          const along = -faceLen / 2 + bayWidth * (bay + 0.5);
+          if (hash01(b.x0 * 1.3 + b.z1 * 2.1 + floor * 17 + bay) < 0.45) continue;
+          const ww = Math.min(1.45, bayWidth * 0.54);
+          const wh = 1.25;
+          const y = floor * 3.2 + 0.98;
+          const frameDepth = 0.075;
+          const frameOffset = 0.035;
+          decal(y, wh + 0.2, frameDepth, frameOffset, ww + 0.18, "#c9c0b0", along);
+          decal(y + 0.015, wh, 0.045, frameOffset + frameDepth * 0.65, ww, "#35434b", along);
+        }
+      }
       // Dầm sàn hằn ngang mặt đứng + máy lạnh: ở khoảng cách 5 m, một mặt tường chỉ có vân cửa sổ
       // vẫn đọc ra "tấm bê tông dán hình". Dầm sàn là đường ngang thật, máy lạnh là khối thật.
       const floorCount = Math.max(1, Math.round(facadeH / 3.2));
@@ -718,10 +885,25 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           decal(fy + 0.75, 0.55, 0.36, 0.1, 0.78, "#cfd0cb", along);
         }
       }
-      // ban công nhà ở (2–4 tầng)
+      // Modular projecting balconies break up long flat shophouse facades at street eye level.
       if ((klass === "residential" || klass === "market") && visualFloors >= 2 && visualFloors <= 4 && faceLen > 3.4) {
         for (let f = 1; f < visualFloors; f += 1) {
-          decal(f * 3.2 + 0.1, 0.14, 0.45, 0.0, faceLen * 0.9, mixHex(base, "#ffffff", 0.16));
+          const bayCount = Math.max(1, Math.floor(faceLen / 5.2));
+          const bayWidth = faceLen / bayCount;
+          for (let bay = 0; bay < bayCount; bay += 1) {
+            if (hash01(b.x0 * 3.7 + b.z1 * 2.1 + f * 13 + bay * 5.3) < 0.28) continue;
+            const along = -faceLen / 2 + bayWidth * (bay + 0.5);
+            const width = bayWidth * 0.72;
+            const rail = mixHex(base, "#20282b", 0.72);
+            decal(f * 3.2 - 0.04, 0.14, 0.82, 0.3, width, mixHex(base, "#ffffff", 0.16), along);
+            decal(f * 3.2 + 0.46, 0.075, 0.07, 0.3, width, rail, along);
+            decal(f * 3.2 + 0.27, 0.46, 0.055, 0.3, 0.055, rail, along - width * 0.48);
+            decal(f * 3.2 + 0.27, 0.46, 0.055, 0.3, 0.055, rail, along + width * 0.48);
+            const bars = Math.max(2, Math.floor(width / 0.55));
+            for (let bar = 0; bar <= bars; bar += 1) {
+              decal(f * 3.2 + 0.24, 0.38, 0.035, 0.3, 0.035, rail, along - width / 2 + width * bar / bars);
+            }
+          }
         }
       }
     };
@@ -1201,6 +1383,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   // --- cây, cột đèn, vật thể vỉa hè -----------------------------------------------------------
   let props = 0;
   for (const p of city.props) {
+    if (modelledPropKinds.has(p.kind)) continue;
     if (p.kind === "tree") {
       const hh = 3.8 + hash01(p.x + p.z) * 1.4;
       const trunkH = hh * 0.42;
@@ -1478,11 +1661,11 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, medians, medianSolids, prisms, gables, trunks, canopies, details, drums, poles, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, drums, poles, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,
-      towers, steppedBuildings, gabledRoofs, parts, roads, props,
+      towers, steppedBuildings, gabledRoofs, parts, roads, intersectionAprons, props,
       physicalMedians: medians.length,
       medianLengthM: Math.round(medianLengthM * 10) / 10,
       minY: Number.isFinite(minY) ? minY : 0,

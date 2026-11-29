@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { buildCityMesh, type CityMesh, type Part } from "./cityMesh";
-import type { City, CityRect } from "./cityGen";
+import type { City, CityPropKind, CityRect } from "./cityGen";
 import { SaigonBotanicalBatch } from "../testbus/openworld/world/foliageAndProps";
-import { placeStreetProps } from "../testbus/openworld/simulation/streetPropsGlb";
+import { hasProp, placeStreetFurniture, type PropKind, type WorldPropPlacement } from "../khupho/world/streetFurniture";
+import type { PooledLightSpec } from "../testbus/openworld/world/boardingHouse";
 import { createRealTreeBarkPBR } from "../testbus/openworld/world/pbrTextures";
 import { inRealWorld } from "./realWorldFootprint";
 
@@ -62,19 +63,35 @@ export interface CityLayer {
   /** Number of instanced batches after spatial chunking. */
   chunks: number;
   /** Updates distance LOD for small storefront / street-prop batches. */
-  update(cameraX: number, cameraZ: number): void;
+  update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number): void;
   trees: number;
   /** Uniform gió của bộ cây, cập nhật mỗi khung bằng `uTime.value = t`. */
   wind: { uTime: { value: number }; uWind: { value: number } } | null;
+  /** Lamp locations registered with the OpenWorldEngine's shared day/night light pool. */
+  lightSpecs: PooledLightSpec[];
 }
 
 export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOptions = {}): CityLayer => {
   const chunkMeters = resolveCityChunkMeters(opts.chunkMeters);
   const SOFT_GL = Boolean(opts.software);
-  const meshData = opts.meshData ?? buildCityMesh(city, { protectedSolidRects: opts.protectedSolidRects });
+  const parkedBikeKinds = (["bike-cg125", "bike-supercub", "bike-pcx", "bike-bobber", "bike-fatboy"] as PropKind[])
+    .filter(hasProp);
+  const modelledPropKinds = (["stall", "bin", "moto"] as CityPropKind[])
+    .filter((kind) => kind === "stall"
+      ? hasProp("stool-low") || hasProp("table-set")
+      : kind === "bin"
+        ? hasProp("trash-bin")
+        : parkedBikeKinds.length > 0);
+  const meshData = opts.meshData ?? buildCityMesh(city, {
+    protectedSolidRects: opts.protectedSolidRects,
+    modelledPropKinds,
+  });
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
+  const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
+  let nightRoadMaterial: THREE.MeshStandardMaterial | null = null;
+  let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
   const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
   const shadowCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
   let chunks = 0;
@@ -119,14 +136,29 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
    * NỀN ĐẤT. Không có tấm này thì giữa các tuyến phố là **hố**: mặt phố chỉ là những dải hẹp, còn
    * khoảng trống giữa chúng chỉ có trời. Ở `/testbus`, tấm nền 880 m của vòng chân trời giả từng
    * che chỗ đó; khi thành phố được cấy vào thì tấm đó bị bỏ (nó nằm dưới cả thành phố), nên nền
-   * phải do lớp thành phố tự mang theo — như bản `/saigon` cũ vẫn làm.
+   * phải do lớp thành phố tự mang theo — như bản `/saigon` cũ vẫn làm. Keep it close to the
+   * playable frame instead of a 9 km slab, so open ground has legible texture scale and the city
+   * does not sit on an enormous featureless horizon plane.
    */
+  const groundWidth = city.frame.x1 - city.frame.x0 + 320;
+  const groundDepth = city.frame.z1 - city.frame.z0 + 320;
+  const groundTexture = makeCityGroundTexture(groundWidth, groundDepth);
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(9000, 9000),
-    new THREE.MeshLambertMaterial({ map: makeCityGroundTexture() }),
+    new THREE.PlaneGeometry(groundWidth, groundDepth),
+    new THREE.MeshStandardMaterial({
+      map: groundTexture,
+      roughness: 1,
+      metalness: 0,
+      // A restrained self-lit component preserves the textured ground under the engine's dark night exposure.
+      emissive: "#49473f",
+      emissiveMap: groundTexture,
+      emissiveIntensity: 0.62,
+    }),
   );
   ground.name = "city-ground";
   ground.rotation.x = -Math.PI / 2;
+  ground.position.x = (city.frame.x0 + city.frame.x1) / 2;
+  ground.position.z = (city.frame.z0 + city.frame.z1) / 2;
   ground.position.y = -0.12;
   ground.receiveShadow = false;
   root.add(ground);
@@ -148,86 +180,6 @@ const gableGeometry = (): THREE.BufferGeometry => {
   g.setAttribute("position", new THREE.BufferAttribute(v, 3));
   g.computeVertexNormals();
   return g;
-};
-
-const facadeTexture = (plaster?: string): THREE.Texture => {
-  const S = 256;
-  const c = document.createElement("canvas");
-  c.width = S;
-  c.height = S;
-  const g = c.getContext("2d");
-  if (g) {
-    g.fillStyle = "#efebe2";
-    g.fillRect(0, 0, S, S);
-    // vôi loang
-    for (let i = 0; i < 2600; i += 1) {
-      g.fillStyle = `rgba(118,108,96,${0.012 + Math.random() * 0.03})`;
-      g.fillRect(Math.random() * S, Math.random() * S, 3 + Math.random() * 4, 3);
-    }
-    // Dầm sàn: đường ngang mỗi 60 px ≈ 3,4 m. Đây là chi tiết quyết định — thiếu nó, mặt tường
-    // 20 m chỉ là một mảng phẳng dán hình cửa sổ.
-    for (let r = 0; r < 4; r += 1) {
-      const y = 8 + r * 60;
-      g.fillStyle = "rgba(96,90,82,0.30)";
-      g.fillRect(0, y, S, 3);
-      g.fillStyle = "rgba(255,255,255,0.30)";
-      g.fillRect(0, y + 3, S, 2);
-    }
-    // 4 × 4 ô cửa: khung đậm, kính xám xanh, bệ cửa sáng, có ô lắp máy lạnh
-    for (let r = 0; r < 4; r += 1) {
-      for (let col = 0; col < 4; col += 1) {
-        const x = 16 + col * 60;
-        const y = 20 + r * 60;
-        g.fillStyle = "rgba(44,52,64,0.46)";
-        g.fillRect(x, y, 33, 29);
-        g.fillStyle = "rgba(150,163,175,0.30)";
-        g.fillRect(x + 2, y + 2, 13, 11);
-        g.fillStyle = "rgba(255,255,255,0.40)";
-        g.fillRect(x, y + 29, 33, 3);
-        g.fillStyle = "rgba(38,42,50,0.16)";
-        g.fillRect(x, y - 3, 33, 3);
-        if (Math.random() > 0.78) {
-          g.fillStyle = "rgba(206,206,200,0.85)";
-          g.fillRect(x + 4, y + 32, 15, 8);
-          g.fillStyle = "rgba(70,72,74,0.5)";
-          g.fillRect(x + 4, y + 38, 15, 2);
-        }
-      }
-    }
-    // ống thoát nước chạy dọc mép tấm vân: mỗi 13,5 m một ống, đúng nhịp nhà phố
-    g.fillStyle = "rgba(104,100,94,0.55)";
-    g.fillRect(0, 0, 5, S);
-    g.fillStyle = "rgba(255,255,255,0.22)";
-    g.fillRect(5, 0, 1, S);
-    for (let k = 0; k < 4; k += 1) {
-      g.fillStyle = "rgba(70,68,64,0.5)";
-      g.fillRect(0, 14 + k * 60, 8, 4);
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  // BỘ ĐỒ CỦA MAP CHUẨN: phủ ảnh quét thạch cao/vôi thật (`q1/*-map.webp`, cùng bộ map chuẩn dùng
-  // cho mặt đứng) lên trên tấm vân vẽ tay, chế độ `multiply` — cửa sổ, dầm sàn, ống nước vẫn còn
-  // nhưng bề mặt là ảnh thật, không còn "tường nhựa phẳng". Ảnh về muộn thì vân vẽ tay vẫn dùng
-  // được ngay từ khung hình đầu.
-  if (plaster && g) {
-    const img = new Image();
-    img.onload = () => {
-      g.save();
-      g.globalCompositeOperation = "multiply";
-      g.globalAlpha = 0.85;
-      for (let i = 0; i < 2; i += 1) {
-        for (let j = 0; j < 2; j += 1) g.drawImage(img, i * S * 0.5, j * S * 0.5, S * 0.5, S * 0.5);
-      }
-      g.restore();
-      t.needsUpdate = true;
-    };
-    img.src = `/assets/testbus/ow/images/q1/${plaster}-map.webp`;
-  }
-  return t;
 };
 
 /** Vân mái: bê tông/tôn xám có vệt, để mặt trên không phải một ô màu phẳng. */
@@ -313,8 +265,8 @@ const tiledSurface = (m: THREE.Material, tileMeters = 3.2): THREE.Material => {
   return m;
 };
 
-/** Seamless, deterministic soil mottling for the 9 km base plane; kept subtle to match engine ground. */
-function makeCityGroundTexture(): THREE.CanvasTexture {
+/** Seamless, deterministic urban ground grain with a 16 m tile for eye-level readability. */
+function makeCityGroundTexture(widthM: number, depthM: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -345,7 +297,25 @@ function makeCityGroundTexture(): THREE.CanvasTexture {
       }
     };
 
-    // Large, low-contrast irregular patches (about 35–90 m at the chosen repeat scale).
+    // Integer-frequency harmonics tile cleanly; keep this in albedo to avoid another full-screen normal pass.
+    const pixels = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const u = (x / size) * Math.PI * 2;
+        const v = (y / size) * Math.PI * 2;
+        const broad = Math.sin(u * 3 + Math.cos(v * 2)) * 4.5 + Math.cos(v * 4 - u) * 3.2;
+        const medium = Math.sin(u * 19 + v * 11) * 2.4 + Math.cos(v * 23 - u * 7) * 1.8;
+        const fine = Math.sin(u * 173 + v * 97) * 4.2 + Math.cos(v * 211 - u * 137) * 2.6;
+        const value = broad + medium + fine;
+        const index = (y * size + x) * 4;
+        pixels.data[index] = Math.max(0, Math.min(255, 98 + value));
+        pixels.data[index + 1] = Math.max(0, Math.min(255, 97 + value));
+        pixels.data[index + 2] = Math.max(0, Math.min(255, 83 + value * 0.88));
+        pixels.data[index + 3] = 255;
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    // Broad mottling and visible fine grain keep the base from reading as a flat grey sheet.
     for (let i = 0; i < 58; i += 1) {
       const light = random() > 0.47;
       wrappedMottle(
@@ -353,17 +323,16 @@ function makeCityGroundTexture(): THREE.CanvasTexture {
         random() * size,
         48 + random() * 115,
         42 + random() * 105,
-        light ? "112,105,84" : "35,39,36",
-        0.025 + random() * 0.035,
+        light ? "143,132,101" : "29,36,31",
+        0.07 + random() * 0.07,
       );
     }
-    // Fine soil grain is deliberately faint; it breaks up the flat Lambert plane without a noisy pattern.
-    for (let i = 0; i < 1500; i += 1) {
+    for (let i = 0; i < 1200; i += 1) {
       const x = random() * size;
       const y = random() * size;
-      const radius = 0.5 + random() * 1.6;
+      const radius = 0.7 + random() * 2.8;
       const light = random() > 0.5;
-      wrappedMottle(x, y, radius, radius * (0.65 + random() * 0.7), light ? "145,135,108" : "25,29,27", 0.035);
+      wrappedMottle(x, y, radius, radius * (0.65 + random() * 0.7), light ? "180,166,127" : "24,30,27", 0.12);
     }
   }
 
@@ -371,7 +340,7 @@ function makeCityGroundTexture(): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(9000 / 256, 9000 / 256);
+  texture.repeat.set(widthM / 16, depthM / 16);
   texture.anisotropy = 4;
   return texture;
 }
@@ -451,10 +420,10 @@ const addChunked = (
 
     // Mặt đứng có cửa sổ, mái có vân: hộp nhà đọc ra toà nhà.
     /**
-     * Sửa UV theo kích thước THẬT của từng instance: hộp 60 m cao mà dán 4 cửa sổ thì đọc ra "tường
-     * trơn có 4 ô đen". Một ô vân = 4 cửa sổ ≈ 13,5 m ngang, 14,5 m đứng.
+     * Sửa UV theo kích thước THẬT của từng instance để texture vật liệu phủ theo nhịp tường, không
+     * kéo một ảnh scan lên cả khối nhà cao. Cửa sổ được dựng thành hình học riêng trong cityMesh.
      */
-    const facadeUvPatch = (m: THREE.MeshLambertMaterial) => {
+    const facadeUvPatch = (m: THREE.MeshStandardMaterial) => {
       m.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader
           .replace(
@@ -470,7 +439,7 @@ const addChunked = (
             float fSY = length(instanceMatrix[1].xyz);
             float fSZ = length(instanceMatrix[2].xyz);
             float fU = abs(normal.x) > 0.5 ? fSZ : fSX;
-            vMapUv *= vec2(facadePitch(fU, 13.5), facadePitch(fSY, 14.5));
+            vMapUv *= vec2(facadePitch(fU, 4.2), facadePitch(fSY, 3.6));
           #endif`,
           );
       };
@@ -478,24 +447,50 @@ const addChunked = (
     };
     const roofMat = new THREE.MeshLambertMaterial({ map: roofTexture() });
     // BoxGeometry có 6 nhóm mặt: +x, -x, +y, -y, +z, -z
-    // Facades use six CC0 scanned plaster/brick finishes from the reference map, deterministic by
-    // building: weathered beige, grey, clay, blue, painted stucco, and worn brick.
+    // Keep the scanned wall palette restrained and assign it by neighborhood-sized cells rather
+    // than per building. This avoids the patchwork color noise of randomly mixed facade finishes.
     const facadeVariants = [
       "beige_wall_001",
       "grey_plaster_02",
       "clay_plaster",
-      "blue_plaster_weathered",
-      "painted_plaster_wall",
       "painted_worn_brick",
     ];
-    const facadeMats = facadeVariants.map((id) => facadeUvPatch(new THREE.MeshLambertMaterial({ map: facadeTexture(id) })));
+    const facadeLoader = new THREE.TextureLoader();
+    const facadeMaps = (id: string, suffix: "map" | "normal" | "rough") => {
+      const texture = facadeLoader.load(`/assets/testbus/ow/images/q1/${id}-${suffix}.webp`);
+      texture.colorSpace = suffix === "map" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.anisotropy = 4;
+      return texture;
+    };
+    const facadeMats = facadeVariants.map((id) => {
+      const map = facadeMaps(id, "map");
+      const material = facadeUvPatch(new THREE.MeshStandardMaterial({
+        map,
+        normalMap: facadeMaps(id, "normal"),
+        roughnessMap: facadeMaps(id, "rough"),
+        roughness: 0.9,
+        metalness: 0.02,
+        envMapIntensity: 0.85,
+        // Keep the scanned plaster readable under the night exposure even on software renderers,
+        // where the shared engine deliberately disables real-time outdoor point lights.
+        emissive: "#746a60",
+        emissiveMap: map,
+        emissiveIntensity: 0,
+      }));
+      nightFacadeMaterials.push(material);
+      return material;
+    });
     const buckets: Part[][] = facadeVariants.map(() => []);
     const hF = (n: number) => {
       const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
       return v - Math.floor(v);
     };
     for (const p of meshData.boxes) {
-      const b = Math.min(facadeVariants.length - 1, Math.floor(hF(p.x * 1.7 + p.z * 3.3 + p.y * 5.1) * facadeVariants.length));
+      const cellX = Math.floor(p.x / 160);
+      const cellZ = Math.floor(p.z / 160);
+      const b = Math.min(facadeVariants.length - 1, Math.floor(hF(cellX * 31.7 + cellZ * 97.3) * facadeVariants.length));
       buckets[b].push(p);
     }
     buckets.forEach((parts, i) => {
@@ -515,13 +510,22 @@ const addChunked = (
 
     const ROAD_COLORS = new Set(["#5a5964", "#605e6b"]);
     const PAVEMENT_COLORS = new Set(["#8e8b86", "#b6ab97"]);
+    const PARK_GROUND_COLOR = "#6f8259";
+    const DECK_COLOR = "#6c6a63";
     const roadParts = meshData.flat
       .filter((p) => p.color && ROAD_COLORS.has(p.color))
       // Màu của instance nhân vào map: phải để trắng, nếu không nhựa đường bị nhân thêm màu xám đậm.
       .map((p) => ({ ...p, color: "#ffffff" }));
     const pavementParts = meshData.flat.filter((p) => p.color && PAVEMENT_COLORS.has(p.color));
+    const parkGroundParts = meshData.flat
+      .filter((p) => p.color === PARK_GROUND_COLOR)
+      .map((p) => ({ ...p, color: "#ffffff" }));
+    const deckParts = meshData.flat
+      .filter((p) => p.color === DECK_COLOR)
+      .map((p) => ({ ...p, color: "#ffffff" }));
     const otherFlat = meshData.flat.filter((p) =>
-      !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color))),
+      !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color)
+        || p.color === PARK_GROUND_COLOR || p.color === DECK_COLOR)),
     );
     // `MeshLambertMaterial`: cùng một tấm ảnh nhựa đường, nhưng không có per-pixel normal/rough nên
     // rẻ hơn nhiều lần — cái giá phải trả của `MeshStandardMaterial` phủ toàn màn hình đã đo được là
@@ -536,8 +540,13 @@ const addChunked = (
     // Khác biệt lớn nhất giữa hai ảnh người dùng gửi không phải màu mà là **độ bóng ướt**: mặt đường
     // map chuẩn có envMap nên phản chiếu trời, còn mặt đường /saigon trước đây là Lambert nên bết.
     // Nay /saigon dùng đúng vật liệu đó + `scene.environment` (xem khối PMREM bên dưới).
-    const roadMat: THREE.Material = tiledSurface(
-      new THREE.MeshStandardMaterial({ color: "#d4d8dc", roughness: 0.94, metalness: 0.02, envMapIntensity: 0.9 }),
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: "#d4d8dc", roughness: 0.94, metalness: 0.02, envMapIntensity: 0.9,
+      emissive: "#555c66", emissiveIntensity: 0,
+    });
+    nightRoadMaterial = roadMat;
+    tiledSurface(
+      roadMat,
       12.8,
     );
     /**
@@ -603,10 +612,26 @@ const addChunked = (
     slabTex.wrapT = THREE.RepeatWrapping;
     slabTex.anisotropy = 4;
     const slabMat = tiledSurface(new THREE.MeshLambertMaterial({ map: slabTex, color: "#cfcdc4" }), 1.2);
-    addDistanceChunks(cube, pavementParts, 520, { materials: slabMat, castShadow: false });
+    // Courtyard/park ground and bridge decks used to share the flat-color batch with water and
+    // painted markings. Give these walkable land surfaces their own world-scaled textures.
+    const parkTexture = makeCityGroundTexture(16, 16);
+    const parkMat = tiledSurface(new THREE.MeshStandardMaterial({
+      map: parkTexture,
+      roughness: 1,
+      emissive: "#49473f",
+      emissiveMap: parkTexture,
+      emissiveIntensity: 0.62,
+    }), 16);
+    addCityChunks(cube, parkGroundParts, { materials: parkMat, castShadow: false });
+    addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
+    // Street surfaces are structural world geometry, not nearby decoration. Distance-culling their
+    // 24 m chunks at 520 m left whole districts with asphalt over the base plane and no sidewalks.
+    // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
+    // sections without making visible streets disappear across the city.
+    addCityChunks(cube, pavementParts, { materials: slabMat, castShadow: false });
     // Painted markings, water, park ground, stalls, and parked scooters keep their instance colours;
     // applying a slab image to them used to turn all street props into textured grey boxes.
-    addDistanceChunks(cube, otherFlat, 420, {
+    addCityChunks(cube, otherFlat, {
       materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
       castShadow: false,
     });
@@ -654,25 +679,131 @@ const addChunked = (
       root.add(trees);
       treeWind = wind;
     }
-    // ĐỒ VỈA HÈ THẬT của map chuẩn: xe bánh mì, tủ đổi pin, thùng rác inox — **chính file GLB** mà
-    // phố Lý Thái Tổ dùng (`simulation/streetPropsGlb.ts`, các node `Prop_BanhMi` / `Prop_BatterySwap`
-    // / `Prop_TrashBin`). Đặt thưa (24 chỗ trên 408 sạp) để không thành rừng bản sao và không phá
-    // ngân sách khung hình; mỗi chỗ là một bản sao trên mặt hè (y = 0,17 m).
-    {
-      const spots = city.props
-        .filter((p) => p.kind === "stall")
-        // Không đặt đồ vỉa hè vào vùng của map chuẩn: ở đó đã có đồ thật của phố Lý Thái Tổ.
-        .filter((p) => !inRealWorld(p.x, p.z, 2))
-        .filter((_, i) => i % 17 === 0)
-        .slice(0, 24);
-      const nodes = ["Prop_BanhMi", "Prop_BatterySwap", "Prop_TrashBin"] as const;
-      if (spots.length) {
-        void placeStreetProps(
-          root,
-          spots.map((p, i) => ({ node: nodes[i % nodes.length], x: p.x, y: 0.17, z: p.z, yaw: (i * 1.7) % (Math.PI * 2) })),
-        ).catch((err) => console.warn("[citymap] không đặt được đồ vỉa hè GLB", err));
+    // Replace the blue block stools from the old table-set asset with the authored low stool model
+    // used throughout Khupho. Build only the small table from instanced pieces so no old seats remain.
+    const modeledFurniture: WorldPropPlacement[] = [];
+    const modeledTables: Part[] = [];
+    const addSampledFurniture = (sourceKind: CityPropKind, propKind: PropKind, limit: number, yawOffset = 0) => {
+      if (!modelledPropKinds.includes(sourceKind)) return;
+      const candidates = city.props.filter((p) => p.kind === sourceKind && !inRealWorld(p.x, p.z, 2));
+      const step = Math.max(1, Math.ceil(candidates.length / limit));
+      let index = 0;
+      for (let i = 0; i < candidates.length && index < limit; i += step) {
+        const p = candidates[i];
+        modeledFurniture.push({ kind: propKind, x: p.x, y: 0.16, z: p.z, yaw: p.rot + yawOffset });
+        index += 1;
+      }
+    };
+    if (hasProp("stool-low")) {
+      const stalls = city.props
+        .filter((p) => p.kind === "stall" && !inRealWorld(p.x, p.z, 2));
+      const step = Math.max(1, Math.ceil(stalls.length / 100));
+      for (let i = 0; i < stalls.length; i += step) {
+        const p = stalls[i];
+        const sin = Math.sin(p.rot);
+        const cos = Math.cos(p.rot);
+        const at = (x: number, z: number) => ({ x: p.x + x * cos + z * sin, z: p.z - x * sin + z * cos });
+        const y = 0.16;
+        const top = at(0, 0);
+        modeledTables.push({ x: top.x, y: y + 0.46, z: top.z, sx: 1.05, sy: 0.07, sz: 0.74, ry: p.rot, color: "#9a704d" });
+        for (const [x, z] of [[-0.39, -0.25], [0.39, -0.25], [-0.39, 0.25], [0.39, 0.25]] as const) {
+          const leg = at(x, z);
+          modeledTables.push({ x: leg.x, y: y + 0.22, z: leg.z, sx: 0.055, sy: 0.44, sz: 0.055, ry: p.rot, color: "#55483e" });
+        }
+        // Four low stools per table, each an authored model rather than a colored cuboid.
+        for (const [x, z] of [[-0.78, 0], [0.78, 0], [0, -0.62], [0, 0.62]] as const) {
+          const seat = at(x, z);
+          modeledFurniture.push({ kind: "stool-low", x: seat.x, y, z: seat.z, yaw: p.rot });
+        }
+        if (modeledFurniture.length >= 400) break;
+      }
+    } else {
+      addSampledFurniture("stall", "table-set", 100);
+    }
+    addSampledFurniture("bin", "trash-bin", 72);
+    if (modelledPropKinds.includes("moto")) {
+      const candidates = city.props.filter((p) => p.kind === "moto" && !inRealWorld(p.x, p.z, 2));
+      const step = Math.max(1, Math.ceil(candidates.length / 90));
+      for (let i = 0; i < candidates.length && modeledFurniture.length < 262; i += step) {
+        const p = candidates[i];
+        const bike = parkedBikeKinds[Math.floor(i / step) % parkedBikeKinds.length];
+        modeledFurniture.push({ kind: bike, x: p.x, y: 0.16, z: p.z, yaw: p.rot });
       }
     }
+    placeStreetFurniture(root, modeledFurniture);
+    addDistanceChunks(cube, modeledTables, CITY_DETAIL_CULL_METERS, {
+      materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
+      castShadow: false,
+    });
+
+    // Surface lamps are rendered as shared geometry, while a small authored list feeds the engine's
+    // fixed day/night point-light pool so nearby streets are actually illuminated after dark.
+    const lightSpecs = city.props
+      .filter((p) => p.kind === "lamp" && !inRealWorld(p.x, p.z, 2))
+      .map((p) => ({
+        x: p.x + Math.sin(p.rot) * 2.1,
+        y: 7.35,
+        z: p.z + Math.cos(p.rot) * 2.1,
+        color: 0xffcb86,
+        distance: 28,
+        decay: 1.75,
+        intensity: 0,
+      }));
+    const lampGlowParts: Part[] = city.props
+      .filter((p) => p.kind === "lamp" && !inRealWorld(p.x, p.z, 2))
+      .map((p) => ({
+        x: p.x + Math.sin(p.rot) * 2.1,
+        y: 7.68,
+        z: p.z + Math.cos(p.rot) * 2.1,
+        sx: 0.82,
+        sy: 0.09,
+        sz: 0.38,
+        ry: p.rot,
+        color: "#ffdca4",
+      }));
+    const lampHeadMaterial = new THREE.MeshBasicMaterial({ color: "#ffdca4", toneMapped: false });
+    addDistanceChunks(cube, lampGlowParts, CITY_DETAIL_CULL_METERS + 220, {
+      materials: lampHeadMaterial,
+      castShadow: false,
+    });
+    // The fixed engine light pool is intentionally empty on SwiftShader/llvmpipe. Add a batched
+    // radial ground wash at every generated lamp so the road still has a visible lighting rhythm.
+    const glowCanvas = document.createElement("canvas");
+    glowCanvas.width = glowCanvas.height = 128;
+    const glowContext = glowCanvas.getContext("2d");
+    if (glowContext) {
+      const gradient = glowContext.createRadialGradient(64, 64, 2, 64, 64, 64);
+      gradient.addColorStop(0, "rgba(255,220,158,0.7)");
+      gradient.addColorStop(0.28, "rgba(255,207,132,0.38)");
+      gradient.addColorStop(1, "rgba(255,190,110,0)");
+      glowContext.fillStyle = gradient;
+      glowContext.fillRect(0, 0, 128, 128);
+    }
+    const glowTexture = new THREE.CanvasTexture(glowCanvas);
+    const poolMaterial = new THREE.MeshBasicMaterial({
+      color: "#ffd29a",
+      map: glowTexture,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    lampPoolMaterial = poolMaterial;
+    const poolGeometry = new THREE.PlaneGeometry(1, 1);
+    poolGeometry.rotateX(-Math.PI / 2);
+    const lampPoolParts = city.props
+      .filter((p) => p.kind === "lamp" && !inRealWorld(p.x, p.z, 2))
+      .map((p) => ({
+        x: p.x + Math.sin(p.rot) * 2.5,
+        y: 0.035,
+        z: p.z + Math.cos(p.rot) * 2.5,
+        sx: 8.5,
+        sy: 8.5,
+        sz: 1,
+        ry: p.rot,
+        color: "#ffffff",
+      }));
+    addDistanceChunks(poolGeometry, lampPoolParts, 150, { materials: poolMaterial, castShadow: false });
     // Cột đèn: trụ tròn mảnh, cùng một lưới instanced cho cả 937 cột.
     const poleGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
     poleGeo.translate(0, 0.5, 0);
@@ -692,8 +823,14 @@ const addChunked = (
     medianSegments: meshData.stats.physicalMedians,
     medianLengthM: meshData.stats.medianLengthM,
     chunks,
-    update(cameraX, cameraZ) {
+    update(cameraX, cameraZ, nightFactor = 0, wetness = 0) {
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
+      const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
+      const lampIntensity = lampLit * (42 + wetness * 35);
+      for (const light of lightSpecs) light.intensity = lampIntensity;
+      for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
+      if (nightRoadMaterial) nightRoadMaterial.emissiveIntensity = lampLit * 0.32;
+      if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);
       for (const { mesh, maxDistance } of distanceCull) {
         const distance = distanceToChunk(mesh, cameraX, cameraZ);
         if (distance === null) continue;
@@ -709,5 +846,6 @@ const addChunked = (
     },
     trees: renderedTreeCount,
     wind: treeWind,
+    lightSpecs,
   };
 };

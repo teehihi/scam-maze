@@ -23,21 +23,11 @@ const POSE_TIME_S = 0.5;
  * beside the screen. In this rig the ring finger flexes about -X, the other fingers about +X.
  */
 const BONE_TURNS: Readonly<Record<string, readonly [number, number, number]>> = {
-  "DEF-f_index.01.R": [-0.234, 0.115, 0.222],
-  "DEF-f_index.02.R": [-0.7, 0, 0],
-  "DEF-f_index.03.R": [-0.2, 0, 0],
-  "DEF-f_middle.01.R": [0.162, 0.197, 0.455],
-  "DEF-f_middle.02.R": [-0.5, 0, 0],
-  "DEF-f_middle.03.R": [0.8, 0, 0],
-  "DEF-f_ring.01.R": [0.2, 0, -0.4],
-  "DEF-f_ring.02.R": [-0.6, 0, 0],
-  "DEF-f_ring.03.R": [-0.9, 0, 0],
-  "DEF-f_pinky.01.R": [-1.185, -0.077, 0.693],
-  "DEF-f_pinky.02.R": [1.4, 0, 0],
-  "DEF-f_pinky.03.R": [-0.1, 0, 0],
-  "DEF-thumb.01.R": [-0.476, 0.073, -0.24],
-  "DEF-thumb.02.R": [0.127, 0.008, 0.161],
-  "DEF-thumb.03.R": [-0.471, -0.047, 0.177],
+  "DEF-thumb.01.R": [-0.55, 0, 0],
+  "DEF-f_index.01.R": [-0.45, 0, 0],
+  "DEF-f_index.02.R": [-0.15, 0, 0],
+  "DEF-f_middle.01.R": [-0.10, 0, 0],
+  "DEF-f_ring.01.R": [-0.20, 0, 0],
 };
 /** Bones scaled to nothing: the left arm is not in the picture. */
 const HIDDEN_BONES = [
@@ -53,7 +43,7 @@ const HIDDEN_BONES = [
  * edge and the thumb base sits at the right edge. The wrist keeps the clip's own angle (no extra
  * bend or forearm roll), so at this hand angle the forearm runs straight down to the bottom right.
  */
-const PALM_AT: readonly [number, number, number] = [0.024, -0.05, -0.024];
+const PALM_AT: readonly [number, number, number] = [0.028, -0.06, -0.034];
 const FINGERS_ALONG: readonly [number, number, number] = [-0.6, 0.8, 0];
 const PALM_FACING: readonly [number, number, number] = [0, 0, 1];
 const HAND_SIZE_M = 0.08;

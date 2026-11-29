@@ -133,6 +133,16 @@ export async function loadStreetFurniture(): Promise<void> {
 /** One recorded placement, in the space of the group its builder is built into. */
 export interface PropPlacement { kind: PropKind; matrix: THREE.Matrix4 }
 
+/** A world-space placement that can be instanced without using the neighborhood's shared queue. */
+export interface WorldPropPlacement {
+  kind: PropKind;
+  x: number;
+  y: number;
+  z: number;
+  yaw?: number;
+  scale?: number;
+}
+
 /** Placements waiting for `placeStreetFurniture`: the group they belong to (null = world) and the list. */
 const pending: { group: THREE.Object3D | null; items: PropPlacement[] }[] = [];
 
@@ -151,14 +161,24 @@ export function queueWorldProp(kind: PropKind, x: number, y: number, z: number, 
 const CHUNK = 24;
 
 /** Draws every queued placement as instanced meshes under `root`; returns the number of instances. */
-export function placeStreetFurniture(root: THREE.Object3D): number {
+export function placeStreetFurniture(root: THREE.Object3D, worldPlacements?: readonly WorldPropPlacement[]): number {
   const groups = new Map<string, { kind: PropKind; matrices: THREE.Matrix4[] }>();
   const pos = new THREE.Vector3();
   // Queue transforms are expressed relative to the neighborhood root. Groups expose world matrices,
   // so convert them back before storing instance matrices under a root that may have a city offset.
   root.updateWorldMatrix(true, false);
   const rootInverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  for (const { group, items } of pending) {
+  const placements = worldPlacements
+    ? [{ group: null, items: worldPlacements.map((placement) => ({
+        kind: placement.kind,
+        matrix: new THREE.Matrix4().compose(
+          new THREE.Vector3(placement.x, placement.y, placement.z),
+          new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, placement.yaw ?? 0),
+          new THREE.Vector3().setScalar(placement.scale ?? 1),
+        ),
+      })) }]
+    : pending;
+  for (const { group, items } of placements) {
     group?.updateWorldMatrix(true, false);
     for (const it of items) {
       if (!prepared.has(it.kind)) continue;
@@ -172,7 +192,7 @@ export function placeStreetFurniture(root: THREE.Object3D): number {
       g.matrices.push(local);
     }
   }
-  pending.length = 0;
+  if (!worldPlacements) pending.length = 0;
   let count = 0;
   for (const { kind, matrices } of groups.values()) {
     const p = prepared.get(kind)!;
