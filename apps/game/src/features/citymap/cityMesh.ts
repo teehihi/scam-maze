@@ -1511,6 +1511,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         const px = x + (h1 - 0.5) * 4.5;
         const pz = z + (h2 - 0.5) * 4.5;
         if ((along === "x" && Math.abs(pz - cz) < 3.4) || (along === "z" && Math.abs(px - cx) < 3.4)) continue;
+        if (opts.surface?.intersectsReservation({x0:px-.27,x1:px+.27,z0:pz-.27,z1:pz+.27}) ||
+          opts.surface?.onSurface(px,pz,"sidewalk")) continue;
         const hh = 4.2 + h1 * 2.6;
         const trunkH = hh * 0.4;
         push(trunks, { x: px, y: 0, z: pz, sx: 0.26, sy: trunkH, sz: 0.26, color: "#584330" });

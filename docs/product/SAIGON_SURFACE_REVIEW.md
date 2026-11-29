@@ -41,3 +41,7 @@ Expansion furniture and residents no longer have cuboid/capsule render fallbacks
 ### Long Q9 pedestrian crossing
 
 `/saigon?debug=1&checkpoint=long-q9-crosswalk&hour=12` looks at the new mid-block zebra at x=169. Both kerb landings and the asphalt must exist before loading it. Two vehicular approaches have mast-arm signals, with a protected crossing phase rather than an invented perpendicular street. Daytime cloud contrast and the view near the horizon were adjusted without changing the original night shader inputs.
+
+### Park pads and the far end of the asphalt
+
+A road surface may be present and textured while a pre-existing park slab obscures it. The ground-pad renderer now cuts grass and courtyard paths against the final asphalt and sidewalk polygons before meshing, rather than raising the road or relying on draw order. Park trees also avoid the reserved carriageway and paved sidewalk.

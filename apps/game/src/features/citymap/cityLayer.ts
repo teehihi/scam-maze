@@ -642,13 +642,41 @@ const addChunked = (
       emissiveMap: parkTexture,
       emissiveIntensity: 0.62,
     }), 16);
-    addCityChunks(cube, parkGroundParts, { materials: parkMat, castShadow: false });
+    const addClippedGround=(parts:Part[],material:THREE.Material,name:string,pitch:number)=>{
+      const batches=new Map<string,{vertices:number[];uv:number[]}>();
+      for(const p of parts){
+        const key=chunkMeters>0?`${Math.floor(p.x/chunkMeters)}:${Math.floor(p.z/chunkMeters)}`:"all";
+        const data=batches.get(key)??{vertices:[],uv:[]};
+        const polygons=surface.clipGroundOverlay({x0:p.x-p.sx/2,x1:p.x+p.sx/2,z0:p.z-p.sz/2,z1:p.z+p.sz/2});
+        for(const polygon of polygons)for(let i=1;i+1<polygon.length;i++){
+          for(const [x,z] of [polygon[0],polygon[i+1],polygon[i]]){
+            data.vertices.push(x,p.y+p.sy,z);
+            data.uv.push(x/pitch,z/pitch);
+          }
+        }
+        batches.set(key,data);
+      }
+      for(const {vertices,uv} of batches.values()){
+        if(!vertices.length)continue;
+        const geometry=new THREE.BufferGeometry();
+        geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+        geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+        geometry.computeVertexNormals();
+        geometry.computeBoundingSphere();
+        const mesh=new THREE.Mesh(geometry,material);
+        mesh.name=name;
+        mesh.receiveShadow=!SOFT_GL;
+        root.add(mesh);
+        chunks++;
+      }
+    };
+    addClippedGround(parkGroundParts,parkMat,"saigon-park-ground",16);
     addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
     // Street surfaces are structural world geometry, not nearby decoration. Distance-culling their
     // 24 m chunks at 520 m left whole districts with asphalt over the base plane and no sidewalks.
     // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
     // sections without making visible streets disappear across the city.
-    addCityChunks(cube, pavementParts, { materials: slabMat, castShadow: false });
+    addClippedGround(pavementParts,slabMat,"saigon-park-footpath",1.2);
     // The eastern Lý Thái Tổ sidewalk uses the red brick set. Reuse the exact asset/material
     // recipe on generated sidewalks, with 2 m repeats baked into the polygon UVs.
     // The source scan itself is cement-grey; tint the PBR colour to terracotta so
