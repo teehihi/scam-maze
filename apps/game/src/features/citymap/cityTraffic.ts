@@ -13,7 +13,7 @@ import type { City, CityStreet } from './cityGen';
 import type { SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
-import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_LINK_ID } from './roadSpec';
+import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, sidewalkWidthOf } from './roadSpec';
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, REAL_WORLD_RECTS, inRealWorld } from './realWorldFootprint';
 
 export interface CityTrafficExtension {
@@ -30,6 +30,7 @@ export interface CityTrafficExtension {
   /** Zebra crossings attached to the same intersection, signal and vehicle-yield graph. */
   crosswalkIds: string[];
   /** Road-following graph link between the fixed Bus 06 terminus and the generated Lý Thái Tổ corridor. */
+  d32Connector: { eastbound: string; westbound: string; generatedEastbound: string; generatedWestbound: string } | null;
   bus06Connector: {
     streetId: string;
     approachNodeId: string;
@@ -72,7 +73,6 @@ interface RouteNode {
 }
 
 const axisOf = (dx: number, dz: number): StreetAxis => (Math.abs(dx) >= Math.abs(dz) ? "ew" : "ns");
-const sidewalkWidthOf = (street: CityStreet): number => (street.klass === "avenue" ? 2.8 : street.klass === "alley" ? 0.45 : 1.6);
 const MIN_CITY_EDGE_M = 24;
 const SIGNAL_CLEARANCE_M = REAL_WORLD_BUILD_MARGIN_M + 20;
 const MOTO_HALF_WIDTH_M = 0.44;
@@ -518,7 +518,19 @@ export function extendTrafficGraph(
   }
 
   const crosswalkIds: string[] = [];
+  const approachesByJunction = new Map<string, Set<string>>();
+  for (const id of edgeIds) {
+    const edge = graph.edges.get(id)!;
+    const node = graph.intersections.get(edge.toNode);
+    if (!node) continue;
+    const side = edge.axis === "ew" ? Math.sign(edge.end.x-node.center.x) : Math.sign(edge.end.z-node.center.z);
+    let set = approachesByJunction.get(edge.toNode);
+    if (!set) approachesByJunction.set(edge.toNode, set = new Set());
+    set.add(`${edge.axis}:${side}`);
+  }
   for (const crossing of crossings) {
+    const approaches = approachesByJunction.get(crossing.id);
+    if (!approaches) continue;
     const roadIds = [...crossing.roads];
     if (roadIds.length !== 2) continue;
     const horizontal = roadIds.map((road) => candidates[road]).find((road) => road.axis === "ew");
@@ -531,40 +543,44 @@ export function extendTrafficGraph(
     // This lets a walker follow either side of a corridor and continue through the crossing legally.
     for (const side of [-1, 1] as const) {
       const nsId = `${crossing.id}_CW_NS_${side < 0 ? "W" : "E"}`;
-      graph.addCityCrosswalk({
-        id: nsId,
-        intersectionId: crossing.id,
-        pedAxis: "ns",
-        parallelVehicleAxis: "ns",
-        a: {
-          x: crossing.x + side * (vertical.st.widthM / 2 + vSidewalk / 2),
-          z: crossing.z - horizontal.st.widthM / 2 - hSidewalk / 2,
-        },
-        b: {
-          x: crossing.x + side * (vertical.st.widthM / 2 + vSidewalk / 2),
-          z: crossing.z + horizontal.st.widthM / 2 + hSidewalk / 2,
-        },
-        halfWidth: 1.6,
+      if (approaches.has(`ew:${side}`)) {
+        graph.addCityCrosswalk({
+          id: nsId,
+          intersectionId: crossing.id,
+          pedAxis: "ns",
+          parallelVehicleAxis: "ns",
+          a: {
+            x: crossing.x + side * (vertical.st.widthM / 2 + vSidewalk / 2),
+            z: crossing.z - horizontal.st.widthM / 2 - hSidewalk / 2,
+          },
+          b: {
+            x: crossing.x + side * (vertical.st.widthM / 2 + vSidewalk / 2),
+            z: crossing.z + horizontal.st.widthM / 2 + hSidewalk / 2,
+          },
+          halfWidth: 1.6,
       });
       crosswalkIds.push(nsId);
+      }
 
       const ewId = `${crossing.id}_CW_EW_${side < 0 ? "N" : "S"}`;
-      graph.addCityCrosswalk({
-        id: ewId,
-        intersectionId: crossing.id,
-        pedAxis: "ew",
-        parallelVehicleAxis: "ew",
-        a: {
-          x: crossing.x - vertical.st.widthM / 2 - vSidewalk / 2,
-          z: crossing.z + side * (horizontal.st.widthM / 2 + hSidewalk / 2),
-        },
-        b: {
-          x: crossing.x + vertical.st.widthM / 2 + vSidewalk / 2,
-          z: crossing.z + side * (horizontal.st.widthM / 2 + hSidewalk / 2),
-        },
-        halfWidth: 1.6,
+      if (approaches.has(`ns:${side}`)) {
+        graph.addCityCrosswalk({
+          id: ewId,
+          intersectionId: crossing.id,
+          pedAxis: "ew",
+          parallelVehicleAxis: "ew",
+          a: {
+            x: crossing.x - vertical.st.widthM / 2 - vSidewalk / 2,
+            z: crossing.z + side * (horizontal.st.widthM / 2 + hSidewalk / 2),
+          },
+          b: {
+            x: crossing.x + vertical.st.widthM / 2 + vSidewalk / 2,
+            z: crossing.z + side * (horizontal.st.widthM / 2 + hSidewalk / 2),
+          },
+          halfWidth: 1.6,
       });
       crosswalkIds.push(ewId);
+      }
     }
   }
 
@@ -635,6 +651,47 @@ export function extendTrafficGraph(
     }
   }
 
+  let d32Connector: CityTrafficExtension["d32Connector"] = null;
+  const d32Index = candidates.findIndex(({ st }) => st.id === D32_EAST_LINK_ID);
+  const d32Portal = routePlans.get(d32Index)?.routeNodes[0];
+  const originalEast = graph.edges.get("D32_E_EB");
+  const originalWest = graph.edges.get("D32_E_WB");
+  const generatedEast = graph.edges.get(`CTY_${d32Index}_S0_F`);
+  const generatedWest = graph.edges.get(`CTY_${d32Index}_S0_R`);
+  if (d32Portal && originalEast && originalWest && generatedEast && generatedWest && options.hasAsphalt
+    && d32Portal.id === `CTYN_${d32Index}_S`
+    && generatedEast.fromNode === d32Portal.id && generatedWest.toNode === d32Portal.id
+    && originalEast.toNode === originalWest.fromNode
+    && originalEast.tx > 0.99 && generatedEast.tx > 0.99
+    && Math.abs(generatedEast.start.z - originalEast.end.z) < 0.12
+    && Math.abs(generatedWest.end.z - originalWest.start.z) < 0.12) {
+    const from = originalEast.end.x + 1.1;
+    const to = generatedEast.start.x - 1.1;
+    const paved = (x: number, z: number) => x < D32_EAST_ROAD_END_X
+      ? x >= originalEast.end.x && Math.abs(z-D32_EAST_CENTER_Z) < D32_EAST_WIDTH_M/2
+      : options.hasAsphalt!(x,z);
+    const width = Math.min(originalEast.width, generatedEast.width, originalWest.width, generatedWest.width);
+    const steps = Math.ceil(to - from);
+    if (to - from > 3 && Array.from({length:steps+1}, (_,i)=>from+(to-from)*i/steps).every((x)=>
+      [originalEast.end.z,originalWest.start.z].every((z)=>
+        [-width/2+0.1,0,width/2-0.1].every((d)=>paved(x,z+d))))) {
+      const eastbound = "CTY_D32_EAST_JOIN", westbound = "CTY_D32_WEST_JOIN";
+      const fixed = originalEast.toNode;
+      const shared = { streetName:"Đường 3/2 · nối Long Q9", axis:"ew" as const, width, speedLimit:10 };
+      graph.addCityEdge({ ...shared, id:eastbound, fromNode:fixed, toNode:d32Portal.id,
+        start:{x:from,z:originalEast.end.z},end:{x:to,z:generatedEast.start.z},
+        carLaneOffsets:originalEast.carLaneOffsets,motoLatRange:originalEast.motoLatRange });
+      graph.addCityEdge({ ...shared, id:westbound, fromNode:d32Portal.id,toNode:fixed,
+        start:{x:to,z:generatedWest.end.z},end:{x:from,z:originalWest.start.z},
+        carLaneOffsets:originalWest.carLaneOffsets,motoLatRange:originalWest.motoLatRange });
+      graph.addCityTurn(fixed,originalEast.id,eastbound,"straight",{weight:1.4});
+      graph.addCityTurn(d32Portal.id,eastbound,generatedEast.id,"straight",{weight:1});
+      graph.addCityTurn(d32Portal.id,generatedWest.id,westbound,"straight",{weight:1.7});
+      graph.addCityTurn(fixed,westbound,originalWest.id,"straight",{weight:1});
+      d32Connector = {eastbound,westbound,generatedEastbound:generatedEast.id,generatedWestbound:generatedWest.id};
+    }
+  }
+
   return {
     corridors: candidates.length,
     corridorStreetIds: candidates.map((candidate) => candidate.st.id),
@@ -643,6 +700,7 @@ export function extendTrafficGraph(
     signalizedIntersectionIds: crossings.filter((crossing) => nodes.get(crossing.id)?.signalized).map((crossing) => crossing.id),
     crosswalkIds,
     bus06Connector,
+    d32Connector,
   };
 }
 
@@ -651,6 +709,7 @@ export function addCityCrosswalkVisuals(
   parent: THREE.Object3D,
   graph: SaigonRoadGraph,
   crosswalkIds: readonly string[],
+  hasAsphalt?: (x: number, z: number) => boolean,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = "city-traffic-crosswalks";
@@ -658,7 +717,9 @@ export function addCityCrosswalkVisuals(
     const crosswalk = graph.crosswalks.get(id);
     return crosswalk ? [crosswalk] : [];
   });
-  const stripeCount = crosswalks.reduce((count, cw) => count + Math.max(1, Math.floor(cw.length / 1.05)), 0);
+  const stopEdges = [...graph.edges.values()].filter((edge) =>
+    edge.id.startsWith("CTY_") && edge.toNode.startsWith("CTY_J_") && graph.intersections.get(edge.toNode)?.signalized);
+  const stripeCount = crosswalks.reduce((count, cw) => count + Math.max(1, Math.floor(cw.length / 1.05)), stopEdges.length);
   if (!stripeCount) {
     parent.add(group);
     return group;
@@ -672,7 +733,7 @@ export function addCityCrosswalkVisuals(
   stripes.name = "city-zebra-stripes";
   stripes.castShadow = false;
   stripes.receiveShadow = false;
-  stripes.frustumCulled = false;
+  stripes.frustumCulled = true;
 
   const matrix = new THREE.Matrix4();
   const rotation = new THREE.Quaternion();
@@ -693,11 +754,25 @@ export function addCityCrosswalkVisuals(
       const along = Math.min(length - 0.22, 0.45 + i * 1.05);
       const t = along / length;
       // Asphalt tops at y=0; lift the 3.5 cm paint just 4.5 mm to avoid z-fighting while keeping it below the raised sidewalk.
-      position.set(cw.a.x + dx * t, 0.022, cw.a.z + dz * t);
+      const cx = cw.a.x + dx * t, cz = cw.a.z + dz * t;
+      if (hasAsphalt && ![-0.21,0.21].every((along) => [-cw.halfWidth,cw.halfWidth].every((across) =>
+        hasAsphalt(cx+tx*along-tz*across,cz+tz*along+tx*across)))) continue;
+      position.set(cx, 0.022, cz);
       scale.set(cw.halfWidth * 2, 0.035, 0.42);
       matrix.compose(position, rotation, scale);
       stripes.setMatrixAt(index++, matrix);
     }
+  }
+  for (const edge of stopEdges) {
+    const cx = edge.end.x - edge.tx * 0.25;
+    const cz = edge.end.z - edge.tz * 0.25;
+    const half = Math.max(0.8, edge.width / 2 - 0.21);
+    if (hasAsphalt && ![-half,0,half].every((d)=>hasAsphalt(cx+edge.rx*d,cz+edge.rz*d))) continue;
+    rotation.setFromAxisAngle(new THREE.Vector3(0,1,0), -Math.atan2(edge.tz,edge.tx) - Math.PI/2);
+    position.set(cx,0.022,cz);
+    scale.set(half*2,0.025,0.22);
+    matrix.compose(position,rotation,scale);
+    stripes.setMatrixAt(index++,matrix);
   }
   stripes.count = index;
   stripes.instanceMatrix.needsUpdate = true;

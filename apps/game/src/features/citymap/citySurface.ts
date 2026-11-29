@@ -2,7 +2,7 @@ import type { City, CityRect, CityStreet } from "./cityGen";
 import { REAL_WORLD_RECTS } from "./realWorldFootprint";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 import { DISTRICT_START } from "../testbus/openworld/simulation/q10-plan";
-import { D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M } from "./roadSpec";
+import { D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, sidewalkWidthOf } from "./roadSpec";
 
 // The walkable boundary ends at z=48, but the authored survey asphalt continues to z=99
 // (STREET_MAX in simulation/street.ts). Protect the physical surface rather than drawing over it.
@@ -82,8 +82,6 @@ function difference(p: Polygon, cutter: Polygon): Polygon[] {
   return out;
 }
 
-const walkWidth = (street: CityStreet) =>
-  street.id === D32_EAST_LINK_ID ? D32_EAST_SIDEWALK_M : street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
 interface Segment { street: CityStreet; a: SurfacePoint; b: SurfacePoint; ux: number; uz: number; length: number }
 const at = (s: Segment, along: number, across: number) =>
   point(s.a[0] + s.ux * along - s.uz * across, s.a[1] + s.uz * along + s.ux * across);
@@ -170,7 +168,7 @@ export function buildCitySurface(
   }
   for (const s of segments) {
     const half = s.street.widthM / 2;
-    const walk = walkWidth(s.street);
+    const walk = sidewalkWidthOf(s.street);
     const cuts = blockersFor(s);
     cover(strip(s, -half - walk, -half), "sidewalk", cuts);
     cover(strip(s, half, half + walk), "sidewalk", cuts);

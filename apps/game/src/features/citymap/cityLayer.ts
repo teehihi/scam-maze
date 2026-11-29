@@ -1,3 +1,4 @@
+import { buildCityStreetscape } from "./cityStreetscape";
 import * as THREE from "three";
 import { buildCityMesh, type CityMesh, type Part } from "./cityMesh";
 import type { City, CityPropKind, CityRect } from "./cityGen";
@@ -90,6 +91,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
     protectedSolids: opts.protectedSolidRects,
     coreAttached: opts.coreAttached,
   });
+  const streetscape = buildCityStreetscape(city, surface);
   const meshData = opts.meshData ?? buildCityMesh(city, {
     surface,
     protectedSolidRects: opts.protectedSolidRects,
@@ -98,6 +100,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
+  let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
   let nightRoadMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
@@ -508,6 +511,26 @@ const addChunked = (
       const m = facadeMats[i];
       addShadowChunks(facadeCube, parts, CITY_DETAIL_CULL_METERS + 80, { materials: [m, roofMat], receiveShadow: true });
     });
+    if (meshData.facadePanels.length) {
+      const atlas = facadeLoader.load("/assets/saigon/textures/q10-shophouses-albedo.webp");
+      atlas.colorSpace = THREE.SRGBColorSpace;
+      atlas.anisotropy = SOFT_GL ? 1 : 4;
+      shophouseMaterial = new THREE.MeshLambertMaterial({
+        map: atlas, emissiveMap: atlas, emissive: "#5d554b", emissiveIntensity: 0,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      });
+      for (let tile = 0; tile < 6; tile += 1) {
+        const panels = meshData.facadePanels.filter((panel) => panel.tile === tile);
+        if (!panels.length) continue;
+        const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+        const uv = geo.getAttribute("uv");
+        // Inset each cell by 5px to keep its neighbour out of the mip-filter footprint.
+        for (let i = 0; i < uv.count; i += 1) uv.setXY(i,
+          (tile % 3 + 0.014 + uv.getX(i) * 0.972) / 3,
+          (1 - Math.floor(tile / 3) + 0.014 + uv.getY(i) * 0.972) / 2);
+        addDistanceChunks(geo, panels, 265, { materials: shophouseMaterial, receiveShadow: true });
+      }
+    }
     // Đường, hè, nước, sân, vật thể: màu phẳng. Dán vân cửa sổ lên mặt đường là biến phố thành
     // một tấm lưới đen (lỗi nhìn thấy ngay ở khung ngang tầm mắt).
     // Mặt đường/sân/nước chỉ nhận bóng: cho 30 000 tấm phẳng ném bóng là tiền mất tật mang.
@@ -635,7 +658,7 @@ const addChunked = (
     });
     // Bó vỉa: đá granite hai màu, dựng từ cùng bộ hình khối nhưng **không** dùng chung vật liệu với
     // hè — nếu dùng chung thì mép đường lại lẫn vào mặt hè và mất cạnh.
-    addCityChunks(cube, meshData.kerbs, {
+    addCityChunks(cube, [...meshData.kerbs, ...streetscape.kerbs], {
       materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
       castShadow: false,
     });
@@ -793,6 +816,11 @@ const addChunked = (
     // lưới bị nhân màu thép và mất màu riêng.
     addDistanceChunks(drumGeo, meshData.drums, CITY_PROP_CULL_METERS, { materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }), castShadow: false });
 
+  const streetCube = new THREE.BoxGeometry(1,1,1).translate(0,0.5,0);
+  const streetDetailsMaterial = new THREE.MeshLambertMaterial({ color: "#ffffff" });
+  addDistanceChunks(streetCube, streetscape.paint, 235, { materials: streetDetailsMaterial });
+  addDistanceChunks(streetCube, streetscape.furniture, 115, { materials: streetDetailsMaterial });
+
   return {
     root,
     surface,
@@ -801,6 +829,7 @@ const addChunked = (
     medianSolids: meshData.medianSolids,
     poleSolids: [
       ...meshData.poleSolids,
+      ...streetscape.solids,
       ...meshData.utilityPoles.map(({ x, z }) => ({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22 })),
     ],
     medianSegments: meshData.stats.physicalMedians,
@@ -812,6 +841,7 @@ const addChunked = (
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
+      if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
       if (nightRoadMaterial) nightRoadMaterial.emissiveIntensity = lampLit * 0.14;
       if (litFrontageMaterial) litFrontageMaterial.emissiveIntensity = lampLit * 0.84;
       if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);

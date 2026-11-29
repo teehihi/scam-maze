@@ -283,6 +283,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               signalizedIntersectionIds: [],
               crosswalkIds: [],
               bus06Connector: null,
+              d32Connector: null,
             };
         if (audit && layer.surface && qs.has("overlay")) {
           const graph = engine.traffic.graph;
@@ -353,7 +354,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           z1: solid.z1,
         })));
         if (extension.crosswalkIds.length) {
-          cityCrosswalks = addCityCrosswalkVisuals(engine.outdoorRoot, engine.traffic.graph, extension.crosswalkIds);
+          cityCrosswalks = addCityCrosswalkVisuals(engine.outdoorRoot, engine.traffic.graph, extension.crosswalkIds, layer.surface?.onSurface);
         }
         if (cityEnabled) {
           cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, engine.outdoorRoot, {

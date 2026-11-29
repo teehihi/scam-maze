@@ -1,3 +1,4 @@
+import type { CityStreet } from "./cityGen";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 
 /**
@@ -33,3 +34,6 @@ export const D32_EAST_ROAD_END_X = 128;
 export const D32_EAST_CENTER_Z = -76;
 export const D32_EAST_WIDTH_M = 12;
 export const D32_EAST_SIDEWALK_M = 4.4;
+
+export const sidewalkWidthOf = (street: CityStreet): number =>
+  street.id === D32_EAST_LINK_ID ? D32_EAST_SIDEWALK_M : street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;

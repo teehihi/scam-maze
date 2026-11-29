@@ -192,6 +192,7 @@ export async function buildRealWorld(opts: RealWorldOptions = {}): Promise<RealW
     signalizedIntersectionIds: [],
     crosswalkIds: [],
     bus06Connector: null,
+  d32Connector: null,
   };
   let citySignalizedIntersections = 0;
   let cityCrosswalkGroup: THREE.Group | null = null;

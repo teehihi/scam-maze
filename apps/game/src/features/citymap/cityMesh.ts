@@ -87,6 +87,7 @@ export interface CityMesh {
   utilityPoles: Part[];
   rejectedUtilitySites: Array<{ x: number; z: number }>;
   litFrontages: Part[];
+  facadePanels: Array<Part & { tile: number }>;
   lampEmitters: Array<{ x: number; z: number; yaw: number }>;
   /** XZ collision bounds matching each rendered street-lamp pole. */
   poleSolids: Array<{ x0: number; x1: number; z0: number; z1: number }>;
@@ -267,6 +268,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   const details: Part[] = [];
   const litFrontages: Part[] = [];
   const lampEmitters: CityMesh["lampEmitters"] = [];
+  const facadePanels: CityMesh["facadePanels"] = [];
   // Khối "phẳng": mặt đường, vỉa hè, mặt nước, sân, cột đèn, sạp, xe. Trước đây chúng nằm chung
   // `boxes` nên bị dán vân cửa sổ của toà nhà — mặt đường vì thế thành một tấm lưới đen.
   const flat: Part[] = [];
@@ -561,7 +563,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       // không bao giờ đều một màu. Đây là thứ map chuẩn dựng bằng box 0,15 × 0,107 × 0,687 m
       // (`simulation/street.ts`), nhìn từ tầm mắt chính là "mép phố có cạnh".
       const kerbOff = w / 2 + 0.08;
-      for (const sgn of [-1, 1]) {
+      for (const sgn of opts.surface ? [] : [-1, 1]) {
         for (const [t0, t1] of spans) {
           const segLen = (t1 - t0) * len;
           const mid = (t0 + t1) / 2;
@@ -634,7 +636,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       // Vạch kẻ mặt đường: map chuẩn dùng **tim kép vàng** cho đại lộ và **vạch trắng** cho phố
       // (`simulation/street.ts` — "double yellow median & dashed lane markings"). Trước đây thành
       // phố chỉ có một hàng gạch vàng nhạt, nên đại lộ đọc ra "đường nháp".
-      if (s.klass === "avenue") {
+      if (!opts.surface && s.klass === "avenue") {
         for (const sgn of [-1, 1]) {
           for (const [t0, t1] of spans) {
             const segLen = (t1 - t0) * len;
@@ -648,7 +650,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
             });
           }
         }
-      } else if (s.klass === "street") {
+      } else if (!opts.surface && s.klass === "street") {
         const dash = Math.max(1, Math.floor(len / 7));
         for (let k = 0; k < dash; k += 1) {
           const t = (k + 0.5) / dash;
@@ -657,7 +659,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       }
       // Vạch mép trắng sát bó vỉa (map chuẩn có: `plane(curb, ... white)` dọc hai bên). Thiếu nó thì
       // mép đường không có đường dẫn mắt, cả mặt phố thành một tấm xám liền.
-      if (s.klass === "avenue" || s.klass === "street") {
+      if (!opts.surface && (s.klass === "avenue" || s.klass === "street")) {
         for (const sgn of [-1, 1]) {
           for (const [t0, t1] of spans) {
             const segLen = (t1 - t0) * len;
@@ -822,11 +824,31 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     // Một dãy phố không có cửa cuốn, mái hiên, biển hiệu thì đọc ra "các khối hộp sơn màu".
     // Tháp cũng cần: bệ tháp ngoài đời là dãy cửa hàng.
     const streetFront = (facadeH: number, side = b.facing, secondary = false) => {
-      if (b.anchor || klass === "park" || b.on === "court") return;
+      if (b.anchor || klass === "park" || (b.on === "court" && !secondary)) return;
       const alongX = side === "n" || side === "s";
       const faceLen = Math.max(2, (alongX ? w : d) - 0.5);
       const wallPlane = side === "n" ? b.z0 : side === "s" ? b.z1 : side === "w" ? b.x0 : b.x1;
       const outDir = side === "n" || side === "w" ? -1 : 1;
+      // Apply one whole, rectified façade per frontage bay. Wall scans alone carry no
+      // windows or doors, so unadorned boxes were still reading as blank in the foreground.
+      if (opts.surface && facadePanels.length < 6400 && facadeH >= 3.1 && facadeH <= 19) {
+        const faceWidth = (alongX ? w : d) - 0.08;
+        const bayCount = Math.max(1, Math.round(faceWidth / 4.8));
+        const faceHeight = Math.min(facadeH - 0.09, bayCount > 1 ? 6.8 : 7.3);
+        const ry = side === "s" ? 0 : side === "e" ? Math.PI/2 : side === "n" ? Math.PI : -Math.PI/2;
+        const offset = wallPlane + outDir * 0.065;
+        for (let i = 0; i < bayCount; i += 1) {
+          const along = faceWidth * ((i + 0.5) / bayCount - 0.5);
+          const tile = (Math.floor(hash01(b.x0 * 8.6 + b.z1 * 5.1) * 6) + i * 5) % 6;
+          facadePanels.push({
+            x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
+            y: 0.045, sx: faceWidth / bayCount - (bayCount > 1 ? 0.04 : 0), sy: faceHeight,
+            sz: 1, ry, tile, color: "#ffffff",
+          });
+        }
+        return; // Do not cover the shutter, grilles, and windows with flat-color duplicates.
+      }
+      if (b.on === "court") return;
       const shopC = SHOP_COLOR[b.kind] ?? "#6a6472";
       const decal = (y: number, hh: number, deep: number, out: number, szAlong: number, color: string, along = 0, lit = false) => {
         const off = wallPlane + outDir * (out + deep / 2);
@@ -970,15 +992,23 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
 
     // A corner gets a second frontage only where its side actually meets another street.
     const addCornerFront = (facadeH: number) => {
-      if (!opts.surface || b.anchor || b.on === "court" || facadeH > 22) return;
+      if (!opts.surface || b.anchor || facadeH > 22) return;
+      const seen = new Set([b.facing]);
+      // West-facing gables of the first buildings after the expansion are exposed to the
+      // real 3/2 approach across its surveyed setback, not on the sidewalk of their own lot.
+      if (b.facing !== "w" && b.x0 >= 128 && b.x0 < 180 && Math.abs(cz+76)<44) {
+        streetFront(facadeH, "w", true);
+        seen.add("w");
+      }
       const primaryAlongX = b.facing === "n" || b.facing === "s";
       const sides = primaryAlongX ? ["w", "e"] as const : ["n", "s"] as const;
       for (const side of sides) {
+        if (seen.has(side)) continue;
         const alongX = side === "n" || side === "s";
         const dir = side === "w" || side === "n" ? -1 : 1;
         const edge = side === "w" ? b.x0 : side === "e" ? b.x1 : side === "n" ? b.z0 : b.z1;
         const points = [0.22, 0.5, 0.78].map((t) => alongX ? b.x0 + w * t : b.z0 + d * t);
-        if (points.filter((at) => [1.5, 2.8, 4.2].some((away) => alongX
+        if (points.filter((at) => [1.0, 2.2, 4.2, 7.5].some((away) => alongX
           ? opts.surface!.onSurface(at, edge + dir * away, "sidewalk")
           : opts.surface!.onSurface(edge + dir * away, at, "sidewalk"))).length >= 2) {
           streetFront(facadeH, side, true);
@@ -1751,7 +1781,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, litFrontages, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, litFrontages, facadePanels, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,
