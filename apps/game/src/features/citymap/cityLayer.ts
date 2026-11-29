@@ -107,8 +107,6 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const parkSolids: CityRect[] = [];
   let parkLampsMounted = false;
   const parkLampEmitters: THREE.MeshStandardMaterial[] = [];
-  let parkLawnMaterial: THREE.MeshStandardMaterial | null = null;
-  let parkPoolMaterial: THREE.MeshBasicMaterial | null = null;
   let parkContactMaterial: THREE.MeshBasicMaterial | null = null;
   let towerSkin: THREE.MeshStandardMaterial | null = null;
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
@@ -713,8 +711,16 @@ const addChunked = (
     const parkLights: PooledLightSpec[] = park.models.filter(({ kind }) => kind === "street-lamp")
       .map(({ x, z, yaw }) => ({
         x: x + Math.sin(yaw) * 0.37, y: 3.5, z: z + Math.cos(yaw) * 0.37,
-        color: 0xffdbab, distance: 15, decay: 2, intensity: 0,
+        color: 0xffefd9, distance: 15, decay: 2, intensity: 0,
       }));
+    // Software mode disables the shared outdoor light pool. Reuse one nearby lamp
+    // there rather than placing a colorless light decal over the turf.
+    const parkFallbackLight = SOFT_GL && parkLights.length ? new THREE.PointLight(0xffefd9, 0, 15, 2) : null;
+    if (parkFallbackLight) {
+      parkFallbackLight.name = "saigon-q10-software-lamp";
+      parkFallbackLight.visible = false;
+      root.add(parkFallbackLight);
+    }
     parkSolids.push(...park.solids);
     if (park.lawn.length) {
       const grassMap = (file: string, color: boolean) => {
@@ -726,25 +732,24 @@ const addChunked = (
       };
       const turfMap = grassMap("lawn-color", true);
       const lawn = new THREE.MeshStandardMaterial({
-        color: "#a39f86", map: turfMap,
+        color: "#98ac85", map: turfMap,
         normalMap: SOFT_GL ? null : grassMap("lawn-normal", false), normalScale: new THREE.Vector2(0.58, 0.58),
-        roughness: 0.98, emissive: "#64745a", emissiveMap: turfMap, emissiveIntensity: 0.03,
+        roughness: 0.98,
       });
-      lawn.customProgramCacheKey = () => "q10-varied-turf";
+      lawn.customProgramCacheKey = () => "q10-varied-turf-v2";
       lawn.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 lawnPosition;")
           .replace("#include <begin_vertex>", "#include <begin_vertex>\nlawnPosition = position.xz;");
         shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 lawnPosition;")
           .replace("#include <map_fragment>", `#include <map_fragment>
             float x = lawnPosition.x, z = lawnPosition.y;
-            float patch = 0.5 + 0.5 * sin(x * .58 + z * .29 + sin(z * .82) * 1.3)
+            float turfVariation = 0.5 + 0.5 * sin(x * .58 + z * .29 + sin(z * .82) * 1.3)
               * sin(z * .97 - x * .24 + sin(x * .61));
             float sweep = sin(x * 2.35 - z * .93) * sin(z * 2.24 + x * .51);
-            vec3 shade = mix(vec3(1.13, .91, .78), vec3(.87, .93, .77), smoothstep(.14, .86, patch));
+            vec3 shade = mix(vec3(1.05, .94, .83), vec3(.88, 1.01, .82), smoothstep(.14, .86, turfVariation));
             diffuseColor.rgb *= shade * (.97 + sweep * .053);
           `);
       };
-      parkLawnMaterial = lawn;
       addClippedGround(park.lawn, lawn, "saigon-q10-pocket-park-lawn", 1.05);
       const gardenStone = new THREE.MeshStandardMaterial({map: slabTex,color:"#b4aa91",roughness:0.85});
       const curvedEdging = new THREE.MeshStandardMaterial({color:"#807764",roughness:0.94});
@@ -779,7 +784,7 @@ const addChunked = (
       const { base, detail } = planParkTurf(Q10_POCKET_PARK, [...park.edging, ...park.beds, ...park.playSurface], surface, SOFT_GL);
       const addTurf = (parts: Part[], geometry: THREE.BufferGeometry, fade: readonly [number, number], name: string) => {
         const material = new THREE.MeshLambertMaterial({
-          side: THREE.DoubleSide, vertexColors: true, emissive: "#28291d", emissiveIntensity: .11,
+          side: THREE.DoubleSide, vertexColors: true,
         });
         material.customProgramCacheKey = () => `park-turf-${fade.join("-")}`;
         material.onBeforeCompile = (shader) => {
@@ -820,14 +825,6 @@ const addChunked = (
           sz: kind === "park-bench" ? 1.2 : kind === "street-lamp" ? 0.72 : 1.6, sy: 1, color: "#ffffff",
         })),
       ], 95, { materials: parkContactMaterial, castShadow: false });
-      parkPoolMaterial = new THREE.MeshBasicMaterial({
-        color: "#ffd5a0", map: lightTexture, transparent: true, depthWrite: false, opacity: 0,
-        toneMapped: false, blending: THREE.AdditiveBlending,
-      });
-      addDistanceChunks(plane, parkLights.map(({ x, z }) => ({
-        x, z, y: 0.098, sx: 10, sz: 9, sy: 1, color: "#ffffff",
-      })), 120, { materials: parkPoolMaterial, castShadow: false });
-
     }
     addClippedGround(parkGroundParts,parkMat,"saigon-park-ground",16);
     addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
@@ -1109,9 +1106,20 @@ const addChunked = (
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
       for (const light of parkLights) light.intensity = parkLampsMounted ? lampLit * (26 + wetness * 7) : 0;
+      if (parkFallbackLight) {
+        let closest: PooledLightSpec | undefined;
+        let nearestSq = 24 ** 2;
+        for (const spec of parkLights) {
+          const distanceSq = (spec.x - cameraX) ** 2 + (spec.z - cameraZ) ** 2;
+          if (distanceSq < nearestSq) { closest = spec; nearestSq = distanceSq; }
+        }
+        parkFallbackLight.visible = Boolean(closest && parkLampsMounted && lampLit > .01);
+        if (closest) {
+          parkFallbackLight.position.set(closest.x, closest.y, closest.z);
+          parkFallbackLight.intensity = closest.intensity;
+        }
+      }
       for (const lens of parkLampEmitters) lens.emissiveIntensity = lampLit * 1.7;
-      if (parkPoolMaterial) parkPoolMaterial.opacity = parkLampsMounted ? lampLit * (SOFT_GL ? 0.29 : 0.11) : 0;
-      if (parkLawnMaterial) parkLawnMaterial.emissiveIntensity = 0.04 + lampLit * 0.09;
       if (parkContactMaterial) parkContactMaterial.opacity = (SOFT_GL ? 0.58 : 0.34) * (1 - lampLit * 0.55);
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
       if (towerSkin) towerSkin.emissiveIntensity = lampLit * 0.78;
