@@ -19,7 +19,7 @@ const asset = (name: string) => `${import.meta.env.BASE_URL}assets/${name}`;
 const lawnY = .055;
 // With the authored solids attached, the north-side house extends to the curb.
 // Use the unoccupied setback at the south corner of the same junction instead.
-export const SAIGON_HEM216_SOUTH_GREEN = { x0:413.92,x1:424.85,z0:-181.38,z1:-178.65 } as const;
+export const SAIGON_HEM216_SOUTH_GREEN = { x0:413.56,x1:427.06,z0:-181.43,z1:-169.65 } as const;
 
 export function resolveHem216Corner(city: Pick<City, "buildings" | "water" | "core">,
   surface: Pick<CitySurface, "clipGroundOverlay" | "intersectsReservation">): CityRect | null {
@@ -46,9 +46,20 @@ function drawGround(parent: THREE.Group, surface: CitySurface, software: boolean
   turf.colorSpace = THREE.SRGBColorSpace;
   turf.anisotropy = software ? 2 : 8;
   const material = new THREE.MeshStandardMaterial({
-    map:turf, color:"#a9ae86", roughness:.98,
-    emissive:"#999779", emissiveMap:turf, emissiveIntensity:.11,
+    map:turf, color:"#a3aa83", roughness:.98,
   });
+  // Soil variation beneath the irregular blades; no edging or paved garden layout.
+  material.customProgramCacheKey = () => "hem216-wild-ground";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 wildGround;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nwildGround = position.xz;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 wildGround;")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        vec2 g = wildGround;
+        float clumps = .5 + .5 * sin(g.x*1.45 + sin(g.y*.93)) * cos(g.y*1.24 - g.x*.37);
+        diffuseColor.rgb *= mix(vec3(.71,.77,.57), vec3(1.10,1.07,.83), smoothstep(.10,.91,clumps));
+      `);
+  };
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
   geo.setAttribute("uv",new THREE.Float32BufferAttribute(uvs,2));
@@ -61,9 +72,13 @@ function drawGround(parent: THREE.Group, surface: CitySurface, software: boolean
 
 function drawLeaves(parent: THREE.Group, surface: CitySurface, software: boolean, plot: CityRect) {
   const {base,detail} = planParkTurf(plot,[],surface,software);
-  const tufts = [...base,...detail];
+  const growth = (x: number,z: number) => .5 + .5*Math.sin(x*1.45+Math.sin(z*.93))*Math.cos(z*1.24-x*.37);
+  const tufts = [...base,...detail].filter(({x,z}) => {
+    const hash = Math.sin(x*47.13+z*73.51)*43758.54;
+    return hash-Math.floor(hash) < (software ? .29 : .34) + growth(x,z)*.45;
+  });
   if (!tufts.length) return;
-  // This 27 m² infill is small enough for one frustum-culled batch.
+  // Keep one low-poly instanced batch; the ground map carries grass between the blades.
   const blades = new THREE.InstancedMesh(parkTurfGeometry(software ? 3 : 4,!software),
     new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors:true}),tufts.length);
   blades.name = "hem216-grass-blades";
@@ -71,7 +86,7 @@ function drawLeaves(parent: THREE.Group, surface: CitySurface, software: boolean
   for (const [i,p] of tufts.entries()) {
     object.position.set(p.x,lawnY+.001,p.z);
     object.rotation.y = p.ry ?? 0;
-    object.scale.set(p.sx,p.sy,p.sz);
+    object.scale.set(p.sx,p.sy*(.83 + growth(p.x,p.z)*1.82),p.sz);
     object.updateMatrix();
     blades.setMatrixAt(i,object.matrix);
     blades.setColorAt(i,color.set(p.color));
@@ -92,9 +107,10 @@ async function mountTrees(parent: THREE.Group, software: boolean, plot: CityRect
     scene.traverse(node => {
       if (node instanceof THREE.Mesh) node.castShadow = node.receiveShadow = !software;
     });
-    const z = (plot.z0+plot.z1)/2;
-    for (const [t,width,height,depth] of [[.27,3.8,5.5,1.94],[.77,3.3,4.8,1.85]]) {
+    const broad = plot.z1-plot.z0 > 5;
+    for (const [t,depthFactor,width,height,depth] of [[.27,.40,3.8,5.5,1.94],[.77,.73,3.3,4.8,1.85]]) {
       const x = THREE.MathUtils.lerp(plot.x0,plot.x1,t);
+      const z = THREE.MathUtils.lerp(plot.z0,plot.z1,broad ? depthFactor : .50);
       const tree = scene.clone(true);
       tree.name = "hem216-street-tree";
       tree.scale.set(width/size.x,height/size.y,depth/size.z);
@@ -117,19 +133,13 @@ export function mountCityCornerGreens(parent: THREE.Object3D, city: City, surfac
   drawGround(garden,surface,software,plot);
   drawLeaves(garden,surface,software,plot);
   const plants: ParkModel[] = [
-    {kind:"tree-fern",x:424.15,z:-189.2,y:lawnY,yaw:1.37,scale:.73},
-    {kind:"heliconia-clump",x:414.43,z:-189.17,y:lawnY,yaw:-.39,scale:1.03},
-    {kind:"heliconia-clump",x:419.35,z:-189.38,y:lawnY,yaw:1.93,scale:.86},
-    {kind:"heliconia-clump",x:420.3,z:-188.79,y:lawnY,yaw:2.8,scale:.82},
-    {kind:"red-rose-bush",x:415.23,z:-188.78,y:lawnY,yaw:2.32,scale:.77},
-    {kind:"red-rose-bush",x:421.32,z:-188.74,y:lawnY,yaw:-1.92,scale:.88},
-  ];
-  const xSpan = (plot.x1-plot.x0)/(SAIGON_HEM216_GREEN.x1-SAIGON_HEM216_GREEN.x0);
-  const dz = plot.z0 - SAIGON_HEM216_GREEN.z0;
-  for (const plant of plants) {
-    plant.x = plot.x0 + (plant.x-SAIGON_HEM216_GREEN.x0)*xSpan;
-    plant.z += dz;
-  }
+    [.16,.28,.79], [.28,.32,.64], [.77,.18,.83], [.83,.22,.61], [.62,.79,.72], [.67,.83,.83],
+  ].map(([u,v,scale],i) => ({
+    kind:i===4 ? "tree-fern" : "heliconia-clump",
+    x:THREE.MathUtils.lerp(plot.x0,plot.x1,u),
+    z:THREE.MathUtils.lerp(plot.z0,plot.z1, v),
+    y:lawnY,yaw:i*2.39,scale,
+  }));
   void mountParkModels(garden,plants,software,[]);
   void mountTrees(garden,software,plot,register);
   return garden;
