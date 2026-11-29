@@ -19,44 +19,49 @@ export function petrolimexLotClear(city: Pick<City,"buildings"|"water">, surface
   return true;
 }
 
-const BLUE="#12579f", NAVY="#174577", ORANGE="#ef792a";
+const BRAND="PECHONIMEX", BLUE="#12579f", NAVY="#174577", ORANGE="#ef792a";
 function brandTexture(kind:"canopy"|"pylon"|"pump"|"office"|"warning") {
   const c=document.createElement("canvas");
   c.width=kind==="canopy"?1024:kind==="pylon"?384:512;
   c.height=kind==="canopy"?128:kind==="pylon"?768:256;
   const p=c.getContext("2d")!;
   const w=c.width,h=c.height;
-  const text=(s:string,x:number,y:number,n:number,color:string,weight=700)=>{
-    p.font=`${weight} ${n}px Arial, sans-serif`; p.fillStyle=color; p.textBaseline="middle";p.fillText(s,x,y);
+  const text=(s:string,x:number,y:number,n:number,color:string,weight=700,maxWidth?:number)=>{
+    p.font=`${s===BRAND?"italic ":""}${weight} ${n}px Arial, sans-serif`; p.fillStyle=color; p.textBaseline="middle";p.fillText(s,x,y,maxWidth);
   };
   const mark=(x:number,y:number,scale:number)=>{
     p.save(); p.translate(x,y);p.scale(scale,scale);
-    p.fillStyle=ORANGE;p.beginPath();p.moveTo(6,13);p.lineTo(44,13);p.bezierCurveTo(65,13,73,34,56,46);p.bezierCurveTo(48,52,34,50,28,50);p.lineTo(24,68);p.lineTo(8,68);p.lineTo(15,37);p.lineTo(41,37);p.bezierCurveTo(51,37,54,26,44,26);p.lineTo(3,26);p.closePath();p.fill();p.restore();
+    // Approved rounded P with a fuel-drop counter; identical to the preview artwork.
+    const emblem = new Path2D("M18 122 39 25 Q41 16 50 16 H95 C123 16 138 30 134 53 C130 75 111 89 87 89 H54 L48 114 Q47 121 40 122 Z M87 29 C84 38 74 44 73 54 C72 63 78 69 86 69 C94 69 101 62 101 54 C101 46 94 37 87 29 Z");
+    p.scale(.56,.56);
+    p.fillStyle=ORANGE;
+    p.fill(emblem,"evenodd");
+    p.restore();
   };
   if(kind==="canopy"){
     p.fillStyle=BLUE;p.fillRect(0,0,w,h);
     p.fillStyle=ORANGE;p.fillRect(0,h-19,w,19);
-    mark(198,23,.98);text("PETROLIMEX",284,58,61,"#fff",800);
+    mark(198,23,.98);text(BRAND,284,58,61,"#fff",800);
   } else if(kind==="pylon"){
     p.fillStyle=NAVY;p.fillRect(0,0,w,h);
     p.fillStyle="#f1f2ed";p.fillRect(0,0,w,360);
-    mark(128,44,1.72);text("PETROLIMEX",37,195,44,BLUE,800);
+    mark(128,44,1.72);text(BRAND,37,195,44,BLUE,800,310);
     text("CỬA HÀNG XĂNG DẦU",32,274,25,BLUE);
     p.fillStyle=ORANGE;p.fillRect(0,344,w,22);
-    ["RON 95-III","E5 RON 92-II","DẦU DO"].forEach((s,i)=>{
-      p.fillStyle="#17344d";p.fillRect(29,402+103*i,326,75);text(s,50,440+103*i,34,"#fcfdf8");
+    ["E10 RON 95-III","E5 RON 92-II","DẦU DO"].forEach((s,i)=>{
+      p.fillStyle="#17344d";p.fillRect(29,402+103*i,326,75);text(s,50,440+103*i,34,"#fcfdf8",700,284);
     });
   } else if(kind==="pump"){
     p.fillStyle="#e7eae7";p.fillRect(0,0,w,h);
     p.fillStyle="#1f282c";p.fillRect(28,22,456,100);
     p.fillStyle="#a8be98";p.fillRect(72,48,368,53);
     text("LÍT      0.00",108,78,34,"#183122");
-    mark(28,130,1.13);text("PETROLIMEX",112,172,45,BLUE,800);
+    mark(28,130,1.13);text(BRAND,112,172,45,BLUE,800,376);
     p.fillStyle=ORANGE;p.fillRect(0,225,w,31);
   } else if(kind==="office"){
     p.fillStyle="#eef1ec";p.fillRect(0,0,w,h);mark(26,39,1.1);
     text("CỬA HÀNG XĂNG DẦU",113,116,33,BLUE,800);
-    text("PETROLIMEX",112,178,31,BLUE);
+    text(BRAND,112,178,31,BLUE);
   }else{
     p.fillStyle="#fbf5df";p.fillRect(0,0,w,h);p.fillStyle="#b53b2d";p.fillRect(5,5,w-10,64);
     text("AN TOÀN PCCC",83,41,45,"#fff");text("TẮT MÁY KHI TIẾP NHIÊN LIỆU",28,124,29,"#362621");
@@ -119,7 +124,7 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
   box(plinth,0,.052,-8.42,16.2,.105,.20);
   for(const x of [-8.02,8.02])box(plinth,x,.048,-1.15,.20,.10,13.9);
 
-  // Cantilevered eaves, a deep blue face with orange underline, ribbed soffit.
+  // Cantilevered eaves, a blue face with orange underline, ribbed soffit.
   box(white,0,4.69,-.77,14.65,.11,8.63);
   box(alloy,0,4.37,-.77,14.53,.11,8.51);
   for(const z of [-5.025,3.485]){
