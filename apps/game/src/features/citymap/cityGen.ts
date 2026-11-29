@@ -15,7 +15,7 @@
 //     từ chính hình học này — không cộng đại số các hình chữ nhật (lần đầu cộng ra 72% mái trên
 //     khung 47% đi được, vô nghĩa).
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
-import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH } from "./roadSpec.ts";
+import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M } from "./roadSpec.ts";
 import { connectRoadNetwork } from "./cityRoadNetwork.ts";
 import {
   REAL_WORLD_BUILD_MARGIN_M,
@@ -1199,11 +1199,40 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
 
+  if (realWorldOn) {
+    // The authored avenue ends at x=128. Its eastern hẻm is shifted north and too narrow to
+    // inherit the avenue's lane line; add the missing centreline before the city assigns lots.
+    const half = D32_EAST_WIDTH_M / 2;
+    const nextCrossStreet = streets.flatMap((street) => {
+      if (street.klass !== "street" && street.klass !== "avenue") return [];
+      return street.points.slice(1).flatMap(([bx, bz], i) => {
+        const [ax, az] = street.points[i];
+        if (Math.abs(ax - bx) > 0.5 || ax < D32_EAST_ROAD_END_X + 25 ||
+          D32_EAST_CENTER_Z < Math.min(az, bz) || D32_EAST_CENTER_Z > Math.max(az, bz)) return [];
+        const corridor = { x0: D32_EAST_ROAD_END_X, x1: ax, z0: D32_EAST_CENTER_Z - half, z1: D32_EAST_CENTER_Z + half };
+        if ([...water, ...protectedSolidRects].some((solid) => overlaps(corridor, solid))) return [];
+        return [ax];
+      });
+    }).sort((a, b) => a - b)[0];
+    if (nextCrossStreet !== undefined) {
+      addStreet({
+        id: D32_EAST_LINK_ID,
+        name: "Đường 3/2 · nối dài về phía đông",
+        klass: "street",
+        widthM: D32_EAST_WIDTH_M,
+        points: [[D32_EAST_ROAD_END_X, D32_EAST_CENTER_Z], [nextCrossStreet, D32_EAST_CENTER_Z]],
+      });
+    }
+  }
+
   // Finalize street connections before any frontage lots or courtyard buildings are placed. Extend
   // open orthogonal road ends only to real perpendicular intersections; reject links that cross
   // water or hand-built solids. The same canonical streets then drive asphalt, sidewalks, collision,
   // and the shared traffic graph.
-  const repairedRoadEnds = connectRoadNetwork(streets, [...water, ...protectedSolidRects], { frame });
+  const repairedRoadEnds = connectRoadNetwork(streets, [...water, ...protectedSolidRects], {
+    frame,
+    pinnedStarts: new Set([D32_EAST_LINK_ID]), // The other side belongs to the authored turnout.
+  });
   repairedRoadEnds.forEach(paintRoad);
 
   // (b) Mặt phố: rải lô từ từng bên của từng tuyến đường
@@ -1223,7 +1252,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     const g = GRID[districts.find((d) => d.id === klass)?.klass ?? "residential"];
     for (const side of [-1, 1] as const) {
       // Half-width + vỉa hè: mép ngoài của lòng đường bên này.
-      const off = street.widthM / 2 + g.sidewalk;
+      const off = street.widthM / 2 + (street.id === D32_EAST_LINK_ID ? D32_EAST_SIDEWALK_M : g.sidewalk);
       let t = 0;
       let guard = 0;
       while (t < len - 2.6 && guard++ < 400) {
@@ -2078,6 +2107,44 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
                 ? Math.atan2(uz * side, -ux * side)
                 : randomRot;
             if (!tryPlaceProp(kind, x, z, rot, street.id)) continue;
+            placed = true;
+            break;
+          }
+          if (placed) break;
+        }
+      }
+    }
+  }
+
+  // Fill dark gaps using the same sidewalks and footprint checks as the existing street props.
+  // A denser grid on arterials also lights the approaches to their intersections.
+  for (const street of streets) {
+    if (street.klass === "alley" || street.klass === "bridge") continue;
+    const existing = props.filter((p) => p.kind === "lamp" && p.streetId === street.id);
+    const spacing = street.klass === "avenue" ? 19 : 23;
+    for (let i = 1; i < street.points.length; i += 1) {
+      const [ax, az] = street.points[i - 1];
+      const [bx, bz] = street.points[i];
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < 12) continue;
+      const ux = (bx - ax) / length;
+      const uz = (bz - az) / length;
+      const steps = Math.ceil(length / spacing);
+      const curb = street.widthM / 2 + (street.klass === "avenue" ? 0.95 : 0.63);
+      for (let j = 0; j < steps; j += 1) {
+        const center = (j + 0.5) * length / steps;
+        if (existing.some((p) => Math.abs((p.x - ax) * ux + (p.z - az) * uz - center) < spacing * 0.44
+          && Math.abs((p.z - az) * ux - (p.x - ax) * uz) < curb + 2)) continue;
+        const preferred = (j + i) % 2 === 0 ? 1 : -1;
+        let placed = false;
+        for (const adjust of [0, 3, -3, 6, -6]) {
+          const t = center + adjust;
+          if (t < 3 || t > length - 3) continue;
+          for (const side of [preferred, -preferred]) {
+            const x = ax + ux * t - uz * curb * side;
+            const z = az + uz * t + ux * curb * side;
+            if (!tryPlaceProp("lamp", x, z, Math.atan2(uz * side, -ux * side), street.id)) continue;
+            existing.push(props[props.length - 1]);
             placed = true;
             break;
           }

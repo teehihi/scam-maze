@@ -100,26 +100,16 @@ function partCoversRoadPoint(part: Part, x: number, z: number): boolean {
 }
 
 describe("rendered city props use their audited world transforms", () => {
-  it("draws every parked CityProp scooter with its checked heading", () => {
-    const props = city.props.filter((prop) => prop.kind === "moto");
-    const parts = renderedPropMotos();
-    const missingOrRotated = props.flatMap((prop) => {
-      const part = parts.find((candidate) => close(candidate.x, prop.x) && close(candidate.z, prop.z));
-      return !part || angleDistance(part.ry ?? 0, prop.rot) > 1e-4
-        ? [`${prop.x.toFixed(2)},${prop.z.toFixed(2)} expected ${prop.rot.toFixed(3)} got ${part?.ry?.toFixed(3) ?? "missing"}`]
-        : [];
-    });
-    expect(missingOrRotated.slice(0, 8)).toEqual([]);
-    expect(missingOrRotated).toHaveLength(0);
+  it("does not create cuboid stand-ins for curated scooter placements", () => {
+    expect(city.props.some((prop)=>prop.kind==="moto")).toBe(true);
+    expect(renderedPropMotos()).toHaveLength(0);
   });
 
-  it("keeps rendered CityProp scooter footprints off every asphalt segment", () => {
-    const intrusions: string[] = [];
-    for (const bike of renderedPropMotos()) {
-      const street = city.streets.find((candidate) => bikePartHitsStreet(bike, candidate));
-      if (street) intrusions.push(`${bike.x.toFixed(2)},${bike.z.toFixed(2)} → ${street.id} yaw=${(bike.ry ?? 0).toFixed(3)}`);
-    }
-    expect(intrusions.slice(0, 8)).toEqual([]);
+  it("keeps the approved model footprints off every asphalt segment", () => {
+    const placements = city.props.filter((p)=>p.kind==="moto").map((p):Part=>({
+      x:p.x,y:0,z:p.z,ry:p.rot,sx:.8,sy:1.05,sz:1.9,color:"#000000",
+    }));
+    const intrusions=placements.filter((bike)=>city.streets.some((street)=>bikePartHitsStreet(bike,street)));
     expect(intrusions).toHaveLength(0);
   });
 

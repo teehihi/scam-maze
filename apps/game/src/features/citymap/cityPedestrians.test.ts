@@ -78,8 +78,9 @@ describe("citywide sidewalk life", () => {
     expect(traffic.pedestrians.agents.length).toBe(before + population.count);
     expect(parent.children).toContain(population.root);
     population.update(1 / 60, 0, -60);
-    expect(population.root.getObjectByName("city-crowd-torsos")).toBeDefined();
-    expect(population.root.getObjectByName("city-crowd-legs")).toBeDefined();
+    expect(population.root.getObjectByName("city-crowd-torsos")).toBeUndefined();
+    expect(population.root.getObjectByName("city-crowd-legs")).toBeUndefined();
+    expect(population.activeCollisionCount).toBe(0);
 
     population.dispose();
     expect(traffic.pedestrians.agents.length).toBe(before);

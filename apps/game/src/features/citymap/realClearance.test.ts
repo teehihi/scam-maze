@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateCity } from "./cityGen";
 import { buildCityMesh, type Part } from "./cityMesh";
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, REAL_WORLD_RECTS, inRealWorld } from "./realWorldFootprint";
-import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_STREET_WIDTH } from "./roadSpec";
+import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_STREET_WIDTH, D32_EAST_LINK_ID, D32_EAST_WIDTH_M } from "./roadSpec";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 
 /**
@@ -71,9 +71,11 @@ describe("khổ đường của thành phố khớp khổ đường map chuẩn"
     expect(CITY_AVENUE_WIDTH).toBeCloseTo(21.2, 6);
   });
 
-  it("mọi tuyến phố của thành phố dùng đúng ba khổ đó", () => {
+  it("giữ ba khổ chuẩn và nối Đại lộ 3/2 đúng khổ nhựa của đoạn dựng tay", () => {
     const city = generateCity(undefined, { realWorld: true });
-    const widths = new Set(city.streets.map((s) => Math.round(s.widthM * 10) / 10));
+    expect(city.streets.find((street) => street.id === D32_EAST_LINK_ID)?.widthM).toBe(D32_EAST_WIDTH_M);
+    const widths = new Set(city.streets.filter((street) => street.id !== D32_EAST_LINK_ID)
+      .map((s) => Math.round(s.widthM * 10) / 10));
     for (const w of widths) {
       const known =
         Math.abs(w - CITY_STREET_WIDTH) < 0.05 ||

@@ -1,11 +1,16 @@
+import { placeStreetProps } from "../testbus/openworld/simulation/streetPropsGlb";
+import { buildCityStreetscape } from "./cityStreetscape";
+import { driveSurface } from "../testbus/openworld/simulation/drive-look";
+import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
 import * as THREE from "three";
 import { buildCityMesh, type CityMesh, type Part } from "./cityMesh";
 import type { City, CityPropKind, CityRect } from "./cityGen";
 import { SaigonBotanicalBatch } from "../testbus/openworld/world/foliageAndProps";
-import { hasProp, placeStreetFurniture, type PropKind, type WorldPropPlacement } from "../khupho/world/streetFurniture";
+import { hasProp, placeStreetFurniture, propSize, type PropKind, type WorldPropPlacement } from "../khupho/world/streetFurniture";
 import type { PooledLightSpec } from "../testbus/openworld/world/boardingHouse";
-import { createRealTreeBarkPBR } from "../testbus/openworld/world/pbrTextures";
+import { createGranitePlazaPBR, createRealTreeBarkPBR, createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { inRealWorld } from "./realWorldFootprint";
+import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, partitionSidewalkPaving, type CitySurface, type SurfaceTile } from "./citySurface";
 
 /**
  * CẤY THÀNH PHỐ SAIGON VÀO MỘT SCENE CÓ SẴN.
@@ -48,11 +53,14 @@ export interface CityLayerOptions {
   parent?: THREE.Object3D;
   /** Existing OpenWorldEngine/core building footprints; city road surfaces must stop before these solids. */
   protectedSolidRects?: readonly CityRect[];
+  coreAttached?: boolean;
 }
 
 export interface CityLayer {
   /** Every generated city mesh is grouped here for room-portal visibility and lifecycle ownership. */
   root: THREE.Group;
+  surface: CitySurface;
+  rejectedUtilitySites: CityMesh["rejectedUtilitySites"];
   anchors: CityMesh["anchors"];
   /** Raised avenue islands also block the player in the OpenWorldEngine's collision pass. */
   medianSolids: CityMesh["medianSolids"];
@@ -65,6 +73,8 @@ export interface CityLayer {
   /** Updates distance LOD for small storefront / street-prop batches. */
   update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number): void;
   trees: number;
+  corridorTrees: number;
+  furnitureModels: number;
   /** Uniform gió của bộ cây, cập nhật mỗi khung bằng `uTime.value = t`. */
   wind: { uTime: { value: number }; uWind: { value: number } } | null;
   /** Lamp locations registered with the OpenWorldEngine's shared day/night light pool. */
@@ -76,25 +86,31 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const SOFT_GL = Boolean(opts.software);
   const parkedBikeKinds = (["bike-cg125", "bike-supercub", "bike-pcx", "bike-bobber", "bike-fatboy"] as PropKind[])
     .filter(hasProp);
-  const modelledPropKinds = (["stall", "bin", "moto"] as CityPropKind[])
-    .filter((kind) => kind === "stall"
-      ? hasProp("stool-low") || hasProp("table-set")
-      : kind === "bin"
-        ? hasProp("trash-bin")
-        : parkedBikeKinds.length > 0);
+  const surface = buildCitySurface(city, {
+    protectedSolids: opts.protectedSolidRects,
+    coreAttached: opts.coreAttached,
+  });
+  const streetscape = buildCityStreetscape(city, surface);
   const meshData = opts.meshData ?? buildCityMesh(city, {
+    surface,
     protectedSolidRects: opts.protectedSolidRects,
-    modelledPropKinds,
   });
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
+  let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
-  let nightRoadMaterial: THREE.MeshStandardMaterial | null = null;
+  let cityRoadMaterial: THREE.MeshStandardMaterial | null = null;
+  let sidewalkLandingMaterial: THREE.MeshStandardMaterial | null = null;
+  let sidewalkBrickMaterial: THREE.MeshStandardMaterial | null = null;
+  let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
   const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
   const shadowCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
   let chunks = 0;
+  let furnitureModels = 0;
+  const furnitureDraws: Array<{mesh:THREE.InstancedMesh;center:THREE.Vector3;radius:number}> = [];
+  const renderedBinBounds: CityRect[] = [];
   const addCityChunks = (
     geometry: THREE.BufferGeometry,
     parts: Part[],
@@ -468,8 +484,8 @@ const addChunked = (
       const map = facadeMaps(id, "map");
       const material = facadeUvPatch(new THREE.MeshStandardMaterial({
         map,
-        normalMap: facadeMaps(id, "normal"),
-        roughnessMap: facadeMaps(id, "rough"),
+        normalMap: SOFT_GL ? null : facadeMaps(id, "normal"),
+        roughnessMap: SOFT_GL ? null : facadeMaps(id, "rough"),
         roughness: 0.9,
         metalness: 0.02,
         envMapIntensity: 0.85,
@@ -498,13 +514,38 @@ const addChunked = (
       const m = facadeMats[i];
       addShadowChunks(facadeCube, parts, CITY_DETAIL_CULL_METERS + 80, { materials: [m, roofMat], receiveShadow: true });
     });
+    if (meshData.facadePanels.length) {
+      const atlas = facadeLoader.load("/assets/saigon/textures/q10-shophouses-albedo.webp");
+      atlas.colorSpace = THREE.SRGBColorSpace;
+      atlas.anisotropy = SOFT_GL ? 1 : 4;
+      shophouseMaterial = new THREE.MeshLambertMaterial({
+        map: atlas, emissiveMap: atlas, emissive: "#5d554b", emissiveIntensity: 0,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      });
+      for (let tile = 0; tile < 6; tile += 1) {
+        const panels = meshData.facadePanels.filter((panel) => panel.tile === tile);
+        if (!panels.length) continue;
+        const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+        const uv = geo.getAttribute("uv");
+        // Inset each cell by 5px to keep its neighbour out of the mip-filter footprint.
+        for (let i = 0; i < uv.count; i += 1) uv.setXY(i,
+          (tile % 3 + 0.014 + uv.getX(i) * 0.972) / 3,
+          (1 - Math.floor(tile / 3) + 0.014 + uv.getY(i) * 0.972) / 2);
+        addDistanceChunks(geo, panels, 265, { materials: shophouseMaterial, receiveShadow: true });
+      }
+    }
+    // Shallow street-facing geometry shades the textured panels without multiplying materials.
+    addDistanceChunks(cube, meshData.corridorFrontage, 160, {
+      materials: new THREE.MeshStandardMaterial({roughness: .88, metalness: .03}),
+      castShadow: false, receiveShadow: true,
+    });
     // Đường, hè, nước, sân, vật thể: màu phẳng. Dán vân cửa sổ lên mặt đường là biến phố thành
     // một tấm lưới đen (lỗi nhìn thấy ngay ở khung ngang tầm mắt).
     // Mặt đường/sân/nước chỉ nhận bóng: cho 30 000 tấm phẳng ném bóng là tiền mất tật mang.
     // MẶT ĐƯỜNG LẤY TỪ MAP CHUẨN. `survey/map.webp` (+ normal, + rough) là bộ quét nhựa đường thật
     // mà phố Lý Thái Tổ của `/testbus` dùng. Trước đây mặt đường thành phố chỉ là màu phẳng
     // `#5a5964`; giờ nó là cùng một vật liệu với map chuẩn, nên chỗ giáp ranh không còn "đổi chất".
-    // Máy chạy renderer phần mềm (SwiftShader/llvmpipe) thì giữ màu phẳng: nhựa đường có normal map
+    // Máy chạy renderer phần mềm (SwiftShader/llvmpipe) vẫn giữ albedo nhưng bỏ normal/roughness: nhựa đường có normal map
     // phủ toàn màn hình làm khung hình trong sandbox rớt tới mức không chụp nổi ảnh (đã đo: quá 150 s
     // cho một khung). Trên GPU thật thì bật — cùng cách map chuẩn tự hạ chi tiết khi gặp software.
 
@@ -512,100 +553,79 @@ const addChunked = (
     const PAVEMENT_COLORS = new Set(["#8e8b86", "#b6ab97"]);
     const PARK_GROUND_COLOR = "#6f8259";
     const DECK_COLOR = "#6c6a63";
-    const roadParts = meshData.flat
-      .filter((p) => p.color && ROAD_COLORS.has(p.color))
-      // Màu của instance nhân vào map: phải để trắng, nếu không nhựa đường bị nhân thêm màu xám đậm.
-      .map((p) => ({ ...p, color: "#ffffff" }));
-    const pavementParts = meshData.flat.filter((p) => p.color && PAVEMENT_COLORS.has(p.color));
+    // Streets and their side paths use the same clipped polygon plan. Keep the intentionally
+    // separate park paths, but do not draw the older sidewalk slabs over street junctions.
+    const pavementParts = meshData.flat.filter((p) => p.color === "#b6ab97");
     const parkGroundParts = meshData.flat
       .filter((p) => p.color === PARK_GROUND_COLOR)
       .map((p) => ({ ...p, color: "#ffffff" }));
     const deckParts = meshData.flat
       .filter((p) => p.color === DECK_COLOR)
-      .map((p) => ({ ...p, color: "#ffffff" }));
+      // Structural deck sits under the asphalt, not as a grey slab on top of the lane.
+      .map((p) => ({ ...p, y: -0.17, sy: 0.16, color: "#ffffff" }));
     const otherFlat = meshData.flat.filter((p) =>
       !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color)
         || p.color === PARK_GROUND_COLOR || p.color === DECK_COLOR)),
-    );
-    // `MeshLambertMaterial`: cùng một tấm ảnh nhựa đường, nhưng không có per-pixel normal/rough nên
-    // rẻ hơn nhiều lần — cái giá phải trả của `MeshStandardMaterial` phủ toàn màn hình đã đo được là
-    // khung hình vượt 150 s trong sandbox. Màu phẳng trước đây giữ làm nền khi ảnh chưa tải xong.
-    // `#d4d8dc` là đúng màu nhân mà `street.ts` của map chuẩn dùng cho cùng tấm ảnh này
-    // (`asphalt.color.set(0xd4d8dc)`); để trắng thì nhựa đường ra gần đen.
-    // Trên GPU thật: `MeshStandardMaterial` để dùng được ảnh normal + độ nhám của bản quét (mặt
-    // nhựa có hạt, có vệt bánh). Trên renderer phần mềm: Lambert, vì normal map phủ toàn màn hình
-    // từng làm khung hình quá 150 s (xem §4i).
-    // ĐÚNG CÔNG THỨC CỦA MAP CHUẨN (`simulation/street.ts:227`):
-    //   MeshStandardMaterial({ map, roughnessMap, normalMap, normalScale .45, roughness .94 })
-    // Khác biệt lớn nhất giữa hai ảnh người dùng gửi không phải màu mà là **độ bóng ướt**: mặt đường
-    // map chuẩn có envMap nên phản chiếu trời, còn mặt đường /saigon trước đây là Lambert nên bết.
-    // Nay /saigon dùng đúng vật liệu đó + `scene.environment` (xem khối PMREM bên dưới).
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: "#d4d8dc", roughness: 0.94, metalness: 0.02, envMapIntensity: 0.9,
-      emissive: "#555c66", emissiveIntensity: 0,
-    });
-    nightRoadMaterial = roadMat;
-    tiledSurface(
-      roadMat,
-      12.8,
-    );
-    /**
-     * Ảnh quét nhựa đường của map chuẩn, **hạ xuống 256²** qua canvas.
-     *
-     * Lần đầu tôi gán thẳng file 1024² và mặt đường ra đen tuyền trong sandbox (texture báo
-     * `complete: true`, 1024×1024, UV có, mà vẫn đen) — nghi bản WebP 1024² không lên được GPU ảo.
-     * Vẽ lại qua canvas 256² vừa nhẹ cho SwiftShader, vừa không phụ thuộc định dạng file.
-     */
-    const surveyTex = (file: string, isColor: boolean, apply: (t: THREE.Texture) => void) => {
-      const t = new THREE.Texture();
-      const img = new Image();
-      img.onload = () => {
-        const c = document.createElement("canvas");
-        c.width = 256;
-        c.height = 256;
-        const g = c.getContext("2d");
-        if (!g) return;
-        g.drawImage(img, 0, 0, 256, 256);
-        const ct = new THREE.CanvasTexture(c);
-        ct.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        ct.wrapS = ct.wrapT = THREE.RepeatWrapping;
-        ct.anisotropy = 4;
-        ct.needsUpdate = true;
-        apply(ct);
-        roadMat.needsUpdate = true;
-      };
-      img.onerror = () => console.warn("[citymap] không tải được", file);
-      img.src = `/assets/testbus/ow/images/survey/${file}`;
-      return t;
-    };
-    // `surveyTex` tự gán `roadMat.map` khi ảnh giải mã xong (bất đồng bộ), nên không cần đặt ở đây.
-    // Ảnh màu gán vào `map`; ảnh normal chỉ gán khi vật liệu là Standard (Lambert không có normal map).
-    // Trước đây cả hai cùng gán `roadMat.map`, nên ảnh normal ghi đè ảnh màu và mặt đường ra **tím**
-    // (lỗi chỉ lộ ở `?hq=1` vì trên máy phần mềm nhánh normal bị tắt).
-    surveyTex("map.webp", true, (t) => {
-      (roadMat as THREE.MeshStandardMaterial).map = t;
-    });
-    if (!SOFT_GL) {
-      surveyTex("normal.webp", false, (t) => {
-        const std = roadMat as THREE.MeshStandardMaterial;
-        std.normalMap = t;
-        std.normalScale.set(0.45, 0.45);
-      });
-      surveyTex("rough.webp", false, (t) => {
-        (roadMat as THREE.MeshStandardMaterial).roughnessMap = t;
-      });
+    ).map((p) => p.color === "#12414d" ? { ...p, y: -0.20, sy: 0.14 } : p);
+    // Keep the same tint, weather shader and wet response as the authored boulevards.
+    // The generated mesh already carries world UVs, so don't multiply the texture repeat twice.
+    const roadMat = createSaigonAsphaltPBR(1, 1);
+    if (SOFT_GL) {
+      roadMat.normalMap = null;
+      roadMat.roughnessMap = null;
     }
-    // Luôn dùng `roadParts` (màu instance = trắng): màu instance nhân vào map, để nguyên `#5a5964`
-    // thì nhựa đường bị nhân hai lần và ra đen tuyền — đúng cái đã thấy ở ảnh kiểm tra thứ nhất.
-    addCityChunks(cube, roadParts, { materials: roadMat, castShadow: false });
+    cityRoadMaterial = roadMat;
+    const addSurface = (
+      kind: keyof SurfaceTile, material: THREE.Material, pitch: number, elevation: number,
+      paving?: "landing" | "street",
+    ) => {
+      // Coalesce several tessellation cells into a render chunk. Vertex positions remain absolute.
+      const data = new Map<string, { pos: number[]; uv: number[] }>();
+      for (const [key, tile] of surface.tiles) {
+        const [x, z] = key.split(":").map(Number);
+        const renderCell = chunkMeters > 0
+          ? `${Math.floor(x * CITY_SURFACE_CELL_METERS / chunkMeters)}:${Math.floor(z * CITY_SURFACE_CELL_METERS / chunkMeters)}`
+          : "all";
+        const chunk = data.get(renderCell) ?? { pos: [], uv: [] };
+        data.set(renderCell, chunk);
+        const polygons = paving ? tile[kind].flatMap((p)=>partitionSidewalkPaving(p)[paving]) : tile[kind];
+        for (const polygon of polygons) {
+          for (let i = 1; i + 1 < polygon.length; i += 1) {
+            // A counterclockwise polygon in XZ faces down. Reverse the fan for an upward normal.
+            for (const [px, pz] of [polygon[0], polygon[i + 1], polygon[i]]) {
+              chunk.pos.push(px, elevation, pz);
+              if (paving === "landing") {
+                // Last TestBus sidewalk segment: x=62..128, 16 horizontal repeats and
+                // 10 across 4.4 m. Carry that phase into the new landing.
+                const southEdge = pz < -76 ? -82 : -65.6;
+                chunk.uv.push((px - 62) * 16 / 66, (southEdge - pz) * 10 / 4.4);
+              } else chunk.uv.push(px / pitch, paving ? -pz / pitch : pz / pitch);
+            }
+          }
+        }
+      }
+      for (const { pos, uv } of data.values()) {
+        if (!pos.length) continue;
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+        geometry.computeVertexNormals();
+        geometry.computeBoundingSphere();
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.name = paving === "landing" ? "saigon-sidewalk-landing" : `saigon-${kind}`;
+        mesh.receiveShadow = !SOFT_GL;
+        root.add(mesh);
+        chunks += 1;
+      }
+    };
+    addSurface("asphalt", roadMat, CITY_ASPHALT_TILE_METERS, 0.001);
     // Physical centre islands: a raised concrete kerb around one narrow planted strip, kept in the
     // 1.2 m reserve already taken from the avenue's directional traffic width.
     addCityChunks(cube, meshData.medians, {
       materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
       castShadow: false,
     });
-    // HÈ / SÂN: tấm lát `drive-look/slab-map.webp` của map chuẩn (cùng tấm mà vỉa hè Lý Thái Tổ
-    // dùng), UV theo mét để viên lát đúng cỡ 1,2 m chứ không phải ảnh bị kéo.
+    // Keep neutral slabs on park paths and bridge structures, not on street sidewalks.
     const slabTex = new THREE.TextureLoader().load("/assets/testbus/ow/images/drive-look/slab-map.webp");
     slabTex.colorSpace = THREE.SRGBColorSpace;
     slabTex.wrapS = THREE.RepeatWrapping;
@@ -622,13 +642,57 @@ const addChunked = (
       emissiveMap: parkTexture,
       emissiveIntensity: 0.62,
     }), 16);
-    addCityChunks(cube, parkGroundParts, { materials: parkMat, castShadow: false });
+    const addClippedGround=(parts:Part[],material:THREE.Material,name:string,pitch:number)=>{
+      const batches=new Map<string,{vertices:number[];uv:number[]}>();
+      for(const p of parts){
+        const key=chunkMeters>0?`${Math.floor(p.x/chunkMeters)}:${Math.floor(p.z/chunkMeters)}`:"all";
+        const data=batches.get(key)??{vertices:[],uv:[]};
+        const polygons=surface.clipGroundOverlay({x0:p.x-p.sx/2,x1:p.x+p.sx/2,z0:p.z-p.sz/2,z1:p.z+p.sz/2});
+        for(const polygon of polygons)for(let i=1;i+1<polygon.length;i++){
+          for(const [x,z] of [polygon[0],polygon[i+1],polygon[i]]){
+            data.vertices.push(x,p.y+p.sy,z);
+            data.uv.push(x/pitch,z/pitch);
+          }
+        }
+        batches.set(key,data);
+      }
+      for(const {vertices,uv} of batches.values()){
+        if(!vertices.length)continue;
+        const geometry=new THREE.BufferGeometry();
+        geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+        geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+        geometry.computeVertexNormals();
+        geometry.computeBoundingSphere();
+        const mesh=new THREE.Mesh(geometry,material);
+        mesh.name=name;
+        mesh.receiveShadow=!SOFT_GL;
+        root.add(mesh);
+        chunks++;
+      }
+    };
+    addClippedGround(parkGroundParts,parkMat,"saigon-park-ground",16);
     addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
     // Street surfaces are structural world geometry, not nearby decoration. Distance-culling their
     // 24 m chunks at 520 m left whole districts with asphalt over the base plane and no sidewalks.
     // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
     // sections without making visible streets disappear across the city.
-    addCityChunks(cube, pavementParts, { materials: slabMat, castShadow: false });
+    addClippedGround(pavementParts,slabMat,"saigon-park-footpath",1.2);
+    // The eastern Lý Thái Tổ sidewalk uses the red brick set. Reuse the exact asset/material
+    // recipe on generated sidewalks, with 2 m repeats baked into the polygon UVs.
+    // The source scan itself is cement-grey; tint the PBR colour to terracotta so
+    // the generated walk actually reads as red over neutral daylight and wet skies.
+    sidewalkBrickMaterial = driveSurface(new THREE.TextureLoader(), "brick", !SOFT_GL, 1, 1, true);
+    sidewalkBrickMaterial.color.set("#bd9685");
+    for (const map of [sidewalkBrickMaterial.map, sidewalkBrickMaterial.normalMap, sidewalkBrickMaterial.roughnessMap]) {
+      if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    }
+    addSurface("sidewalk", sidewalkBrickMaterial, 2, CURB_HEIGHT, "street");
+    sidewalkLandingMaterial = createGranitePlazaPBR(1, 1);
+    if (SOFT_GL) {
+      sidewalkLandingMaterial.normalMap = null;
+      sidewalkLandingMaterial.roughnessMap = null;
+    }
+    addSurface("sidewalk", sidewalkLandingMaterial, 2, CURB_HEIGHT + 0.004, "landing");
     // Painted markings, water, park ground, stalls, and parked scooters keep their instance colours;
     // applying a slab image to them used to turn all street props into textured grey boxes.
     addCityChunks(cube, otherFlat, {
@@ -637,7 +701,7 @@ const addChunked = (
     });
     // Bó vỉa: đá granite hai màu, dựng từ cùng bộ hình khối nhưng **không** dùng chung vật liệu với
     // hè — nếu dùng chung thì mép đường lại lẫn vào mặt hè và mất cạnh.
-    addCityChunks(cube, meshData.kerbs, {
+    addCityChunks(cube, [...meshData.kerbs, ...streetscape.kerbs], {
       materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
       castShadow: false,
     });
@@ -661,10 +725,10 @@ const addChunked = (
     // tắt bóng — không đổi thành nón/cylinder; GPU thật giữ mật độ + 20 thẻ lá. Hai lớp vẫn instanced.
     let treeWind: { uTime: { value: number }; uWind: { value: number } } | null = null;
     let renderedTreeCount = 0;
-    if (meshData.trunks.length && meshData.trunks.length === meshData.canopies.length) {
+    if ((meshData.trunks.length && meshData.trunks.length === meshData.canopies.length) || streetscape.shadeTrees.length) {
       const batch = new SaigonBotanicalBatch();
       const treeLod = resolveCityTreeLod(SOFT_GL);
-      for (let i = 0; i < meshData.trunks.length; i += treeLod.stride) {
+      for (let i = 0; i < Math.min(meshData.trunks.length, meshData.canopies.length); i += treeLod.stride) {
         const t = meshData.trunks[i];
         const c = meshData.canopies[i];
         // Cây đường phố thật cao 7–11 m; khung xương mẫu cao 5,2 m nên scale suy từ chiều cao cũ.
@@ -677,90 +741,105 @@ const addChunked = (
       trees.name = "city-trees";
       batch.commit(trees, createRealTreeBarkPBR(1, 3), wind, treeLod.castTrunkShadow, { castLeafShadow: false });
       root.add(trees);
+      // The camera looks along this curb for the entire Long Q9 reveal. Batch the hero trees
+      // separately so dense crowns remain visible even on software mode, without thickening
+      // every tree elsewhere in the city.
+      if (streetscape.shadeTrees.length) {
+        const heroTrees = new THREE.Group();
+        heroTrees.name = "long-q9-shade-trees";
+        const heroBatch = new SaigonBotanicalBatch();
+        for (const tree of streetscape.shadeTrees) {
+          heroBatch.addShadeTree(tree.x, CURB_HEIGHT, tree.z, tree.scale, 20);
+        }
+        heroBatch.commit(heroTrees, createRealTreeBarkPBR(1, 3), wind, !SOFT_GL, { castLeafShadow: false });
+        for (const obj of heroTrees.children) {
+          if (!(obj instanceof THREE.InstancedMesh) || !(obj.material instanceof THREE.MeshStandardMaterial)
+            || obj.material.alphaTest <= 0) continue;
+          obj.geometry.scale(1.43, 1.32, 1.43);
+          obj.material.alphaTest = 0.25;
+          const tint = new THREE.Color();
+          for(let i=0;i<obj.count;i++) {
+            tint.setHSL(.23+(i%7)*.007,.20+(i%9)*.018,.29+(i%5)*.041);
+            tint.lerp(new THREE.Color("#ffffff"), .70);
+            obj.setColorAt(i,tint);
+          }
+          if(obj.instanceColor)obj.instanceColor.needsUpdate=true;
+          obj.computeBoundingSphere();
+        }
+        root.add(heroTrees);
+        renderedTreeCount += streetscape.shadeTrees.length;
+      }
       treeWind = wind;
     }
-    // Replace the blue block stools from the old table-set asset with the authored low stool model
-    // used throughout Khupho. Build only the small table from instanced pieces so no old seats remain.
-    const modeledFurniture: WorldPropPlacement[] = [];
-    const modeledTables: Part[] = [];
-    const addSampledFurniture = (sourceKind: CityPropKind, propKind: PropKind, limit: number, yawOffset = 0) => {
-      if (!modelledPropKinds.includes(sourceKind)) return;
-      const candidates = city.props.filter((p) => p.kind === sourceKind && !inRealWorld(p.x, p.z, 2));
-      const step = Math.max(1, Math.ceil(candidates.length / limit));
-      let index = 0;
-      for (let i = 0; i < candidates.length && index < limit; i += step) {
-        const p = candidates[i];
-        modeledFurniture.push({ kind: propKind, x: p.x, y: 0.16, z: p.z, yaw: p.rot + yawOffset });
-        index += 1;
+    // Model-only streets: if a GLB is unavailable it is not represented by a cuboid.
+    const modelled: WorldPropPlacement[] = [];
+    const addSampledFurniture = (sourceKind: CityPropKind, propKind: PropKind, limit: number) => {
+      if (!hasProp(propKind)) return;
+      const items = city.props.filter((p) => p.kind === sourceKind && !inRealWorld(p.x,p.z,2));
+      const stride = Math.max(1,Math.ceil(items.length/limit));
+      for(let i=0;i<items.length;i+=stride){
+        const p=items[i];
+        modelled.push({ kind:propKind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot });
       }
     };
-    if (hasProp("stool-low")) {
-      const stalls = city.props
-        .filter((p) => p.kind === "stall" && !inRealWorld(p.x, p.z, 2));
-      const step = Math.max(1, Math.ceil(stalls.length / 100));
-      for (let i = 0; i < stalls.length; i += step) {
-        const p = stalls[i];
-        const sin = Math.sin(p.rot);
-        const cos = Math.cos(p.rot);
-        const at = (x: number, z: number) => ({ x: p.x + x * cos + z * sin, z: p.z - x * sin + z * cos });
-        const y = 0.16;
-        const top = at(0, 0);
-        modeledTables.push({ x: top.x, y: y + 0.46, z: top.z, sx: 1.05, sy: 0.07, sz: 0.74, ry: p.rot, color: "#9a704d" });
-        for (const [x, z] of [[-0.39, -0.25], [0.39, -0.25], [-0.39, 0.25], [0.39, 0.25]] as const) {
-          const leg = at(x, z);
-          modeledTables.push({ x: leg.x, y: y + 0.22, z: leg.z, sx: 0.055, sy: 0.44, sz: 0.055, ry: p.rot, color: "#55483e" });
-        }
-        // Four low stools per table, each an authored model rather than a colored cuboid.
-        for (const [x, z] of [[-0.78, 0], [0.78, 0], [0, -0.62], [0, 0.62]] as const) {
-          const seat = at(x, z);
-          modeledFurniture.push({ kind: "stool-low", x: seat.x, y, z: seat.z, yaw: p.rot });
-        }
-        if (modeledFurniture.length >= 400) break;
-      }
-    } else {
-      addSampledFurniture("stall", "table-set", 100);
-    }
-    addSampledFurniture("bin", "trash-bin", 72);
-    if (modelledPropKinds.includes("moto")) {
-      const candidates = city.props.filter((p) => p.kind === "moto" && !inRealWorld(p.x, p.z, 2));
-      const step = Math.max(1, Math.ceil(candidates.length / 90));
-      for (let i = 0; i < candidates.length && modeledFurniture.length < 262; i += step) {
-        const p = candidates[i];
-        const bike = parkedBikeKinds[Math.floor(i / step) % parkedBikeKinds.length];
-        modeledFurniture.push({ kind: bike, x: p.x, y: 0.16, z: p.z, yaw: p.rot });
+    addSampledFurniture("stall","table-set",44);
+    addSampledFurniture("bin","trash-bin",32);
+    if (hasProp("trash-bin")) {
+      const bins = streetscape.bins.filter((bin)=>bin.x>130&&bin.x<285&&Math.abs(bin.z+76)<12);
+      const near=new Set(bins);
+      const rest=streetscape.bins.filter((bin)=>!near.has(bin));
+      const stride=Math.max(1,Math.ceil(rest.length/44));
+      for (const bin of [...bins,...rest.filter((_,i)=>i%stride===0)]) {
+        modelled.push({kind:"trash-bin",x:bin.x,y:CURB_HEIGHT,z:bin.z,yaw:bin.yaw,scale:.78});
+        renderedBinBounds.push(bin.bounds);
       }
     }
-    placeStreetFurniture(root, modeledFurniture);
-    addDistanceChunks(cube, modeledTables, CITY_DETAIL_CULL_METERS, {
-      materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
-      castShadow: false,
-    });
+    const safeParked = parkedBikeKinds.filter(kind=>kind!=="bike-fatboy");
+    if (safeParked.length) {
+      const spots=meshData.parkedBikeFootprints;
+      const near=spots.filter(p=>p.x>130&&p.x<285&&Math.abs(p.z+76)<12);
+      const nearSet=new Set(near);
+      const other=spots.filter(p=>!nearSet.has(p));
+      const stride=Math.max(1,Math.ceil(other.length/72));
+      const chosen=[...near,...other.filter((_,i)=>i%stride===0)];
+      chosen.forEach(({x,z,yaw},i)=>modelled.push({
+        kind:safeParked[i%safeParked.length],x,z,y:CURB_HEIGHT,yaw:yaw+Math.PI/2,scale:.95,
+      }));
+      const props=city.props.filter(p=>p.kind==="moto"&&!inRealWorld(p.x,p.z,2));
+      const step=Math.max(1,Math.ceil(props.length/38));
+      for(let i=0;i<props.length;i+=step){
+        const p=props[i];
+        const kind=safeParked[i%safeParked.length], size=propSize(kind);
+        if(!size) continue;
+        // Fit the real model inside the footprint already audited by CityGen.
+        const scale=Math.min(1,.8/Math.max(size.x,.01),1.9/Math.max(size.z,.01));
+        modelled.push({kind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot,scale});
+      }
+    }
+    const furnitureRoot=new THREE.Group();
+    furnitureRoot.name="saigon-model-furniture";
+    root.add(furnitureRoot);
+    furnitureModels=placeStreetFurniture(furnitureRoot,modelled);
+    for (const mesh of furnitureRoot.children) {
+      if (!(mesh instanceof THREE.InstancedMesh)||!mesh.boundingSphere) continue;
+      mesh.castShadow=false;
+      furnitureDraws.push({mesh,center:mesh.boundingSphere.center,radius:mesh.boundingSphere.radius});
+    }
+    if (streetscape.batterySites.length) {
+      void placeStreetProps(root,streetscape.batterySites.map(p=>({...p,node:"Prop_BatterySwap",y:CURB_HEIGHT})));
+    }
+
+    litFrontageMaterial = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#a06532", roughness: 0.68 });
+    addDistanceChunks(cube, meshData.litFrontages, 210, { materials: litFrontageMaterial, castShadow: false });
 
     // Surface lamps are rendered as shared geometry, while a small authored list feeds the engine's
     // fixed day/night point-light pool so nearby streets are actually illuminated after dark.
-    const lightSpecs = city.props
-      .filter((p) => p.kind === "lamp" && !inRealWorld(p.x, p.z, 2))
-      .map((p) => ({
-        x: p.x + Math.sin(p.rot) * 2.1,
-        y: 7.35,
-        z: p.z + Math.cos(p.rot) * 2.1,
-        color: 0xffcb86,
-        distance: 28,
-        decay: 1.75,
-        intensity: 0,
-      }));
-    const lampGlowParts: Part[] = city.props
-      .filter((p) => p.kind === "lamp" && !inRealWorld(p.x, p.z, 2))
-      .map((p) => ({
-        x: p.x + Math.sin(p.rot) * 2.1,
-        y: 7.68,
-        z: p.z + Math.cos(p.rot) * 2.1,
-        sx: 0.82,
-        sy: 0.09,
-        sz: 0.38,
-        ry: p.rot,
-        color: "#ffdca4",
-      }));
+    const lightSpecs = meshData.lampEmitters.map(({ x, z }) => ({
+      x, y: 7.35, z, color: 0xffcb86, distance: 34, decay: 1.75, intensity: 0,
+    }));
+    const lampGlowParts: Part[] = meshData.lampEmitters.map(({ x, z, yaw }) => ({
+      x, y: 7.68, z, sx: 0.82, sy: 0.09, sz: 0.38, ry: yaw, color: "#ffdca4",
+    }));
     const lampHeadMaterial = new THREE.MeshBasicMaterial({ color: "#ffdca4", toneMapped: false });
     addDistanceChunks(cube, lampGlowParts, CITY_DETAIL_CULL_METERS + 220, {
       materials: lampHeadMaterial,
@@ -791,22 +870,16 @@ const addChunked = (
     lampPoolMaterial = poolMaterial;
     const poolGeometry = new THREE.PlaneGeometry(1, 1);
     poolGeometry.rotateX(-Math.PI / 2);
-    const lampPoolParts = city.props
-      .filter((p) => p.kind === "lamp" && !inRealWorld(p.x, p.z, 2))
-      .map((p) => ({
-        x: p.x + Math.sin(p.rot) * 2.5,
-        y: 0.035,
-        z: p.z + Math.cos(p.rot) * 2.5,
-        sx: 8.5,
-        sy: 8.5,
-        sz: 1,
-        ry: p.rot,
-        color: "#ffffff",
-      }));
+    const lampPoolParts: Part[] = meshData.lampEmitters.map(({ x, z, yaw }) => ({
+      x, y: 0.052, z,
+      // The plane was rotated into XZ: scaling Y made the light a 1 m stripe across the road.
+      sx: 25, sy: 1, sz: 20, ry: yaw, color: "#ffffff",
+    }));
     addDistanceChunks(poolGeometry, lampPoolParts, 150, { materials: poolMaterial, castShadow: false });
     // Cột đèn: trụ tròn mảnh, cùng một lưới instanced cho cả 937 cột.
     const poleGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
     poleGeo.translate(0, 0.5, 0);
+    addDistanceChunks(cube, meshData.utilityPoles, CITY_DETAIL_CULL_METERS, { materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }), castShadow: false });
     addDistanceChunks(poleGeo, meshData.poles, CITY_DETAIL_CULL_METERS + 220, { materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }), castShadow: false });
     const drumGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
     drumGeo.translate(0, 0.5, 0);
@@ -815,21 +888,47 @@ const addChunked = (
     // lưới bị nhân màu thép và mất màu riêng.
     addDistanceChunks(drumGeo, meshData.drums, CITY_PROP_CULL_METERS, { materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }), castShadow: false });
 
+  const streetCube = new THREE.BoxGeometry(1,1,1).translate(0,0.5,0);
+  const streetDetailsMaterial = new THREE.MeshLambertMaterial({ color: "#ffffff" });
+  addDistanceChunks(streetCube, streetscape.paint, 235, { materials: streetDetailsMaterial });
+  addDistanceChunks(streetCube, streetscape.furniture, 115, { materials: streetDetailsMaterial });
+
   return {
     root,
+    surface,
+    rejectedUtilitySites: meshData.rejectedUtilitySites,
     anchors: meshData.anchors,
     medianSolids: meshData.medianSolids,
-    poleSolids: meshData.poleSolids,
+    poleSolids: [
+      ...meshData.poleSolids,
+      ...streetscape.solids,
+      ...renderedBinBounds,
+      ...meshData.utilityPoles.map(({ x, z }) => ({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22 })),
+    ],
     medianSegments: meshData.stats.physicalMedians,
     medianLengthM: meshData.stats.medianLengthM,
     chunks,
     update(cameraX, cameraZ, nightFactor = 0, wetness = 0) {
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
+      for (const {mesh,center,radius} of furnitureDraws) {
+        const max=(mesh.visible?137:119)+radius;
+        mesh.visible=(center.x-cameraX)**2+(center.z-cameraZ)**2 < max*max;
+      }
       const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
-      if (nightRoadMaterial) nightRoadMaterial.emissiveIntensity = lampLit * 0.32;
+      if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
+      if (cityRoadMaterial) {
+        cityRoadMaterial.roughness = THREE.MathUtils.lerp(0.84, 0.14, wetness);
+        cityRoadMaterial.metalness = THREE.MathUtils.lerp(0.06, 0.42, wetness);
+      }
+      if (sidewalkBrickMaterial) sidewalkBrickMaterial.roughness = 0.91 - wetness * 0.44;
+      if (sidewalkLandingMaterial) {
+        sidewalkLandingMaterial.roughness = THREE.MathUtils.lerp(0.64, 0.16, wetness);
+        sidewalkLandingMaterial.metalness = THREE.MathUtils.lerp(0.08, 0.34, wetness);
+      }
+      if (litFrontageMaterial) litFrontageMaterial.emissiveIntensity = lampLit * 0.84;
       if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);
       for (const { mesh, maxDistance } of distanceCull) {
         const distance = distanceToChunk(mesh, cameraX, cameraZ);
@@ -844,6 +943,8 @@ const addChunked = (
         mesh.castShadow = distance <= maxDistance;
       }
     },
+    corridorTrees: streetscape.shadeTrees.length,
+    furnitureModels,
     trees: renderedTreeCount,
     wind: treeWind,
     lightSpecs,

@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { buildCitySurface } from "./citySurface";
 import { generateCity } from "./cityGen";
 import { buildCityMesh, type Part } from "./cityMesh";
 import { addCityCrosswalkVisuals, cityVehicleYawCorrection, extendTrafficGraph } from "./cityTraffic";
@@ -16,7 +17,7 @@ import { sampleTurn, type SaigonRoadGraph } from "../testbus/openworld/traffic/r
 import type { RoadEdge } from "../testbus/openworld/traffic/types";
 import { deriveSignalApproaches, signalBasePosition, validateApproach } from "../testbus/openworld/world/signalPlacement";
 import { BUS06_ROUTE_EDGES, BusCircuit } from "../testbus/openworld/traffic/busCircuit";
-import { CITY_AVENUE_MEDIAN_WIDTH_M } from "./roadSpec";
+import { CITY_AVENUE_MEDIAN_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X } from "./roadSpec";
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, inRealWorld } from "./realWorldFootprint";
 
 function pathHitsBuilding(points: Array<{ x: number; z: number }>, city: ReturnType<typeof generateCity>, clearanceM = 1.5): boolean {
@@ -357,6 +358,65 @@ describe("giao thông trên phố thủ tục", () => {
     expect(traffic.busCircuit.busStops.map((stop) => stop.edgeId)).toEqual(["LTT_S_NB", "LTT_M2_NB"]);
   });
 
+  it("routes real vehicles through the Long Q9 seam in both directions, keeping the original U-turn", () => {
+    const realCity = generateCity(undefined, { realWorld: true });
+    const surface = buildCitySurface(realCity, { coreAttached: true });
+    for (const eastbound of [true, false]) {
+      const traffic = new SaigonTrafficManager();
+      const ext = extendTrafficGraph(traffic.graph, realCity, { hasAsphalt: surface.onSurface });
+      expect(ext.d32Connector).not.toBeNull();
+      const link = ext.d32Connector!;
+      const firstIntersection = traffic.graph.edges.get(link.generatedEastbound)!.toNode;
+      expect(ext.signalizedIntersectionIds).toContain(firstIntersection);
+      expect(deriveSignalApproaches(traffic.graph).filter((p)=>p.intersectionId===firstIntersection).length).toBeGreaterThanOrEqual(3);
+      traffic.registerCityIntersections(ext.intersectionIds);
+      expect(traffic.graph.turns.has("D32_E_EB__D32_E_WB")).toBe(true);
+      const route = eastbound ? ["D32_E_EB", link.eastbound, link.generatedEastbound]
+        : [link.generatedWestbound, link.westbound, "D32_E_WB"];
+      const first = traffic.graph.edges.get(route[0])!;
+      const v = traffic.spawnVehicle({ id:route[0], category:"car", edgeId:route[0],
+        s:first.length-8, speed:7, laneIndex:0, halfWidth:0.6, halfLength:1.5 });
+      const visited = [v.edgeId];
+      for (let i=0;i<1600 && v.edgeId!==route[2];i++) {
+        if (!v.onTurn) v.nextTurnId = `${v.edgeId}__${route[route.indexOf(v.edgeId)+1]}`;
+        traffic.step({dt:1/60,playerX:117,playerZ:-74,playerY:1.7,playerYaw:0,wetness:0});
+        if (visited.at(-1)!==v.edgeId) visited.push(v.edgeId);
+      }
+      expect(visited).toEqual(route);
+      expect([v.x,v.z,v.speed].every(Number.isFinite)).toBe(true);
+      expect(traffic.busCircuit.segments.filter((s) => s.kind === "edge").map((s) => s.id)).toEqual([...BUS06_ROUTE_EDGES]);
+    }
+  }, 20_000);
+
+  it("opens the actual Long Q9 zebra crossing in its own protected signal phase", () => {
+    const realCity = generateCity(undefined, { realWorld: true });
+    const surface = buildCitySurface(realCity,{coreAttached:true});
+    const traffic = new SaigonTrafficManager();
+    const ext = extendTrafficGraph(traffic.graph,realCity,{
+      hasAsphalt:surface.onSurface,
+      hasSidewalk:(x,z)=>surface.onSurface(x,z,"sidewalk"),
+    });
+    expect(ext.d32Connector).not.toBeNull();
+    expect(ext.signalizedIntersectionIds).toContain(D32_PED_CROSSING_ID);
+    traffic.registerCityIntersections(ext.intersectionIds);
+    const node=traffic.graph.intersections.get(D32_PED_CROSSING_ID)!;
+    expect(node.center.x).toBe(D32_PED_CROSSING_X);
+    expect(node.crosswalkIds).toHaveLength(1);
+    const cw=traffic.graph.crosswalks.get(node.crosswalkIds[0])!;
+    expect([cw.a,cw.b].every(p=>surface.onSurface(p.x,p.z,"sidewalk"))).toBe(true);
+    expect(deriveSignalApproaches(traffic.graph).filter(p=>p.intersectionId===node.id)).toHaveLength(2);
+    expect(node.turnIds.map(id=>traffic.graph.turns.get(id)?.kind)).toEqual(["straight","straight"]);
+    let protectedWalk=false, openRoad=false;
+    for(let t=0;t<60;t+=.1){
+      traffic.signals.update(t);
+      const ns=traffic.signals.getAxisState(node.id,"ns"),ew=traffic.signals.getAxisState(node.id,"ew");
+      if(ns.lamp==="green" && ew.lamp==="red") protectedWalk=true;
+      if(ew.lamp==="green" && ns.lamp==="red") openRoad=true;
+      expect(ns.lamp==="green" && ew.lamp==="green").toBe(false);
+    }
+    expect(protectedWalk && openRoad).toBe(true);
+  },20_000);
+
   it("dải median cách làn xe hơi và hành lang xe máy tối thiểu 0,6 m", () => {
     const realCity = generateCity(undefined, { realWorld: true });
     const mesh = buildCityMesh(realCity);
@@ -402,9 +462,10 @@ describe("giao thông trên phố thủ tục", () => {
       const intersection = traffic.graph.intersections.get(id)!;
       expect(intersection.signalized).toBe(true);
       expect(traffic.signals.getSnapshot(id)).toBeDefined();
-      expect([...traffic.graph.edges.values()].filter((edge) => edge.toNode === id)).toHaveLength(4);
-      expect([...traffic.graph.edges.values()].filter((edge) => edge.fromNode === id)).toHaveLength(4);
-      expect(intersection.turnIds).toHaveLength(12);
+      const legs = [...traffic.graph.edges.values()].filter((edge) => edge.toNode === id).length;
+      expect([3,4]).toContain(legs);
+      expect([...traffic.graph.edges.values()].filter((edge) => edge.fromNode === id)).toHaveLength(legs);
+      expect(intersection.turnIds).toHaveLength(legs*(legs-1));
       for (const turnId of intersection.turnIds) {
         const turn = traffic.graph.turns.get(turnId)!;
         for (const conflictId of turn.conflicts) {
@@ -481,13 +542,18 @@ describe("giao thông trên phố thủ tục", () => {
     expect(new Set(full.corridorStreetIds).size).toBe(full.corridors);
     expect(full.signalizedIntersectionIds.length).toBeGreaterThan(local.signalizedIntersectionIds.length);
     const crosswalkJunctionIds = new Set(full.crosswalkIds.map((id) => id.split("_CW_")[0]));
-    expect(full.crosswalkIds).toHaveLength(crosswalkJunctionIds.size * 4);
+    expect(full.crosswalkIds.length).toBeLessThan(crosswalkJunctionIds.size * 4);
+    for (const id of crosswalkJunctionIds) {
+      const count = [...fullTraffic.graph.edges.values()].filter((edge) => edge.toNode === id).length;
+      expect(fullTraffic.graph.intersections.get(id)?.crosswalkIds.length, id).toBe(count);
+    }
     expect(crosswalkJunctionIds.size).toBeGreaterThan(full.signalizedIntersectionIds.length);
     expect(full.crosswalkIds.every((id) => fullTraffic.graph.crosswalks.has(id))).toBe(true);
     expect(fullTraffic.registerCityIntersections(full.intersectionIds)).toBe(full.signalizedIntersectionIds.length);
     expect(full.crosswalkIds.every((id) => fullTraffic.graph.intersections.get(fullTraffic.graph.crosswalks.get(id)!.intersectionId)?.crosswalkIds.includes(id))).toBe(true);
     const fullApproaches = deriveSignalApproaches(fullTraffic.graph).filter((approach) => full.signalizedIntersectionIds.includes(approach.intersectionId));
-    expect(fullApproaches).toHaveLength(full.signalizedIntersectionIds.length * 4);
+    const fullLegCount = [...fullTraffic.graph.edges.values()].filter((edge) => full.signalizedIntersectionIds.includes(edge.toNode)).length;
+    expect(fullApproaches).toHaveLength(fullLegCount);
     for (const approach of fullApproaches) {
       expect(validateApproach(approach, fullTraffic.graph).ok, approach.id).toBe(true);
       const pole = signalBasePosition(approach);
