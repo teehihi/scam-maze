@@ -73,17 +73,42 @@ function porcelain() {
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
       const fine=(seed/4294967296-.5)*7;
       const vein=Math.sin(x*.021+y*.013+Math.sin(y*.048)*1.38)*3.2;
-      const seam=x<2||y<2?22:x<4||y<4?7:0;
+      const seam=x<2||y<2?29:x<4||y<4?8:0;
       const j=(y*w+x)*4;
-      data.data[j]=217+fine+vein-seam;data.data[j+1]=215+fine+vein-seam;
-      data.data[j+2]=210+fine+vein-seam;data.data[j+3]=255;
+      data.data[j]=206+fine+vein-seam;data.data[j+1]=204+fine+vein-seam;
+      data.data[j+2]=200+fine+vein-seam;data.data[j+3]=255;
     }
     p.putImageData(data,0,0);
   });
   tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.repeat.set(width/.90,depth/.90);return tex;
 }
 
-export function mountVinfastShowroom(parent:T.Object3D, software:boolean, register:(r:CityRect)=>void) {
+/** Clip all three weather particle passes under this roof, leaving street rain visible. */
+function shelterFromRain(scene: T.Scene) {
+  const patched: { material:T.ShaderMaterial; vertex:string; fragment:string }[] = [];
+  const range = `vVinfastRain.x > ${B.x0} && vVinfastRain.x < ${B.x1} &&
+    vVinfastRain.z > ${B.z0} && vVinfastRain.z < ${B.z1} && vVinfastRain.y < 5.41`;
+  scene.getObjectByName("AAARealisticRainSystem")?.traverse(o => {
+    if (!(o instanceof T.Mesh || o instanceof T.LineSegments) || !(o.material instanceof T.ShaderMaterial)) return;
+    const material=o.material;
+    const out=/gl_Position = projectionMatrix \* viewMatrix \* vec4\((q|worldPos), 1\.0\);/;
+    const match=material.vertexShader.match(out);
+    if(!match) return;
+    patched.push({material,vertex:material.vertexShader,fragment:material.fragmentShader});
+    const varying="varying vec3 vVinfastRain;\n";
+    material.vertexShader=varying+material.vertexShader.replace(out,`vVinfastRain = ${match[1]};\n${match[0]}`);
+    material.fragmentShader=varying+material.fragmentShader.replace("void main() {",`void main() { if (${range}) discard;`);
+    material.needsUpdate=true;
+  });
+  return ()=>{
+    for(const {material,vertex,fragment} of patched){
+      material.vertexShader=vertex;material.fragmentShader=fragment;material.needsUpdate=true;
+    }
+  };
+}
+
+export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:boolean, register:(r:CityRect)=>void) {
+  const restoreRain=shelterFromRain(scene);
   const root=new T.Group();root.name="saigon-vinfast-public-showroom";parent.add(root);
   const body=new T.Group();body.name="vinfast-showroom-architecture";body.position.y=GROUND;root.add(body);
   const display=new T.Group();display.name="vinfast-showroom-display-cars";display.position.y=GROUND;root.add(display);
@@ -172,6 +197,7 @@ export function mountVinfastShowroom(parent:T.Object3D, software:boolean, regist
     cylinder(silver,x,2.37,z,.237,4.74);
     cylinder(charcoal,x,4.64,z,.248,.12);cylinder(charcoal,x,.10,z,.25,.14);
   }
+  for(let z=B.z0+1.28;z<B.z1-.4;z+=1.28) box(foil,CENTER,CEILING+.006,z,width-.26,.010,.021);
   for(const z of [B.z0+2,B.z0+6.0,B.z0+10.1,B.z0+14.2,B.z0+18.0]){
     for(const dx of [-4.95,0,4.95]){
       box(silver,CENTER+dx,CEILING-.017,z,2.44,.045,.205);
@@ -219,7 +245,7 @@ export function mountVinfastShowroom(parent:T.Object3D, software:boolean, regist
   }
   const lighting=new T.Group();lighting.name="vinfast-interior-lighting";root.add(lighting);
   for(const z of [B.z0+5.9,B.z0+14.3]){
-    const l=new T.PointLight("#e1edff",44,10,2);l.position.set(CENTER,4.15,z);lighting.add(l);
+    const l=new T.PointLight("#e1edff",27,10,2);l.position.set(CENTER,4.15,z);lighting.add(l);
   }
   lighting.visible=false;
 
@@ -269,7 +295,7 @@ export function mountVinfastShowroom(parent:T.Object3D, software:boolean, regist
       pylon.emissiveIntensity=.13+night*.58;
     },
     dispose(){
-      gone=true;root.removeFromParent();disposeVehicles(display);
+      gone=true;restoreRain();root.removeFromParent();disposeVehicles(display);
       for(const child of body.children)if(child instanceof T.Mesh)child.geometry.dispose();
       batch.forEach((_,m)=>m.dispose());ownTextures.forEach(t=>t.dispose());
     },

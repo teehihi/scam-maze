@@ -255,7 +255,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             if (!cancelled) engine?.citySolids.push(rect);
           };
           petrolimex = mountCityPetrolimex(engine.outdoorRoot, city, layer.surface, software, protectedSolidRects, registerLotSolid);
-          if (layer.vinfastSiteReady) vinfast = mountVinfastShowroom(engine.outdoorRoot, software, registerLotSolid);
+          if (layer.vinfastSiteReady) vinfast = mountVinfastShowroom(engine.outdoorRoot, engine.scene, software, registerLotSolid);
           showroom = mountCityShowroom(engine.outdoorRoot, city, layer.surface, software, protectedSolidRects, registerLotSolid);
           extraLots = mountCityExtraLots(engine.outdoorRoot, city, layer.surface, software, registerLotSolid);
         }
