@@ -19,7 +19,7 @@ export function petrolimexLotClear(city: Pick<City,"buildings"|"water">, surface
   return true;
 }
 
-const BLUE="#12579f", NAVY="#174577", ORANGE="#ef792a";
+const BRAND="PECHONIMEX", PLUM="#4d3159", DEEP_PLUM="#342940", GOLD="#eab752";
 function brandTexture(kind:"canopy"|"pylon"|"pump"|"office"|"warning") {
   const c=document.createElement("canvas");
   c.width=kind==="canopy"?1024:kind==="pylon"?384:512;
@@ -31,32 +31,39 @@ function brandTexture(kind:"canopy"|"pylon"|"pump"|"office"|"warning") {
   };
   const mark=(x:number,y:number,scale:number)=>{
     p.save(); p.translate(x,y);p.scale(scale,scale);
-    p.fillStyle=ORANGE;p.beginPath();p.moveTo(6,13);p.lineTo(44,13);p.bezierCurveTo(65,13,73,34,56,46);p.bezierCurveTo(48,52,34,50,28,50);p.lineTo(24,68);p.lineTo(8,68);p.lineTo(15,37);p.lineTo(41,37);p.bezierCurveTo(51,37,54,26,44,26);p.lineTo(3,26);p.closePath();p.fill();p.restore();
+    // Two interlocking facets, rather than the real brand's P monogram.
+    p.fillStyle=GOLD;
+    p.beginPath();p.moveTo(5,29);p.lineTo(34,8);p.lineTo(64,29);
+    p.lineTo(50,39);p.lineTo(34,28);p.lineTo(19,39);p.closePath();p.fill();
+    p.fillStyle="#b594bf";
+    p.beginPath();p.moveTo(5,47);p.lineTo(20,37);p.lineTo(34,47);
+    p.lineTo(49,37);p.lineTo(64,47);p.lineTo(34,69);p.closePath();p.fill();
+    p.restore();
   };
   if(kind==="canopy"){
-    p.fillStyle=BLUE;p.fillRect(0,0,w,h);
-    p.fillStyle=ORANGE;p.fillRect(0,h-19,w,19);
-    mark(198,23,.98);text("PETROLIMEX",284,58,61,"#fff",800);
+    p.fillStyle=PLUM;p.fillRect(0,0,w,h);
+    p.fillStyle=GOLD;p.fillRect(0,h-19,w,19);
+    mark(198,23,.98);text(BRAND,284,58,61,"#fff",800);
   } else if(kind==="pylon"){
-    p.fillStyle=NAVY;p.fillRect(0,0,w,h);
+    p.fillStyle=DEEP_PLUM;p.fillRect(0,0,w,h);
     p.fillStyle="#f1f2ed";p.fillRect(0,0,w,360);
-    mark(128,44,1.72);text("PETROLIMEX",37,195,44,BLUE,800);
-    text("CỬA HÀNG XĂNG DẦU",32,274,25,BLUE);
-    p.fillStyle=ORANGE;p.fillRect(0,344,w,22);
+    mark(128,44,1.72);text(BRAND,37,195,44,PLUM,800,310);
+    text("CỬA HÀNG XĂNG DẦU",32,274,25,PLUM);
+    p.fillStyle=GOLD;p.fillRect(0,344,w,22);
     ["E10 RON 95-III","E5 RON 92-II","DẦU DO"].forEach((s,i)=>{
-      p.fillStyle="#17344d";p.fillRect(29,402+103*i,326,75);text(s,50,440+103*i,34,"#fcfdf8",700,284);
+      p.fillStyle="#282132";p.fillRect(29,402+103*i,326,75);text(s,50,440+103*i,34,"#fcfdf8",700,284);
     });
   } else if(kind==="pump"){
     p.fillStyle="#e7eae7";p.fillRect(0,0,w,h);
     p.fillStyle="#1f282c";p.fillRect(28,22,456,100);
     p.fillStyle="#a8be98";p.fillRect(72,48,368,53);
     text("LÍT      0.00",108,78,34,"#183122");
-    mark(28,130,1.13);text("PETROLIMEX",112,172,45,BLUE,800);
-    p.fillStyle=ORANGE;p.fillRect(0,225,w,31);
+    mark(28,130,1.13);text(BRAND,112,172,45,PLUM,800,376);
+    p.fillStyle=GOLD;p.fillRect(0,225,w,31);
   } else if(kind==="office"){
     p.fillStyle="#eef1ec";p.fillRect(0,0,w,h);mark(26,39,1.1);
-    text("CỬA HÀNG XĂNG DẦU",113,116,33,BLUE,800);
-    text("PETROLIMEX",112,178,31,BLUE);
+    text("CỬA HÀNG XĂNG DẦU",113,116,33,PLUM,800);
+    text(BRAND,112,178,31,PLUM);
   }else{
     p.fillStyle="#fbf5df";p.fillRect(0,0,w,h);p.fillStyle="#b53b2d";p.fillRect(5,5,w-10,64);
     text("AN TOÀN PCCC",83,41,45,"#fff");text("TẮT MÁY KHI TIẾP NHIÊN LIỆU",28,124,29,"#362621");
@@ -87,7 +94,7 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
   const g=new T.Group();g.name="saigon-petrolimex-d32";g.position.set(cx,.148,cz);
   const batch=new Map<T.Material,T.BufferGeometry[]>();
   const mat=(color:string,roughness=.84,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
-  const blue=mat(BLUE,.54), darkBlue=mat(NAVY,.69), orange=mat(ORANGE,.68), white=mat("#e2e4df"), alloy=mat("#a5aaab",.55,.17);
+  const plum=mat(PLUM,.54), deepPlum=mat(DEEP_PLUM,.69), gold=mat(GOLD,.68), white=mat("#e2e4df"), alloy=mat("#a5aaab",.55,.17);
   const dark=mat("#262b2a",.82), rubber=mat("#1b2020"), wall=mat("#c5bca7"), plinth=mat("#aaa69a");
   const stripe=mat("#dbac42"), red=mat("#a53025"), glass=mat("#294350",.30,.08), interior=mat("#5c6661");
   const fixtures=new T.MeshStandardMaterial({color:"#fff2d3",emissive:"#fff2d3",emissiveIntensity:.30,roughness:.62});
@@ -119,14 +126,14 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
   box(plinth,0,.052,-8.42,16.2,.105,.20);
   for(const x of [-8.02,8.02])box(plinth,x,.048,-1.15,.20,.10,13.9);
 
-  // Cantilevered eaves, a deep blue face with orange underline, ribbed soffit.
+  // Cantilevered eaves, a plum face with gold underline, ribbed soffit.
   box(white,0,4.69,-.77,14.65,.11,8.63);
   box(alloy,0,4.37,-.77,14.53,.11,8.51);
   for(const z of [-5.025,3.485]){
-    box(blue,0,4.56,z,14.65,.51,.093);box(orange,0,4.30,z,14.65,.10,.106);
+    box(plum,0,4.56,z,14.65,.51,.093);box(gold,0,4.30,z,14.65,.10,.106);
   }
   for(const x of [-7.28,7.28]){
-    box(blue,x,4.56,-.77,.10,.51,8.63);box(orange,x,4.30,-.77,.108,.10,8.63);
+    box(plum,x,4.56,-.77,.10,.51,8.63);box(gold,x,4.30,-.77,.108,.10,8.63);
     face(canopySign,x+Math.sign(x)*.057,4.55,-.77,6.1,.49,Math.sign(x)*Math.PI/2);
   }
   face(canopySign,0,4.558,3.539,10.6,.54);
@@ -139,15 +146,15 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
     box(plinth,x,.092,z,2.08,.18,4.58);
     box(stripe,x,.184,z,1.98,.014,4.48);
     box(white,x,.201,z,1.80,.034,4.28);
-    cyl(blue,x,2.35,z,.20,3.92);box(darkBlue,x,.52,z,.46,.66,.49);
+    cyl(plum,x,2.35,z,.20,3.92);box(deepPlum,x,.52,z,.46,.66,.49);
     box(alloy,x,4.26,z,.63,.10,.63);
     solid(x,z,.46,.49);
     // Dispensers: chamfered housing, screen, logo, recessed sides and hanging hoses.
     for(const row of PETROLIMEX_PUMP_ROWS){
       const zz=z+row;
-      box(darkBlue,x,.57,zz,1.04,.73,.56);
+      box(deepPlum,x,.57,zz,1.04,.73,.56);
       box(white,x,1.35,zz,1.07,.87,.590);
-      box(orange,x,1.79,zz,1.11,.08,.62);
+      box(gold,x,1.79,zz,1.11,.08,.62);
       face(pumpSign,x,1.374,zz+.298,1.01,.71);
       face(pumpSign,x,1.374,zz-.299,1.01,.71,Math.PI);
       box(dark,x,.829,zz,1.04,.046,.598);
@@ -156,7 +163,7 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
         box(dark,x+s*.543,1.27,zz,.021,.56,.28);
         const points=[[.52,1.40,.08],[.71,.98,.10],[.72,.59,.06],[.67,.48,-.11],[.63,1.18,-.17]].map(([dx,y,dz])=>new T.Vector3(x+s*dx,y,zz+dz));
         add(new T.TubeGeometry(new T.CatmullRomCurve3(points),software?12:19,.018,5,false),rubber,0,0,0);
-        box(s<0?orange:darkBlue,x+s*.636,1.235,zz-.16,.12,.25,.085);
+        box(s<0?gold:deepPlum,x+s*.636,1.235,zz-.16,.12,.25,.085);
       }
     }
     for(const d of [-1.98,1.98]){
@@ -167,12 +174,12 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
 
   // Back office, lit service windows and sliding glass door. It is scenic, not an enterable store.
   box(wall,1.15,1.37,-6.69,11.85,2.73,3.43);solid(1.15,-6.69,11.85,3.43);
-  box(blue,1.15,2.82,-6.66,12.13,.29,3.70);
+  box(plum,1.15,2.82,-6.66,12.13,.29,3.70);
   box(white,1.15,2.995,-6.66,12.21,.09,3.71);
-  box(orange,1.15,2.66,-4.77,12.13,.065,.045);
+  box(gold,1.15,2.66,-4.77,12.13,.065,.045);
   const officeZ=-4.94;
   for(const x of [-3.08,-1.42,.24,1.90,3.56]){
-    box(darkBlue,x,1.25,officeZ,1.56,1.84,.105);
+    box(deepPlum,x,1.25,officeZ,1.56,1.84,.105);
     box(glass,x,1.28,officeZ+.06,1.36,1.64,.023);
     box(interior,x,1.57,officeZ+.078,1.24,.08,.02);
     box(alloy,x+.66,1.25,officeZ+.088,.043,1.71,.025);
@@ -187,7 +194,7 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
 
   const signX=6.93,signZ=5.54;
   box(plinth,signX,.125,signZ,1.52,.248,.74);solid(signX,signZ,1.52,.74);
-  box(darkBlue,signX,1.76,signZ,1.36,3.27,.265);
+  box(deepPlum,signX,1.76,signZ,1.36,3.27,.265);
   face(pylonSign,signX,1.87,signZ+.135,1.21,2.90);
   face(pylonSign,signX,1.87,signZ-.136,1.21,2.90,Math.PI);
 
