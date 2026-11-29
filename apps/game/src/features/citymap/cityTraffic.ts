@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { City, CityStreet } from './cityGen';
+import { cloneCityScooter, loadCityScooters, selectCityScooter } from './cityScooters';
 import type { SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
@@ -872,9 +873,10 @@ export async function spawnCityVehicles(
   }
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const [loadedCars, loadedMoto] = await Promise.all([
+  const [loadedCars, loadedMoto, cityScooters] = await Promise.all([
     Promise.all(CAR_MODELS.map((url) => loader.loadAsync(url).catch(() => null))),
     loader.loadAsync(MOTO_MODEL).catch(() => null),
+    loadCityScooters(loader, () => options.isCancelled?.() === true),
   ]);
   if (options.isCancelled?.()) return { spawned: 0, motorcycles: 0, cars: 0 };
   const models: LoadedCityVehicle[] = [];
@@ -924,27 +926,33 @@ export async function spawnCityVehicles(
 
     const root = new THREE.Group();
     root.name = `city-vehicle-${spawned}`;
-    const chassis = new THREE.Group();
-    let visual: THREE.Object3D;
-    if (category === 'moto') {
-      // The shared optimized scooter asset contains distance LODs; use its detailed rider+bike level nearby.
-      const detailed = selected.scene.getObjectByName('BikeRider_LOD0');
-      visual = detailed ? detailed.clone(true) : selected.scene.clone(true);
-      visual.scale.setScalar(1.9);
-    } else {
-      visual = selected.scene.clone(true);
+    const template = category === 'moto' ? selectCityScooter(cityScooters, motorcycles) : undefined;
+    const custom = template ? cloneCityScooter(template) : null;
+    const chassis = custom?.chassis ?? new THREE.Group();
+    const wheels = [...(custom?.wheels ?? [])];
+    if (!custom) {
+      let visual: THREE.Object3D;
+      if (category === 'moto') {
+        // The shared optimized scooter asset contains distance LODs; use its detailed rider+bike level nearby.
+        const detailed = selected.scene.getObjectByName('BikeRider_LOD0');
+        visual = detailed ? detailed.clone(true) : selected.scene.clone(true);
+        visual.scale.setScalar(1.9);
+      } else {
+        visual = selected.scene.clone(true);
+      }
+      visual.rotation.y += cityVehicleYawCorrection(visual, category);
+      chassis.add(visual);
+      visual.traverse((node) => {
+        if (wheels.length < 4 && /wheel|banh|tire/i.test(node.name)) wheels.push(node);
+      });
     }
-    visual.rotation.y += cityVehicleYawCorrection(visual, category);
-    chassis.add(visual);
     root.add(chassis);
     parent.add(root);
-
-    const wheels: THREE.Object3D[] = [];
-    visual.traverse((node) => {
-      if (wheels.length < 4 && /wheel|banh|tire/i.test(node.name)) wheels.push(node);
-    });
     const signs = wheels.length ? wheelSpinSigns(chassis, wheels, new THREE.Vector3(0, 0, 1)) : [];
-    const radius = wheels[0] ? wheelRadius(wheels[0], category === 'moto' ? 0.27 : 0.33) : category === 'moto' ? 0.27 : 0.33;
+    const radius = custom
+      ? (wheelRadius(wheels[0], 0.27) + wheelRadius(wheels[1], 0.27)) / 2
+      : wheels[0] ? wheelRadius(wheels[0], category === 'moto' ? 0.27 : 0.33) : category === 'moto' ? 0.27 : 0.33;
+    const wheelBase = custom ? wheels[0].position.z - wheels[1].position.z : undefined;
     const fraction = 0.18 + ((spawned * 37 + laneSlot * 3) % 7) * 0.1;
     const s = Math.max(1, Math.min(edge.length - 1, edge.length * fraction));
 
@@ -955,6 +963,7 @@ export async function spawnCityVehicles(
         edgeId,
         s,
         laneIndex: category === 'moto' ? 1 : (spawned % 2) as 0 | 1,
+        wheelBase,
         halfWidth: category === 'moto' ? 0.42 : category === 'van' ? 0.98 : 0.92,
         halfLength: category === 'moto' ? 1.02 : category === 'van' ? 1.95 : 2.2,
         rig: {

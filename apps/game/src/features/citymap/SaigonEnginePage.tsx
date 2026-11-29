@@ -1,3 +1,4 @@
+import { mountCityRiderHelmets } from "./cityRiderHelmets";
 import { addCityWildlife } from "./cityWildlife";
 import { protectBitexcoJunction } from "./bitexcoJunction";
 import { installSaigonDaySky } from "./saigonDaySky";
@@ -123,6 +124,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let extraLots: ReturnType<typeof mountCityExtraLots> | null = null;
     let petrolimex: ReturnType<typeof mountCityPetrolimex> = null;
     let vinfast: ReturnType<typeof mountVinfastShowroom> | null = null;
+    let riderHelmets: ReturnType<typeof mountCityRiderHelmets> | null = null;
     let showroom: ReturnType<typeof mountCityShowroom> = null;
     let cityCrosswalks: THREE.Group | null = null;
     let surfaceOverlay: THREE.Group | null = null;
@@ -417,6 +419,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         }
         if (citySignals || cityCrosswalks) engine.renderer.shadowMap.needsUpdate = true;
         if (qs.get("veh") !== "0") {
+          riderHelmets = mountCityRiderHelmets(engine.traffic.vehicles);
           void spawnCityVehicles(engine.traffic, extension, engine.outdoorRoot, {
             perEdge: 2,
             maxVehicles: software ? 160 : 260,
@@ -543,6 +546,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               cityPopulation?.update(dt, engine.camera.position.x, engine.camera.position.z);
               petrolimex?.update(engine.atmosphere.state.nightFactor);
               showroom?.update(engine.camera.position.x, engine.camera.position.z);
+              riderHelmets?.update(dt);
               vinfast?.update(engine.camera.position.x, engine.camera.position.z, engine.atmosphere.state.nightFactor);
               wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z, Math.min(.2, frameDelta / 1000));
             }
@@ -575,6 +579,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       if (extraLots) { extraLots.removeFromParent(); disposeScene(extraLots); }
       petrolimex?.dispose();
       showroom?.dispose();
+      riderHelmets?.dispose();
       vinfast?.dispose();
       wildlife?.dispose();
       cityPopulation?.dispose();
