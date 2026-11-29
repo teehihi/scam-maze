@@ -17,7 +17,7 @@ import { sampleTurn, type SaigonRoadGraph } from "../testbus/openworld/traffic/r
 import type { RoadEdge } from "../testbus/openworld/traffic/types";
 import { deriveSignalApproaches, signalBasePosition, validateApproach } from "../testbus/openworld/world/signalPlacement";
 import { BUS06_ROUTE_EDGES, BusCircuit } from "../testbus/openworld/traffic/busCircuit";
-import { CITY_AVENUE_MEDIAN_WIDTH_M } from "./roadSpec";
+import { CITY_AVENUE_MEDIAN_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X } from "./roadSpec";
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, inRealWorld } from "./realWorldFootprint";
 
 function pathHitsBuilding(points: Array<{ x: number; z: number }>, city: ReturnType<typeof generateCity>, clearanceM = 1.5): boolean {
@@ -387,6 +387,35 @@ describe("giao thông trên phố thủ tục", () => {
       expect(traffic.busCircuit.segments.filter((s) => s.kind === "edge").map((s) => s.id)).toEqual([...BUS06_ROUTE_EDGES]);
     }
   }, 20_000);
+
+  it("opens the actual Long Q9 zebra crossing in its own protected signal phase", () => {
+    const realCity = generateCity(undefined, { realWorld: true });
+    const surface = buildCitySurface(realCity,{coreAttached:true});
+    const traffic = new SaigonTrafficManager();
+    const ext = extendTrafficGraph(traffic.graph,realCity,{
+      hasAsphalt:surface.onSurface,
+      hasSidewalk:(x,z)=>surface.onSurface(x,z,"sidewalk"),
+    });
+    expect(ext.d32Connector).not.toBeNull();
+    expect(ext.signalizedIntersectionIds).toContain(D32_PED_CROSSING_ID);
+    traffic.registerCityIntersections(ext.intersectionIds);
+    const node=traffic.graph.intersections.get(D32_PED_CROSSING_ID)!;
+    expect(node.center.x).toBe(D32_PED_CROSSING_X);
+    expect(node.crosswalkIds).toHaveLength(1);
+    const cw=traffic.graph.crosswalks.get(node.crosswalkIds[0])!;
+    expect([cw.a,cw.b].every(p=>surface.onSurface(p.x,p.z,"sidewalk"))).toBe(true);
+    expect(deriveSignalApproaches(traffic.graph).filter(p=>p.intersectionId===node.id)).toHaveLength(2);
+    expect(node.turnIds.map(id=>traffic.graph.turns.get(id)?.kind)).toEqual(["straight","straight"]);
+    let protectedWalk=false, openRoad=false;
+    for(let t=0;t<60;t+=.1){
+      traffic.signals.update(t);
+      const ns=traffic.signals.getAxisState(node.id,"ns"),ew=traffic.signals.getAxisState(node.id,"ew");
+      if(ns.lamp==="green" && ew.lamp==="red") protectedWalk=true;
+      if(ew.lamp==="green" && ns.lamp==="red") openRoad=true;
+      expect(ns.lamp==="green" && ew.lamp==="green").toBe(false);
+    }
+    expect(protectedWalk && openRoad).toBe(true);
+  },20_000);
 
   it("dải median cách làn xe hơi và hành lang xe máy tối thiểu 0,6 m", () => {
     const realCity = generateCity(undefined, { realWorld: true });

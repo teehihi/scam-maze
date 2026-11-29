@@ -6,10 +6,13 @@ const dayTextureShader = /* glsl */ `
   float photoDay = (1.0 - smoothstep(0.09, 0.4, uNight)) * smoothstep(0.06, 0.36, uSunDir.y);
   if (photoDay > 0.001 && d.y > -0.035) {
     float panoU = atan(d.z, d.x) / 6.2831853 + 0.32 + uTime * 0.000016;
-    float panoV = clamp(0.565 + asin(clamp(d.y, 0.0, 1.0)) * 0.276, 0.002, 0.998);
+    float panoV = clamp(0.615 + asin(clamp(d.y, 0.0, 1.0)) * 0.276, 0.002, 0.998);
     vec3 humidSky = texture2D(uSaigonDaySky, vec2(panoU, panoV)).rgb;
-    humidSky = mix(humidSky, humidSky * vec3(0.68, 0.72, 0.77), uRain * 0.73);
-    float horizonBlend = smoothstep(-0.035, 0.11, d.y);
+    float lum=dot(humidSky,vec3(.2126,.7152,.0722));
+    vec3 clearer=vec3(lum)+(humidSky-vec3(lum))*1.30;
+    clearer=clamp((clearer-0.48)*1.12+0.50,0.0,1.0);
+    humidSky = mix(clearer, humidSky * vec3(0.68, 0.72, 0.77), uRain * 0.73);
+    float horizonBlend = smoothstep(-0.035, 0.078, d.y);
     float sunClear = 1.0 - smoothstep(0.991, 0.9988, sunDot);
     col = mix(col, humidSky, photoDay * horizonBlend * sunClear * uSaigonDaySkyReady * 0.95);
   }

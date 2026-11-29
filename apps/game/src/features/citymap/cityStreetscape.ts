@@ -1,7 +1,7 @@
 import type { City, CityRect } from "./cityGen";
 import type { Part } from "./cityMesh";
 import type { CitySurface } from "./citySurface";
-import { CITY_AVENUE_WIDTH, D32_EAST_LINK_ID, sidewalkWidthOf } from "./roadSpec";
+import { CITY_AVENUE_WIDTH, D32_EAST_LINK_ID, D32_PED_CROSSING_X, sidewalkWidthOf } from "./roadSpec";
 
 const boundsAt = (x: number, z: number, r: number): CityRect => ({ x0: x-r, x1:x+r, z0:z-r, z1:z+r });
 const overlaps = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
@@ -35,6 +35,10 @@ export function buildCityStreetscape(city: City, surface: CitySurface) {
       if (t< -o.street.widthM || t>length+o.street.widthM || u< -half || u>o.length+half) continue;
       const reach = (o.street.widthM/2 + Math.max(3.6, sidewalkWidthOf(o.street)+2)) / Math.abs(den);
       mouths.push([t-reach,t+reach]);
+    }
+    if (street.id===D32_EAST_LINK_ID) {
+      const t=(D32_PED_CROSSING_X-a[0])/ux;
+      if(t>0&&t<length)mouths.push([t-3.5,t+3.5]);
     }
     const clear = (t: number, radius: number) => !mouths.some(([lo,hi]) => t+radius>lo && t-radius<hi);
     const piece = (list: Part[], from: number, to: number, d: number, width: number, y: number, height: number, color: string) =>

@@ -280,7 +280,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         // Giao thông thành phố đi vào **cùng** bộ mô phỏng của engine: cùng đèn, cùng luật, cùng
         // hàng đợi ACC/IDM+ — không phải một vòng lặp xe thứ hai.
         const extension = cityEnabled
-          ? extendTrafficGraph(engine.traffic.graph, city, { near: { x: 0, z: -60 }, hasAsphalt: layer.surface?.onSurface })
+          ? extendTrafficGraph(engine.traffic.graph, city, { near: { x: 0, z: -60 }, hasAsphalt: layer.surface?.onSurface, hasSidewalk: layer.surface ? (x,z)=>layer.surface!.onSurface(x,z,"sidewalk") : undefined })
           : {
               corridors: 0,
               corridorStreetIds: [],

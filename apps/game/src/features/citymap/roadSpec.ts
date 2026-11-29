@@ -33,6 +33,8 @@ export const D32_EAST_LINK_ID = "d32-east-expansion-link";
 export const D32_EAST_ROAD_END_X = 128;
 export const D32_EAST_CENTER_Z = -76;
 export const D32_EAST_WIDTH_M = 12;
+export const D32_PED_CROSSING_X = 169;
+export const D32_PED_CROSSING_ID = "CTY_J_D32_PED";
 export const D32_EAST_SIDEWALK_M = 4.4;
 
 export const sidewalkWidthOf = (street: CityStreet): number =>

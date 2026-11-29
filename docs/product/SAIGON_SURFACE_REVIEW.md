@@ -37,3 +37,7 @@ The actual TestBus boulevard sidewalk at the join uses gray granite; its separat
 The Long Q9 curb now has a separate batch of mature shade-tree crowns. Sidewalk positions must be paved, avoid protected solids and junction mouths, and leave the walking path clear. New façade trim, window mullions and awnings give neighboring bays different profiles. The generated daytime panorama is shipped as a small WebP used only by the visible `/saigon` dome; after dark the texture contributes zero and the original wind, night, fog and illumination remain in charge.
 
 Expansion furniture and residents no longer have cuboid/capsule render fallbacks. Bins, table sets, scooters and the battery swap station use checked-in models. Remove a missing model from the view rather than replacing it with a shape. The road, tree, curb and building structure geometry remains separate from these props.
+
+### Long Q9 pedestrian crossing
+
+`/saigon?debug=1&checkpoint=long-q9-crosswalk&hour=12` looks at the new mid-block zebra at x=169. Both kerb landings and the asphalt must exist before loading it. Two vehicular approaches have mast-arm signals, with a protected crossing phase rather than an invented perpendicular street. Daytime cloud contrast and the view near the horizon were adjusted without changing the original night shader inputs.

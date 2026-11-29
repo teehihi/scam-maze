@@ -13,7 +13,7 @@ import type { City, CityStreet } from './cityGen';
 import type { SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
-import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, sidewalkWidthOf } from './roadSpec';
+import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X, sidewalkWidthOf } from './roadSpec';
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, REAL_WORLD_RECTS, inRealWorld } from './realWorldFootprint';
 
 export interface CityTrafficExtension {
@@ -231,7 +231,7 @@ function cityTurnKind(from: { tx: number; tz: number }, to: { tx: number; tz: nu
 export function extendTrafficGraph(
   graph: SaigonRoadGraph,
   city: City,
-  options: { maxCorridors?: number; near?: { x: number; z: number }; radiusM?: number; hasAsphalt?: (x: number, z: number) => boolean } = {},
+  options: { maxCorridors?: number; near?: { x: number; z: number }; radiusM?: number; hasAsphalt?: (x: number, z: number) => boolean; hasSidewalk?: (x: number, z: number) => boolean } = {},
 ): CityTrafficExtension {
   const maxCorridors = options.maxCorridors === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(options.maxCorridors));
   const near = options.near ?? { x: 0, z: 0 };
@@ -351,6 +351,23 @@ export function extendTrafficGraph(
   const crossings = [...crossingByKey.values()].sort((a, b) => a.x - b.x || a.z - b.z);
   crossings.forEach((crossing, i) => { crossing.id = `CTY_J_${i}`; });
 
+  // Signalized pedestrian crossing, not a new vehicle intersection. Validate a paved
+  // rectangle and both landings before splitting the Long Q9 through lanes.
+  const d32PedIndex = candidates.findIndex((c)=>c.st.id===D32_EAST_LINK_ID);
+  const d32PedStreet = candidates[d32PedIndex];
+  const crossingZ = D32_EAST_CENTER_Z;
+  const crossingHalf = D32_EAST_WIDTH_M/2;
+  const landingOffset = crossingHalf + 1.35;
+  if (d32PedStreet && options.hasAsphalt && options.hasSidewalk &&
+      !crossings.some((c)=>c.roads.has(d32PedIndex) && Math.abs(c.x-D32_PED_CROSSING_X)<40) &&
+      d32PedStreet.ax+d32PedStreet.trim+MIN_CITY_EDGE_M+4 <= D32_PED_CROSSING_X &&
+      d32PedStreet.bx-D32_PED_CROSSING_X > 40 &&
+      [-1.6,0,1.6].every((dx)=>[-1,1].every((side)=>
+        options.hasAsphalt!(D32_PED_CROSSING_X+dx,crossingZ+side*(crossingHalf-.15)) &&
+        options.hasSidewalk!(D32_PED_CROSSING_X+dx,crossingZ+side*landingOffset)))) {
+    crossings.push({id:D32_PED_CROSSING_ID,x:D32_PED_CROSSING_X,z:crossingZ,roads:new Set([d32PedIndex])});
+  }
+
   interface PreparedRoute {
     routeNodes: RouteNode[];
     startPortal: RouteNode;
@@ -366,7 +383,7 @@ export function extendTrafficGraph(
     const crossingNodes: RouteNode[] = crossings
       .filter((crossing) => crossing.roads.has(i))
       .map((crossing) => {
-        const crossingWidth = Math.max(...[...crossing.roads].filter((road) => road !== i).map((road) => candidates[road].st.widthM));
+        const crossingWidth = crossing.id === D32_PED_CROSSING_ID ? 3 : Math.max(...[...crossing.roads].filter((road) => road !== i).map((road) => candidates[road].st.widthM));
         const along = (crossing.x - ax) * tx + (crossing.z - az) * tz;
         return { id: crossing.id, x: crossing.x, z: crossing.z, along, stopOffset: crossingWidth / 2 + 2.5 };
       })
@@ -415,16 +432,17 @@ export function extendTrafficGraph(
       (longQ9 && roads.every(({st}) => st.widthM >= 7.2)) ||
       (roads.every(({st}) => st.widthM >= 11.5) && roads.some(({st}) => st.klass === "avenue"))
     );
-    const signalized = legs >= 4 || majorT;
-    const name = `${legs >= 4 ? "Ngã tư" : legs === 3 ? "Ngã ba" : "Nút giao"} ${roads.map((road) => road.st.name).join(" × ")}`;
+    const pedestrianOnly = crossing.id === D32_PED_CROSSING_ID;
+    const signalized = legs >= 4 || majorT || (pedestrianOnly && legs === 2);
+    const name = pedestrianOnly ? "Lối qua đường Chú Long Q9" : `${legs >= 4 ? "Ngã tư" : legs === 3 ? "Ngã ba" : "Nút giao"} ${roads.map((road) => road.st.name).join(" × ")}`;
     graph.addCityIntersection({
       id: crossing.id,
       name,
       center: { x: crossing.x, z: crossing.z },
       signalized,
       phaseOffset: signalized ? (litJunctionIndex++ * 6.4) % 42.6 : 0,
-      nsGreenSec: 18,
-      ewGreenSec: 15,
+      nsGreenSec: pedestrianOnly ? 16 : 18,
+      ewGreenSec: pedestrianOnly ? 23 : 15,
       amberSec: 3,
       allRedSec: 1.8,
     });
@@ -537,6 +555,16 @@ export function extendTrafficGraph(
   for (const crossing of crossings) {
     const approaches = approachesByJunction.get(crossing.id);
     if (!approaches) continue;
+    if (crossing.id === D32_PED_CROSSING_ID) {
+      if (!approaches.has("ew:-1") || !approaches.has("ew:1")) continue;
+      const id = `${crossing.id}_CW_NS`;
+      graph.addCityCrosswalk({
+        id,intersectionId:crossing.id,pedAxis:"ns",parallelVehicleAxis:"ns",
+        a:{x:crossing.x,z:crossing.z-landingOffset},b:{x:crossing.x,z:crossing.z+landingOffset},halfWidth:1.55,
+      });
+      crosswalkIds.push(id);
+      continue;
+    }
     const roadIds = [...crossing.roads];
     if (roadIds.length !== 2) continue;
     const horizontal = roadIds.map((road) => candidates[road]).find((road) => road.axis === "ew");
