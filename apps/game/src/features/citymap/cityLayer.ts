@@ -1,6 +1,10 @@
+import { buildQ10PocketPark, medianPlantings } from "./cityPocketPark";
+import { makeCityTowerSkin } from "./cityTowerSkin";
+import { createLushSoilGrassGroundMaterial } from "../testbus/openworld/world/gtaRealism";
+import { FACADE_BAND_UV, type FacadeBandKind } from "./cityFacadeBands";
 import { placeStreetProps } from "../testbus/openworld/simulation/streetPropsGlb";
 import { buildCityStreetscape } from "./cityStreetscape";
-import { driveSurface } from "../testbus/openworld/simulation/drive-look";
+import { districtFinishes } from "../testbus/openworld/simulation/q10-materials";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
 import * as THREE from "three";
 import { buildCityMesh, type CityMesh, type Part } from "./cityMesh";
@@ -10,7 +14,7 @@ import { hasProp, placeStreetFurniture, propSize, type PropKind, type WorldPropP
 import type { PooledLightSpec } from "../testbus/openworld/world/boardingHouse";
 import { createGranitePlazaPBR, createRealTreeBarkPBR, createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { inRealWorld } from "./realWorldFootprint";
-import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, partitionSidewalkPaving, type CitySurface, type SurfaceTile } from "./citySurface";
+import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, partitionSidewalkPaving, q10ApronUV, type CitySurface, type SurfaceTile } from "./citySurface";
 
 /**
  * CẤY THÀNH PHỐ SAIGON VÀO MỘT SCENE CÓ SẴN.
@@ -98,11 +102,13 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
+  const parkSolids: CityRect[] = [];
+  let towerSkin: THREE.MeshStandardMaterial | null = null;
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
   let cityRoadMaterial: THREE.MeshStandardMaterial | null = null;
   let sidewalkLandingMaterial: THREE.MeshStandardMaterial | null = null;
-  let sidewalkBrickMaterial: THREE.MeshStandardMaterial | null = null;
+  let sidewalkApronMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
   const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
@@ -522,15 +528,23 @@ const addChunked = (
         map: atlas, emissiveMap: atlas, emissive: "#5d554b", emissiveIntensity: 0,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
       });
-      for (let tile = 0; tile < 6; tile += 1) {
-        const panels = meshData.facadePanels.filter((panel) => panel.tile === tile);
-        if (!panels.length) continue;
+      const byRegion = new Map<number, typeof meshData.facadePanels>();
+      const kinds: FacadeBandKind[] = ["full", "ground", "upper"];
+      for (const panel of meshData.facadePanels) {
+        const region = panel.tile * kinds.length + kinds.indexOf(panel.band);
+        const batch = byRegion.get(region);
+        if (batch) batch.push(panel);
+        else byRegion.set(region, [panel]);
+      }
+      for (const [region, panels] of byRegion) {
+        const tile = Math.floor(region / kinds.length);
+        const [v0, v1] = FACADE_BAND_UV[kinds[region % kinds.length]];
         const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
         const uv = geo.getAttribute("uv");
-        // Inset each cell by 5px to keep its neighbour out of the mip-filter footprint.
+        // Keep UVs inside the atlas cell, including when sampling just the upper story.
         for (let i = 0; i < uv.count; i += 1) uv.setXY(i,
           (tile % 3 + 0.014 + uv.getX(i) * 0.972) / 3,
-          (1 - Math.floor(tile / 3) + 0.014 + uv.getY(i) * 0.972) / 2);
+          (1 - Math.floor(tile / 3) + 0.014 + (v0 + uv.getY(i) * (v1 - v0)) * 0.972) / 2);
         addDistanceChunks(geo, panels, 265, { materials: shophouseMaterial, receiveShadow: true });
       }
     }
@@ -599,7 +613,8 @@ const addChunked = (
                 // 10 across 4.4 m. Carry that phase into the new landing.
                 const southEdge = pz < -76 ? -82 : -65.6;
                 chunk.uv.push((px - 62) * 16 / 66, (southEdge - pz) * 10 / 4.4);
-              } else chunk.uv.push(px / pitch, paving ? -pz / pitch : pz / pitch);
+              } else if (paving === "street") chunk.uv.push(...q10ApronUV(px, pz));
+              else chunk.uv.push(px / pitch, pz / pitch);
             }
           }
         }
@@ -670,6 +685,17 @@ const addChunked = (
         chunks++;
       }
     };
+    const park = buildQ10PocketPark(city, surface);
+    parkSolids.push(...park.solids);
+    if (park.lawn.length) {
+      const lawn = createLushSoilGrassGroundMaterial(1, 1);
+      if (SOFT_GL) lawn.normalMap = lawn.bumpMap = null;
+      lawn.emissive.set("#475239");
+      lawn.emissiveMap = lawn.map;
+      lawn.emissiveIntensity = 0.36;
+      addClippedGround(park.lawn, lawn, "saigon-q10-pocket-park-lawn", 4.5);
+      addClippedGround(park.paths, slabMat, "saigon-q10-pocket-park-paths", 1.2);
+    }
     addClippedGround(parkGroundParts,parkMat,"saigon-park-ground",16);
     addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
     // Street surfaces are structural world geometry, not nearby decoration. Distance-culling their
@@ -677,16 +703,16 @@ const addChunked = (
     // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
     // sections without making visible streets disappear across the city.
     addClippedGround(pavementParts,slabMat,"saigon-park-footpath",1.2);
-    // The eastern Lý Thái Tổ sidewalk uses the red brick set. Reuse the exact asset/material
-    // recipe on generated sidewalks, with 2 m repeats baked into the polygon UVs.
-    // The source scan itself is cement-grey; tint the PBR colour to terracotta so
-    // the generated walk actually reads as red over neutral daylight and wet skies.
-    sidewalkBrickMaterial = driveSurface(new THREE.TextureLoader(), "brick", !SOFT_GL, 1, 1, true);
-    sidewalkBrickMaterial.color.set("#bd9685");
-    for (const map of [sidewalkBrickMaterial.map, sidewalkBrickMaterial.normalMap, sidewalkBrickMaterial.roughnessMap]) {
-      if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    // Use the original TestBus Q10 fan-pattern shop apron material at its original physical
+    // scale, not a terracotta tint over the square brick scan.
+    const { apron, ...unusedFinishes } = districtFinishes(new THREE.TextureLoader());
+    for (const mat of Object.values(unusedFinishes)) {
+      mat.map?.dispose();
+      mat.dispose();
     }
-    addSurface("sidewalk", sidewalkBrickMaterial, 2, CURB_HEIGHT, "street");
+    sidewalkApronMaterial = apron;
+    if (SOFT_GL) sidewalkApronMaterial.bumpMap = null;
+    addSurface("sidewalk", sidewalkApronMaterial, 1, CURB_HEIGHT, "street");
     sidewalkLandingMaterial = createGranitePlazaPBR(1, 1);
     if (SOFT_GL) {
       sidewalkLandingMaterial.normalMap = null;
@@ -705,7 +731,10 @@ const addChunked = (
       materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
       castShadow: false,
     });
-    addShadowChunks(prism, meshData.prisms, CITY_DETAIL_CULL_METERS + 80, { receiveShadow: true });
+    towerSkin = makeCityTowerSkin();
+    addShadowChunks(prism, meshData.prisms, CITY_DETAIL_CULL_METERS + 80, {
+      materials: [towerSkin, roofMat, roofMat], receiveShadow: true,
+    });
     addShadowChunks(gableGeometry(), meshData.gables, CITY_DETAIL_CULL_METERS + 80, { receiveShadow: true });
     // Chi tiết mặt tiền (cửa cuốn, biển hiệu, mái hiên, ban công): trước đây là **màu phẳng**, nên
     // cả dãy cửa cuốn đọc ra những khối xanh đen không rõ là gì. Nay dán tấm tôn cuốn của map chuẩn
@@ -737,6 +766,16 @@ const addChunked = (
         renderedTreeCount += 1;
       }
       const wind = { uTime: { value: 0 }, uWind: { value: 0.55 } };
+      const planted = new SaigonBotanicalBatch();
+      for (const tree of park.trees) planted.addShadeTree(tree.x, 0.054, tree.z, tree.scale, treeLod.leafCards);
+      const plantedMedians = medianPlantings(meshData.medians, SOFT_GL);
+      for (const shrub of plantedMedians) planted.addShadeTree(shrub.x, shrub.y - 0.13, shrub.z, shrub.scale, 8);
+      if (park.trees.length || plantedMedians.length) {
+        const plantingRoot = new THREE.Group();
+        plantingRoot.name = "saigon-park-and-median-plantings";
+        planted.commit(plantingRoot, createRealTreeBarkPBR(1, 3), wind, false, { castLeafShadow: false });
+        root.add(plantingRoot);
+      }
       const trees = new THREE.Group();
       trees.name = "city-trees";
       batch.commit(trees, createRealTreeBarkPBR(1, 3), wind, treeLod.castTrunkShadow, { castLeafShadow: false });
@@ -815,6 +854,10 @@ const addChunked = (
         const scale=Math.min(1,.8/Math.max(size.x,.01),1.9/Math.max(size.z,.01));
         modelled.push({kind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot,scale});
       }
+    }
+    if (hasProp("table-set")) for (const seat of park.seats) {
+      modelled.push({ ...seat, kind: "table-set", y: 0.09 });
+      parkSolids.push({ x0: seat.x - 0.75, x1: seat.x + 0.75, z0: seat.z - 0.75, z1: seat.z + 0.75 });
     }
     const furnitureRoot=new THREE.Group();
     furnitureRoot.name="saigon-model-furniture";
@@ -902,6 +945,7 @@ const addChunked = (
     poleSolids: [
       ...meshData.poleSolids,
       ...streetscape.solids,
+      ...parkSolids,
       ...renderedBinBounds,
       ...meshData.utilityPoles.map(({ x, z }) => ({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22 })),
     ],
@@ -918,12 +962,13 @@ const addChunked = (
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
+      if (towerSkin) towerSkin.emissiveIntensity = lampLit * 0.78;
       if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
       if (cityRoadMaterial) {
         cityRoadMaterial.roughness = THREE.MathUtils.lerp(0.84, 0.14, wetness);
         cityRoadMaterial.metalness = THREE.MathUtils.lerp(0.06, 0.42, wetness);
       }
-      if (sidewalkBrickMaterial) sidewalkBrickMaterial.roughness = 0.91 - wetness * 0.44;
+      if (sidewalkApronMaterial) sidewalkApronMaterial.roughness = THREE.MathUtils.lerp(1, 0.48, wetness);
       if (sidewalkLandingMaterial) {
         sidewalkLandingMaterial.roughness = THREE.MathUtils.lerp(0.64, 0.16, wetness);
         sidewalkLandingMaterial.metalness = THREE.MathUtils.lerp(0.08, 0.34, wetness);

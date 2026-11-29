@@ -97,6 +97,11 @@ export function partitionSidewalkPaving(polygon: Polygon): { landing: Polygon[];
   return {landing,street};
 }
 
+/** Q10 TestBus apron UVs: a world-aligned repeat every 1 / 0.66 metres. */
+export function q10ApronUV(x: number, z: number): [number, number] {
+  return [x * 0.66, -z * 0.66];
+}
+
 interface Segment { street: CityStreet; a: SurfacePoint; b: SurfacePoint; ux: number; uz: number; length: number }
 const at = (s: Segment, along: number, across: number) =>
   point(s.a[0] + s.ux * along - s.uz * across, s.a[1] + s.uz * along + s.ux * across);

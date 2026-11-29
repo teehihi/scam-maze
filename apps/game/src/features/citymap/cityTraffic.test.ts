@@ -250,7 +250,9 @@ describe("giao thông trên phố thủ tục", () => {
       }
     }
     const cityApproaches = deriveSignalApproaches(traffic.graph).filter((a) => ext.signalizedIntersectionIds.includes(a.intersectionId));
-    expect(cityApproaches).toHaveLength(ext.signalizedIntersectionIds.length * 4);
+    const expectedApproaches = [...traffic.graph.edges.values()]
+      .filter((edge) => ext.signalizedIntersectionIds.includes(edge.toNode));
+    expect(cityApproaches).toHaveLength(expectedApproaches.length);
     for (const approach of cityApproaches) {
       expect(validateApproach(approach, traffic.graph).ok, approach.id).toBe(true);
       const pole = signalBasePosition(approach);
@@ -559,6 +561,15 @@ describe("giao thông trên phố thủ tục", () => {
       const pole = signalBasePosition(approach);
       expect(inRealWorld(pole.x, pole.z, REAL_WORLD_BUILD_MARGIN_M), approach.id).toBe(false);
     }
+
+    const broadTJunctions = full.intersectionIds.filter((id) => {
+      const approaches = [...fullTraffic.graph.edges.values()].filter((edge) => edge.toNode === id);
+      return id.startsWith("CTY_J_") && approaches.length === 3 &&
+        approaches.every((edge) => edge.width >= 8.5 / 2 - 0.6) &&
+        approaches.some((edge) => edge.width >= 10.5 / 2 - 0.6);
+    });
+    expect(broadTJunctions.length).toBeGreaterThan(0);
+    expect(broadTJunctions.every((id) => full.signalizedIntersectionIds.includes(id))).toBe(true);
 
     const unsignalized = full.intersectionIds.find((id) => {
       const intersection = fullTraffic.graph.intersections.get(id);

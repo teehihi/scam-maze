@@ -337,8 +337,17 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             let site: (typeof citySignalSolids)[number] | undefined;
             // The shared 0.8 m inset assumes the authored, wider pavement. Probe
             // both sides of that baseline, then check the generated sidewalk exactly.
-            for (const back of [0, 1, 2, 3, 4, 5, 6, 8, 10, 12]) {
-              for (const out of [0, -0.18, -0.36, -0.54, 0.24, 0.48, 0.9, 1.35, 1.8, 2.25, 2.7]) {
+            const node = engine.traffic.graph.intersections.get(approach.intersectionId);
+            const halfJunction = node
+              ? (node.center.x - approach.stopLine.x) * approach.heading.dx +
+                (node.center.z - approach.stopLine.z) * approach.heading.dz
+              : 0;
+            // A far-side mast is acceptable only past the junction on the same roadside.
+            const farSide = Math.max(9, 2 * halfJunction + 1.5);
+            const alongOffsets = [0, 0.5, 1, -0.5, 2, 3, -1, 4, 5, 6, 8, 10, 12, 15, 18,
+              -farSide, -farSide - 2, -farSide - 4];
+            for (const back of alongOffsets) {
+              for (const out of [0, -0.15, 0.15, -0.3, 0.3, -0.45, 0.45, -0.6, 0.6, -0.75, 0.9, 1.2, 1.5, 1.8, 2.25, 2.7, 3.2]) {
                 const x = original.x + right.x * out - approach.heading.dx * back;
                 const z = original.z + right.z * out - approach.heading.dz * back;
                 const foot = { x0: x - 0.28, x1: x + 0.28, z0: z - 0.28, z1: z + 0.28 };
@@ -347,6 +356,10 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
                 if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) continue;
                 pole.position.x = x;
                 pole.position.z = z;
+                // The shared GLB is attached asynchronously. Refit its arm and heads
+                // now so shifting a pole does not move the signals away from the lanes.
+                approach.armLength += out;
+                approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
                 site = foot;
                 break;
               }

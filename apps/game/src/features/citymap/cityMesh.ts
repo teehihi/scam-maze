@@ -1,3 +1,4 @@
+import { q10FacadeBands, type FacadeBandKind } from "./cityFacadeBands";
 // Dựng hình khối 3D cho bản đồ Sài Gòn sinh tự động — dùng CHUNG cho trang xem trong game
 // (`CityPage`) và cho công cụ kiểm toán offline.
 //
@@ -89,7 +90,7 @@ export interface CityMesh {
   utilityPoles: Part[];
   rejectedUtilitySites: Array<{ x: number; z: number }>;
   litFrontages: Part[];
-  facadePanels: Array<Part & { tile: number }>;
+  facadePanels: Array<Part & { tile: number; band: FacadeBandKind }>;
   corridorFrontage: Part[];
   lampEmitters: Array<{ x: number; z: number; yaw: number }>;
   /** XZ collision bounds matching each rendered street-lamp pole. */
@@ -844,7 +845,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       if (opts.surface && facadePanels.length < 6400 && facadeH >= 3.1 && facadeH <= 19) {
         const faceWidth = (alongX ? w : d) - 0.08;
         const bayCount = Math.max(1, Math.round(faceWidth / 4.8));
-        const faceHeight = Math.min(facadeH - 0.09, bayCount > 1 ? 6.8 : 7.3);
+        const bands = localQ10Front ? q10FacadeBands(facadeH) : [
+          { kind: "full" as const, bottom: 0.045, height: Math.min(facadeH - 0.09, bayCount > 1 ? 6.8 : 7.3) },
+        ];
         const ry = side === "s" ? 0 : side === "e" ? Math.PI/2 : side === "n" ? Math.PI : -Math.PI/2;
         const offset = wallPlane + outDir * 0.065;
         for (let i = 0; i < bayCount; i += 1) {
@@ -862,35 +865,30 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
             // shop awnings are geometry, not additional detail baked into the atlas.
             const pierTone = ["#baa990","#9da7a0","#8f9c9e","#aea089","#8a8b81","#b1a69b"][tile];
             const awningTone = ["#667461","#815646","#596b79","#a18856","#526b6a","#796d5f"][tile];
-            add(.10,.12,Math.min(facadeH-.15,faceHeight+1.02),.15,pierTone,.045,-bay*.45);
+            add((facadeH-.38)/2,.08,facadeH-.38,.09,pierTone,.045,-bay*.48);
             add(.12,bay*.91,.17,.16,"#8b8275");
-            if (faceHeight > 4.65 && (tile+i)%3!==2) {
+            if (bands.length > 1 && (tile+i)%3!==2) {
               const depth=.74+(tile%3)*.2, trim=secondary ? .78 : 1;
               add(2.74,bay*.85,.095,depth*trim,awningTone);
               add(2.67,bay*.81,.075,.12,awningTone,depth*trim-.03);
               add(2.64,bay*.79,.035,.10,"#53504a",depth*trim-.02);
             }
-            if (faceHeight>5.6) {
-              add(faceHeight-.31,bay*.66,.115,.30,"#918d82");
-              add(faceHeight+.01,bay*.71,.11,.17,pierTone);
-            }
-            for (let yy=faceHeight+.55; yy+1.05<facadeH; yy+=2.9) {
-              add(yy,bay*.52,1.05,.095,pierTone);
-              add(yy+.10,bay*.44,.84,.052,"#3b4849",.174);
-              add(yy+.12,.045,.80,.045,"#888f86",.223);
-              if (tile%3!==1) {
-                add(yy-.08,bay*.59,.09,.31,"#777971");
-                add(yy+.46,bay*.43,.035,.03,"#777971",.24);
+            // The atlas carries recessed windows, balcony rails and plaster up to the
+            // parapet. Only shallow floor edges project; no solid windows over the texture.
+            for (const band of bands) {
+              if (band.kind === "upper") {
+                add(band.bottom, bay * 0.97, 0.09, 0.12, pierTone);
               }
             }
-            const topBand = facadeH-(.18+(tile%3)*.11);
-            if(topBand>faceHeight+.25) add(topBand,bay*.86,.115,.17,pierTone);
+            add(facadeH - 0.08, bay * 0.98, 0.075, 0.10, pierTone);
           }
-          facadePanels.push({
-            x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
-            y: 0.045, sx: faceWidth / bayCount - (bayCount > 1 ? 0.04 : 0), sy: faceHeight,
-            sz: 1, ry, tile, color: "#ffffff",
-          });
+          for (const band of bands) {
+            facadePanels.push({
+              x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
+              y: band.bottom, sx: faceWidth / bayCount - (bayCount > 1 ? 0.04 : 0), sy: band.height,
+              sz: 1, ry, tile, band: band.kind, color: "#ffffff",
+            });
+          }
         }
         return; // Do not cover the shutter, grilles, and windows with flat-color duplicates.
       }
