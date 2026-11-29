@@ -1,3 +1,4 @@
+import { hasSaigonDogOutcome } from "../../../game/narrative/saigonDogLedger";
 import { chapterTransit } from "./chapterTransit";
 /**
  * RoomChapterLayer (base): the overlay controller of the Room v2 chapter.
@@ -737,6 +738,17 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       doorLocked: () => cacheRef.current.doorLocked,
       overlayOpen: () => cacheRef.current.overlayOpen,
       ...chapterTransit(store, scenario, (moving) => { transitMoving.current = moving; }),
+      dogEncounter: {
+        available() {
+          const state = store.getState();
+          return state.status === "playing" && state.call.current === null && !hasSaigonDogOutcome(state);
+        },
+        settle(outcome, amount) {
+          const before = store.getState().resources.cash;
+          const result = store.dispatch({ type: "RESOLVE_SAIGON_STRAY_DOG", outcome, amount });
+          return result.accepted ? result.state.resources.cash - before : null;
+        },
+      },
       onStoryStart(npcId) {
         if (npcId === "unverified_driver") {
           if (store.getState().status === "playing") {

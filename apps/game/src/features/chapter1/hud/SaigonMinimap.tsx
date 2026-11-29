@@ -11,6 +11,7 @@ export interface SaigonRadarData {
   headingDeg: number;
   busPosition?: { x: number; z: number } | null;
   npcBlips?: readonly StoryNpcRadarBlip[];
+  dogThreat?: { x: number; z: number } | null;
   zone?: string | null;
   district?: string | null;
 }
@@ -236,6 +237,27 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
         }
       }
 
+      // Red hostile dog beacon tracks the actual pursuit actor, then vanishes on settlement.
+      if (cur.dogThreat) {
+        let [x, y] = toScreen(cur.dogThreat.x, cur.dogThreat.z);
+        const dx = x - r, dy = y - r, range = Math.hypot(dx, dy);
+        if (range > edgeR) { x = r + dx / range * edgeR; y = r + dy / range * edgeR; }
+        ctx.strokeStyle = "#ff8a82";
+        ctx.lineWidth = .9;
+        ctx.globalAlpha = .35 + pulse * .35;
+        ctx.beginPath();
+        ctx.arc(x, y, 7.8 + pulse * 1.4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#ff514d";
+        ctx.strokeStyle = "#3a1113";
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(x, y, 4.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
       // Player heading chevron (always points straight ahead / up)
       ctx.fillStyle = "#f3efe4";
       ctx.strokeStyle = "#171521";
@@ -281,6 +303,7 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
       role="img"
       aria-label={label}
       data-testid="minimap-saigon-live"
+      data-dog-chase={radar.dogThreat ? "true" : undefined}
       className="pointer-events-none relative shrink-0 rounded-full border-2 border-[#f3efe4]/75 bg-[#13121e] shadow-[0_0_0_3px_rgba(0,0,0,0.4),0_6px_22px_rgba(0,0,0,0.65)]"
       style={{ width: size, height: size }}
     >

@@ -1,3 +1,4 @@
+import { CITY_STRAY_ACTOR, getCityStrayPose } from "./cityStrayControl";
 import { CityNpcSunglasses } from "./cityNpcSunglasses";
 import { cityFlyingAnimalScale, cityPetScale } from "./cityWildlifeScale";
 import { updateWildlifeGroupPose, wildlifeGroupSize, type GroupAnimal, type WildlifeGroupPose } from "./cityWildlifeGroups";
@@ -298,7 +299,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
     for (const spot of places) {
       if (spot.x > 244 && !surface.onSurface(spot.x,spot.z,"sidewalk")) continue;
       // This supplied rig faces +X before its parent gets turned to the game convention.
-      const actor = createActor(asset, "q10-stray-dog", 0, software, -Math.PI/2, cityPetScale("stray-dog",spot.shoulder));
+      const actor = createActor(asset, CITY_STRAY_ACTOR, 0, software, -Math.PI/2, cityPetScale("stray-dog",spot.shoulder));
       if (!actor) continue;
       const action = actor.mixer.clipAction(walk).play();
       action.time = spot.phase % walk.duration;
@@ -371,8 +372,19 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       }
 
       for (const {actor, action, spot, phase, radius, stretch} of strays) {
-        actor.root.visible = Math.hypot(spot.x-cameraX,spot.z-cameraZ) < 82;
+        const override = getCityStrayPose(actor.root);
+        actor.root.visible = Math.hypot((override?.x ?? spot.x)-cameraX,(override?.z ?? spot.z)-cameraZ) < 82;
         if (!actor.root.visible) continue;
+        if (override) {
+          actor.root.position.set(override.x, getY(override), override.z);
+          actor.root.rotation.y = override.yaw;
+          // The supplied rig has one in-place paw cycle; speed it up for the
+          // brief pursuit without translating the source skeleton root.
+          action.setEffectiveTimeScale(override.gait === "run" ? 2.2 : 1.05);
+          actor.mixer.update(dt);
+          actor.root.userData.gait = override.gait;
+          continue;
+        }
         // Short stops and unsynchronised loops, all on the park side of the curb.
         const clock = time + phase;
         const cycle = Math.floor(clock / 12);

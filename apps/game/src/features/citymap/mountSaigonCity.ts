@@ -1,0 +1,386 @@
+import { mountCityRiderHelmets } from "./cityRiderHelmets";
+import { addCityWildlife } from "./cityWildlife";
+import { protectBitexcoJunction } from "./bitexcoJunction";
+import { installSaigonDaySky } from "./saigonDaySky";
+import { generateCity } from "./cityGen";
+import { mountCityExtraLots } from "./cityExtraLots";
+import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
+import { mountVinfastShowroom } from "./cityVinfastShowroom";
+import { mountVinfastStaff } from "./cityVinfastStaff";
+import { mountCityShowroom } from "./cityShowroom";
+import { mountCityPetrolimex } from "./cityPetrolimex";
+import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
+import { addCityCrosswalkVisuals, extendTrafficGraph, spawnCityVehicles } from "./cityTraffic";
+import { installCityMotoTurnGuard } from "./cityMotoTurnGuard";
+import { addCityPedestrianPopulation, type CityPedestrianPopulation } from "./cityPedestrians";
+import * as THREE from "three";
+import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
+import { buildCoreWorld } from "./coreWorld";
+import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
+import { createCoreWorldAttachment, type CoreWorldAttachment } from "./coreWorldAttachment";
+import { rightOf } from "../testbus/openworld/world/signalPlacement";
+import { buildIntersectionSignals } from "../testbus/openworld/world/signalBuilder";
+import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
+
+
+export interface SaigonCityOptions {
+  city?: boolean;
+  attachCore?: boolean;
+  chunkMeters?: number;
+  forceHighQuality?: boolean;
+  coreHumans?: boolean;
+  coreBaothu?: boolean;
+  coreNoLife?: boolean;
+  vehicles?: boolean;
+  wildlife?: boolean;
+  onCoreError?: (error: unknown) => void;
+}
+
+/** Add the same expansion to the preview or to Chapter 1's existing external room engine.
+ * The caller retains all camera/input, room targets, narrative callbacks and the only render loop.
+ * An engine owns one mount for its lifetime: dispose this handle immediately before its engine.
+ */
+export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOptions = {}) {
+  let software = false;
+  try {
+    const gl = engine.renderer.getContext();
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const info = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+    software = !options.forceHighQuality && /swiftshader|llvmpipe|software|mesa offscreen/i.test(info);
+  } catch {
+    // The base world can still use a renderer that does not expose diagnostics.
+  }
+
+  const root = new THREE.Group();
+  root.name = "saigon-city-expansion";
+  engine.outdoorRoot.add(root);
+  const previousBounds = engine.cityBounds;
+  const previousSolids = engine.citySolids;
+  const legacySkyline = engine.scene.getObjectByName("hcmc-skyline-horizon");
+  const skylineParent = legacySkyline?.parent;
+  let restoreDaySky: (() => void) | undefined;
+  const coreAttachment: CoreWorldAttachment = createCoreWorldAttachment(root);
+  let cityPopulation: CityPedestrianPopulation | null = null;
+  let wildlife: ReturnType<typeof addCityWildlife> | null = null;
+  let petrolimex: ReturnType<typeof mountCityPetrolimex> = null;
+  let vinfast: ReturnType<typeof mountVinfastShowroom> | null = null;
+  let vinfastStaff: ReturnType<typeof mountVinfastStaff> | null = null;
+  let riderHelmets: ReturnType<typeof mountCityRiderHelmets> | null = null;
+  let restoreMotoTurnGuard: (() => void) | undefined;
+  let showroom: ReturnType<typeof mountCityShowroom> = null;
+  let cityCrosswalks: THREE.Group | null = null;
+  let cancelled = false;
+
+  function dispose() {
+    if (cancelled) return;
+    cancelled = true;
+    petrolimex?.dispose();
+    showroom?.dispose();
+    riderHelmets?.dispose();
+    vinfast?.dispose();
+    vinfastStaff?.dispose();
+    // Wildlife wraps traffic.step after the turn guard; unwind in reverse order.
+    wildlife?.dispose();
+    restoreMotoTurnGuard?.();
+    cityPopulation?.dispose();
+    coreAttachment.dispose();
+    root.removeFromParent();
+    disposeScene(root);
+    root.clear();
+    engine.cityBounds = previousBounds;
+    engine.citySolids = previousSolids;
+    if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
+    restoreDaySky?.();
+  }
+
+  try {
+    const t0 = performance.now();
+    restoreDaySky = installSaigonDaySky(engine.atmosphere.skyMesh);
+    // The nine walkable bounds do not include every hand-built solid. Feed actual engine
+    // colliders into generation as well as road rendering so no procedural building is placed
+    // over an existing district façade, street solid, or the boarding house.
+    const mapSolidRects = [
+      ...engine.boardingHouse.solidsGround,
+      ...engine.boardingHouse.solidsUpper,
+      ...engine.street.solids,
+      ...engine.districts.solids,
+    ]
+      .filter((solid) => solid.x1 - solid.x0 >= 3.5 && solid.z1 - solid.z0 >= 3.5)
+      .map(({ x0, x1, z0, z1 }) => ({ x0, x1, z0, z1 }));
+    const city = generateCity(undefined, { realWorld: true, protectedSolidRects: mapSolidRects });
+    const coreEnabled = Boolean(city.core.streetId && options.attachCore !== false);
+    // Share map colliders with road rendering too, plus the attached core houses from their
+    // canonical lot plan. CityGen separately reserves the full core footprint for its anchor pass.
+    const protectedSolidRects = [
+      ...mapSolidRects,
+      ...(coreEnabled ? coreWorldBuildingFootprints(city.core.x, city.core.z) : []),
+    ];
+    const cityEnabled = options.city !== false;
+    const layer = cityEnabled
+      ? addCityLayer(engine.scene, city, {
+          software,
+          chunkMeters: resolveCityChunkMeters(options.chunkMeters),
+          parent: root,
+          protectedSolidRects,
+          coreAttached: coreEnabled,
+          reserveVinfastShowroom: true,
+          onParkPropMounted: (footprint) => { if (!cancelled) engine.citySolids.push(footprint); },
+        })
+      : {
+          surface: null,
+          vinfastSiteReady: false,
+          rejectedUtilitySites: [],
+          medianSolids: [],
+          poleSolids: [],
+          medianSegments: 0,
+          medianLengthM: 0,
+          chunks: 0,
+          trees: 0,
+          corridorTrees: 0,
+          furnitureModels: 0,
+          wind: null,
+          lightSpecs: [],
+          update() {},
+        };
+    layer.update(
+      engine.camera.position.x,
+      engine.camera.position.z,
+      engine.atmosphere.state.nightFactor,
+      engine.atmosphere.state.wetness,
+    );
+    // Vòng chân trời giả của map chuẩn (11 cụm tháp tối + tấm nền 880 m) thay cho thành phố ở
+    // phía xa khi map đứng một mình ở `/testbus`. Ở đây thành phố thật đã có, để nguyên thì mười
+    // một khối đen mọc giữa phố (đúng lỗi đã thấy trong ảnh kiểm tra của `/saigon` bản cũ).
+    if (cityEnabled) {
+      legacySkyline?.removeFromParent();
+      // MỞ KHOÁ BIÊN GIỚI: map chuẩn chỉ cho đi trong 9 vùng dựng tay, bước ra là bị đẩy lại.
+      // Nhà và dải phân cách cao đều thành vật cản trong cùng collision pass của engine.
+      engine.cityBounds = { x0: city.frame.x0, x1: city.frame.x1, z0: city.frame.z0, z1: city.frame.z1 };
+      const buildingSolids = city.buildings
+        .filter((b) => !b.walkable)
+        .map((b) => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 }));
+      engine.citySolids = [
+        ...buildingSolids,
+        ...mapSolidRects,
+        ...(coreEnabled ? protectedSolidRects.slice(mapSolidRects.length) : []),
+        ...layer.medianSolids,
+        ...layer.poleSolids,
+      ];
+    }
+    if (layer.surface) {
+      const registerLotSolid = (rect: { x0:number; x1:number; z0:number; z1:number }) => {
+        if (!cancelled) engine.citySolids.push(rect);
+      };
+      petrolimex = mountCityPetrolimex(root, city, layer.surface, software, protectedSolidRects, registerLotSolid);
+      if (layer.vinfastSiteReady) {
+        vinfast = mountVinfastShowroom(root, engine.scene, software, registerLotSolid);
+        vinfastStaff = mountVinfastStaff(root, layer.surface, software);
+      }
+      showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid);
+      mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
+    }
+    const cityBuildingSolidCount = cityEnabled ? city.buildings.filter((b) => !b.walkable).length : 0;
+    engine.renderer.shadowMap.needsUpdate = true;
+
+
+    // Cắm lại khu phố đang chơi được của game vào đúng khoảng đất `city.core` đã chừa sẵn.
+    // `onWorldReady` cho phần nhà/đường hiện ra sớm; người, xe và props hoàn thiện sau đó.
+    if (coreEnabled) {
+      const coreBuildStarted = performance.now();
+      const attachment = coreAttachment;
+      void buildCoreWorld(city.core.x, city.core.z, {
+        onWorldReady: (root) => {
+          attachment?.attachRoot(root);
+          if (!cancelled) engine.renderer.shadowMap.needsUpdate = true;
+        },
+        humans: options.coreHumans === true,
+        baothu: options.coreBaothu === true,
+        nolife: options.coreNoLife === true,
+      })
+        .then((world) => {
+          if (cancelled || !attachment) {
+            world.dispose();
+            return;
+          }
+          attachment.attachWorld(world);
+          if (engine) engine.renderer.shadowMap.needsUpdate = true;
+          console.info(
+            "[saigon] khu phố gốc dựng trong",
+            Math.round(performance.now() - coreBuildStarted),
+            "ms ·",
+            world.houses.length,
+            "nhà ·",
+            world.loaded.props,
+            "props",
+          );
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          console.error("[saigon] khu phố gốc không dựng được", err);
+          options.onCoreError?.(err);
+        });
+    }
+
+    // Giao thông thành phố đi vào **cùng** bộ mô phỏng của engine: cùng đèn, cùng luật, cùng
+    // hàng đợi ACC/IDM+ — không phải một vòng lặp xe thứ hai.
+    const extension = cityEnabled
+      ? extendTrafficGraph(engine.traffic.graph, city, { near: { x: 0, z: -60 }, hasAsphalt: layer.surface?.onSurface, hasSidewalk: layer.surface ? (x,z)=>layer.surface!.onSurface(x,z,"sidewalk") : undefined })
+      : {
+          corridors: 0,
+          corridorStreetIds: [],
+          edgeIds: [],
+          intersectionIds: [],
+          signalizedIntersectionIds: [],
+          crosswalkIds: [],
+          bus06Connector: null,
+          d32Connector: null,
+        };
+    if (cityEnabled) protectBitexcoJunction(engine.traffic);
+    const registeredCitySignals = engine.traffic.registerCityIntersections(extension.intersectionIds);
+    if (registeredCitySignals !== extension.signalizedIntersectionIds.length) {
+      console.warn("[saigon] một số nút đèn thành phố không đăng ký được", registeredCitySignals, extension.signalizedIntersectionIds.length);
+    }
+    const citySignalSolids: Array<{ x0: number; x1: number; z0: number; z1: number }> = [];
+    const citySignals = extension.signalizedIntersectionIds.length
+      ? buildIntersectionSignals({
+          graph: engine.traffic.graph,
+          trafficMgr: engine.traffic,
+          intersectionIds: extension.signalizedIntersectionIds,
+          streamer: engine.streamer,
+          solids: citySignalSolids,
+          curbHeight: CURB_HEIGHT,
+          parent: root,
+          onAssetLoaded: (container) => {
+            if (!container.getObjectByName("MastArmSignalGlb")) container.visible = false;
+          },
+        })
+      : null;
+    // The shared builder remains untouched: resolve only generated signal bases
+    // against this district's actual sidewalk and no-build road reservations.
+    if (citySignals && layer.surface) {
+      const surface = layer.surface;
+      const safeSignals: typeof citySignalSolids = [];
+      for (const [index, approach] of citySignals.approaches.entries()) {
+        const original = citySignals.poles[index];
+        const pole = citySignals.groups.get(approach.intersectionId)?.getObjectByName(`signal-${approach.edgeId}`);
+        if (!pole || !original) continue;
+        const right = rightOf(approach.heading);
+        let site: (typeof citySignalSolids)[number] | undefined;
+        // The shared 0.8 m inset assumes the authored, wider pavement. Probe
+        // both sides of that baseline, then check the generated sidewalk exactly.
+        const node = engine.traffic.graph.intersections.get(approach.intersectionId);
+        const halfJunction = node
+          ? (node.center.x - approach.stopLine.x) * approach.heading.dx +
+            (node.center.z - approach.stopLine.z) * approach.heading.dz
+          : 0;
+        // A far-side mast is acceptable only past the junction on the same roadside.
+        const farSide = Math.max(9, 2 * halfJunction + 1.5);
+        const alongOffsets = [0, 0.5, 1, -0.5, 2, 3, -1, 4, 5, 6, 8, 10, 12, 15, 18,
+          -farSide, -farSide - 2, -farSide - 4];
+        for (const back of alongOffsets) {
+          for (const out of [0, -0.15, 0.15, -0.3, 0.3, -0.45, 0.45, -0.6, 0.6, -0.75, 0.9, 1.2, 1.5, 1.8, 2.25, 2.7, 3.2]) {
+            const x = original.x + right.x * out - approach.heading.dx * back;
+            const z = original.z + right.z * out - approach.heading.dz * back;
+            const foot = { x0: x - 0.28, x1: x + 0.28, z0: z - 0.28, z1: z + 0.28 };
+            if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) continue;
+            if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) continue;
+            if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) continue;
+            pole.position.x = x;
+            pole.position.z = z;
+            // The shared GLB is attached asynchronously. Refit its arm and heads
+            // now so shifting a pole does not move the signals away from the lanes.
+            approach.armLength += out;
+            approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
+            site = foot;
+            break;
+          }
+          if (site) break;
+        }
+        if (site) safeSignals.push(site);
+        else pole.removeFromParent();
+      }
+      citySignalSolids.splice(0, citySignalSolids.length, ...safeSignals);
+    }
+    engine.citySolids.push(...citySignalSolids);
+    engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
+      id: `saigon-city-solid:${index}`,
+      x0: solid.x0,
+      x1: solid.x1,
+      z0: solid.z0,
+      z1: solid.z1,
+    })));
+    if (extension.crosswalkIds.length) {
+      cityCrosswalks = addCityCrosswalkVisuals(root, engine.traffic.graph, extension.crosswalkIds, layer.surface?.onSurface);
+    }
+    if (cityEnabled && layer.surface) restoreMotoTurnGuard = installCityMotoTurnGuard(engine.traffic, layer.surface.onSurface);
+    if (cityEnabled) {
+      cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, root, {
+        software,
+        humanPresence: engine.humanPresence,
+      });
+    }
+    if (cityEnabled && layer.surface && options.wildlife !== false) {
+      wildlife = addCityWildlife(root, layer.surface, engine.traffic, software);
+    }
+    if (citySignals || cityCrosswalks) engine.renderer.shadowMap.needsUpdate = true;
+    if (cityEnabled && options.vehicles !== false) {
+      riderHelmets = mountCityRiderHelmets(engine.traffic.vehicles);
+      void spawnCityVehicles(engine.traffic, extension, root, {
+        perEdge: 2,
+        maxVehicles: software ? 160 : 260,
+        isCancelled: () => cancelled,
+      }).catch((err) => console.error("[saigon] xe thành phố lỗi", err));
+    }
+
+    engine.registerOutdoorLightSpecs(layer.lightSpecs);
+    const diagnostics = {
+      buildMs: Math.round(performance.now() - t0),
+      software,
+      trees: layer.trees,
+      corridorTrees: layer.corridorTrees,
+      furnitureModels: layer.furnitureModels,
+      cityChunks: layer.chunks ?? 0,
+      corridors: extension.corridors,
+      signalizedIntersections: citySignals?.groups.size ?? 0,
+      citySolids: engine.citySolids.length,
+      cityBuildingSolids: cityBuildingSolidCount,
+      cityMedianSegments: layer.medianSegments,
+      cityMedianLengthM: layer.medianLengthM,
+      citySignalPoles: citySignalSolids.length,
+      cityRoadEdges: extension.edgeIds.length,
+      cityCrosswalks: extension.crosswalkIds.length,
+      rejectedUtilitySites: layer.rejectedUtilitySites.length,
+      cityPedestrians: cityPopulation?.count ?? 0,
+      get cityVehicles() {
+        return engine.traffic.vehicles.filter((vehicle) => vehicle.id.startsWith("CITY_VEH_")).length;
+      },
+      cityWalkers: cityPopulation?.walkingCount ?? 0,
+      cityGathering: cityPopulation?.gatheringCount ?? 0,
+      bus06ConnectorEdges: extension.bus06Connector?.edgeIds.length ?? 0,
+      bus06ConnectorStreet: extension.bus06Connector?.streetId ?? null,
+    };
+
+    return {
+      city, layer, trafficExtension: extension, diagnostics,
+      update(dt: number, elapsedSeconds: number, rawFrameSeconds = dt) {
+        if (cancelled) return;
+        coreAttachment.update(dt, elapsedSeconds);
+        const { x, z } = engine.camera.position;
+        const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
+        layer.update(x, z, nightFactor, wetness);
+        cityPopulation?.update(dt, x, z);
+        petrolimex?.update(nightFactor, x, z, dt);
+        showroom?.update(x, z);
+        riderHelmets?.update(dt);
+        vinfast?.update(x, z, nightFactor);
+        vinfastStaff?.update(dt, timeOfDay, x, z);
+        wildlife?.update(dt, x, z, Math.min(.2, rawFrameSeconds));
+        if (layer.wind?.uTime) layer.wind.uTime.value = elapsedSeconds;
+      },
+      dispose,
+    };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}

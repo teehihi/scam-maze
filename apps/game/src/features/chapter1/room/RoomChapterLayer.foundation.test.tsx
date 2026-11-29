@@ -94,6 +94,23 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(screen.queryByTestId("resource-evidence")).toBeNull();
   });
 
+  it("credits the optional street encounter through the real room bridge without moving story objectives", () => {
+    const rig = mountLayer();
+    finishIntro();
+    const before = rig.store().getState();
+    expect(rig.bridge.dogEncounterHost.available()).toBe(true);
+    act(() => {
+      expect(rig.bridge.dogEncounterHost.settle("escaped", 180_000)).toBe(180_000);
+    });
+    const after = rig.store().getState();
+    expect(after.resources.cash).toBe(before.resources.cash + 180_000);
+    expect(after.objectives).toEqual(before.objectives);
+    expect(after.resources.timeMinutes).toBe(before.resources.timeMinutes);
+    expect(screen.getByTestId("chapter-cash-gain").textContent?.replace(/[^+0-9]/g, "")).toBe("+180000");
+    expect(rig.bridge.dogEncounterHost.available()).toBe(false);
+    expect(rig.bridge.dogEncounterHost.settle("escaped", 180_000)).toBeNull();
+  });
+
   it("puts cash before settings and opens the task list from the task icon, which clears its mark", () => {
     mountLayer();
     finishIntro();

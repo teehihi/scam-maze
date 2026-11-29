@@ -13,6 +13,7 @@ export interface StoryContextPatch {
   flags?: Record<string, boolean>;
 }
 
+
 /** Structural copy keeps this room-only bridge's import boundary independent of the street module. */
 export interface TransitEvent {
   type: "wait-started" | "bus-at-stop" | "boarded" | "left-bus" | "fare-paid" | "departed" | "passed-stop" | "arrived" | "transfer-complete" | "left-empty";
@@ -21,6 +22,12 @@ export interface TransitEvent {
   stop?: string;
   amount?: number;
   onTime?: boolean;
+}
+
+/** Wallet interface crossing into street play; no street or narrative import. */
+interface RoomDogEncounterHost {
+  available(): boolean;
+  settle(outcome: "escaped" | "bitten", amount: number): number | null;
 }
 
 /**
@@ -35,6 +42,7 @@ export interface RoomStoryHandlers extends Partial<RoomStoryPort> {
   transitSeconds?(): number;
   transitBalance?(): number;
   transitDebit?(amount: number): boolean;
+  dogEncounter?: RoomDogEncounterHost;
   /** A street NPC reply selected by the player; may return the updated story flags synchronously. */
   onStoryReply?(npcId: string, replyId: string): StoryContextPatch | void;
   /** A street NPC conversation opened; may return the updated story flags synchronously. */
@@ -56,6 +64,11 @@ export class RoomStoryBridge implements RoomStoryPort {
       read: () => this.handlers?.transitBalance?.() ?? 0,
       debit: (amount: number) => this.handlers?.transitDebit?.(amount) ?? false,
     },
+  };
+
+  readonly dogEncounterHost: RoomDogEncounterHost = {
+    available: () => this.handlers?.dogEncounter?.available() ?? false,
+    settle: (outcome, amount) => this.handlers?.dogEncounter?.settle(outcome, amount) ?? null,
   };
 
   /** Connects the layer. A second call replaces the first handlers. */

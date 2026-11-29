@@ -196,5 +196,13 @@ const hud: LocaleShape<typeof en> = {
       objectiveCompleted: "Đã hoàn thành mục tiêu: {{objective}}",
     },
   },
+  dogEncounter: {
+    provoke: "Chọc chó hoang",
+    sideChallenge: "Thử thách phụ",
+    warning: "Chó hoang đang đuổi theo bạn!",
+    escapeHint: "Giữ Shift để chạy xa khỏi nó.",
+    escaped: "Bạn đã thoát. +{{amount}} đồng",
+    bitten: "Bạn bị chó cắn. −{{amount}} đồng",
+  },
 };
 export default hud;

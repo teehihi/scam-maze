@@ -75,7 +75,9 @@ export type CoreAction =
   /** Opens a message, email, listing, file or appointment on the phone or laptop. The first time it marks it read. Reading costs no time. */
   | { type: "OPEN_DEVICE_ITEM"; itemId: string }
   /** Uses one action of a device item: reply, pay, travel, apply, submit, call. Costs time and cash as the item says. */
-  | { type: "USE_DEVICE_ITEM"; itemId: string; actionId: string };
+  | { type: "USE_DEVICE_ITEM"; itemId: string; actionId: string }
+  /** Settles the optional Saigon stray dog encounter once; never advances the story. */
+  | { type: "RESOLVE_SAIGON_STRAY_DOG"; outcome: "escaped" | "bitten"; amount: number };
 
 export type CoreActionType = CoreAction["type"];
 

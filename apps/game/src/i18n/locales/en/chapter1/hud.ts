@@ -203,5 +203,13 @@ const hud = {
       objectiveCompleted: "Objective complete: {{objective}}",
     },
   },
+  dogEncounter: {
+    provoke: "Provoke the stray dog",
+    sideChallenge: "Side challenge",
+    warning: "The stray dog is chasing you!",
+    escapeHint: "Hold Shift to sprint out of its reach.",
+    escaped: "You got away. +{{amount}} VND",
+    bitten: "The dog caught you. −{{amount}} VND",
+  },
 };
 export default hud;

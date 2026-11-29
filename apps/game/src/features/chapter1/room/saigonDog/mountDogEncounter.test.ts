@@ -1,0 +1,76 @@
+import { Group, Vector3 } from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mountGameplayDogEncounter, routeOutsideDogInteraction } from "./mountDogEncounter";
+import type { OpenWorldEngine } from "../../../testbus/openworld/world/OpenWorldEngine";
+import { CITY_STRAY_ACTOR, getCityStrayPose } from "../../../citymap/cityStrayControl";
+
+class Playback {
+  static played: string[] = [];
+  private readonly url: string;
+  constructor(url: string) { this.url = url; }
+  play() { Playback.played.push(this.url); return Promise.resolve(); }
+  pause() {}
+  removeAttribute() {}
+}
+afterEach(() => { vi.unstubAllGlobals(); Playback.played = []; });
+
+function fixture() {
+  vi.stubGlobal("Audio", Playback);
+  const outdoorRoot = new Group(), wildlife = new Group(), stray = new Group();
+  wildlife.name = "saigon-wildlife";
+  stray.name = CITY_STRAY_ACTOR;
+  stray.position.set(200, 0, -90);
+  wildlife.add(stray);
+  outdoorRoot.add(wildlife);
+  const engine = {
+    outdoorRoot, feet: new Vector3(202, .1, -90), playing: true, onBus: false,
+    lastSnapshot: null, citySolids: [], hudPrompt: null as string | null, interact: vi.fn(),
+  };
+  const settle = vi.fn((_outcome, amount: number) => amount);
+  const dog = mountGameplayDogEncounter(engine as unknown as OpenWorldEngine, { available: () => true, settle });
+  return { engine, stray, dog, settle };
+}
+
+describe("chapter outside-world dog mount", () => {
+  it("uses main room's actual named stray and routes E only after stock story and bus prompts", () => {
+    const { engine, stray, dog, settle } = fixture();
+    dog.update(.1, true);
+    dog.update(.1, true);
+    expect(Playback.played).toEqual(["/assets/saigon/encounters/stray-dog-bark.mp3"]);
+    expect(dog.hud.canProvoke).toBe(true);
+    for (const prompt of ["[E] Speak to the neighbour", "[E] Board Bus 06", "[E] Open the door"]) {
+      engine.hudPrompt = prompt;
+      routeOutsideDogInteraction(engine, dog);
+      expect(dog.hud.marker).toBeNull();
+    }
+    expect(engine.interact).toHaveBeenCalledTimes(3);
+    engine.hudPrompt = null;
+    routeOutsideDogInteraction(engine, dog);
+    expect(engine.interact).toHaveBeenCalledTimes(3);
+    expect(dog.hud.marker).not.toBeNull();
+    engine.feet.x = 206;
+    dog.update(.1, true);
+    expect(getCityStrayPose(stray)?.gait).toBe("run");
+    engine.feet.x = 221;
+    dog.update(.1, true);
+    expect(dog.hud.marker).toBeNull();
+    expect(dog.hud.result?.outcome).toBe("escaped");
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(Playback.played.filter(url => url.endsWith("escape-cash.mp3"))).toHaveLength(1);
+    dog.dispose();
+    expect(getCityStrayPose(stray)).toBeUndefined();
+  });
+
+  it("moving back into the house out of the chase cancels without granting cash or charging", () => {
+    const { engine, dog, settle } = fixture();
+    dog.update(.1, true);
+    routeOutsideDogInteraction(engine, dog);
+    expect(dog.hud.marker).not.toBeNull();
+    engine.feet.x = 203;
+    dog.update(.1, false);
+    expect(dog.hud.marker).toBeNull();
+    expect(dog.hud.result).toBeNull();
+    expect(settle).not.toHaveBeenCalled();
+    dog.dispose();
+  });
+});

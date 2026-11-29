@@ -296,3 +296,44 @@ input, textarea, [contenteditable="true"] {
 @keyframes game-caret-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
 .game-caret { animation: game-caret-blink 1s step-end infinite; }
 @media (prefers-reduced-motion: reduce) { .game-caret { animation: none; } }
+
+/* Rewards update the real balance immediately; this only animates its presentation. */
+.chapter-cash-gain-outline {
+  position: absolute;
+  inset: -5px -8px;
+  border: 1px solid #7efba5;
+  border-radius: 7px;
+  box-shadow: 0 0 18px rgb(56 232 123 / 68%), inset 0 0 10px rgb(56 232 123 / 21%);
+  animation: chapter-cash-rim 900ms ease-out both;
+}
+.chapter-cash-gain-number { animation: chapter-cash-roll 780ms ease-out both; }
+.chapter-cash-gain-delta {
+  position: absolute;
+  right: 0;
+  top: 112%;
+  color: #80ffa9;
+  font-size: 1.1rem;
+  font-weight: 800;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px #06150c, 0 0 10px rgb(50 236 110 / 56%);
+  animation: chapter-cash-rise 1100ms ease-out both;
+}
+@keyframes chapter-cash-rim {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes chapter-cash-roll {
+  0% { scale: 1; }
+  20%, 62% { scale: 1.2; color: #a0ffb5; text-shadow: 0 0 9px #46da7d; }
+  100% { scale: 1; }
+}
+@keyframes chapter-cash-rise {
+  0% { transform: translateY(8px); opacity: 0; }
+  17% { opacity: 1; }
+  60% { opacity: 0.9; }
+  100% { transform: translateY(-13px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapter-cash-gain-outline, .chapter-cash-gain-number, .chapter-cash-gain-delta { animation: none; }
+}

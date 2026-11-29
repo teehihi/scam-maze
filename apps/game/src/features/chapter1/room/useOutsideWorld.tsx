@@ -13,6 +13,10 @@ import type { GameLocale } from "@scammaze/shared-types";
 import { useGameLocale } from "../../../i18n";
 import { mission02VoiceUrl } from "../voice/mission02Voice";
 import { lineVoiceKey, playLineVoice, stopLineVoice, subscribeLineVoice } from "../device/lineVoice";
+import { useTranslation } from "react-i18next";
+import { formatNumber } from "../../../i18n/format";
+import type { DogEncounterHud } from "./saigonDog/dogEncounter";
+
 
 export interface OutsideWorldState {
   /** The street is live around the room (the door can open onto it). */
@@ -29,6 +33,7 @@ export interface OutsideWorldState {
   weather?: WeatherPreset | null;
   /** Live Saigon GPS radar payload while outdoors (replaces indoor "No Signal" minimap). */
   radar?: SaigonRadarData | null;
+  dog?: DogEncounterHud | null;
   /** Active street Story NPC conversation when talking outside. */
   storyDialogue: ActiveStoryNpcDialogue | null;
   /** Ambient street callout when passing near a Story NPC. */
@@ -49,6 +54,7 @@ const IDLE: OutsideWorldState = {
   district: null,
   weather: null,
   radar: null,
+  dog: null,
   storyDialogue: null,
   ambientBark: null,
   crowdReaction: null,
@@ -66,6 +72,7 @@ export function useOutsideWorld(
   onStoryReply?: (npcId: string, replyId: string) => Partial<StoryNpcRuntimeContext> | void,
   onStoryStart?: (npcId: string) => Partial<StoryNpcRuntimeContext> | void,
   transitHost?: OutsideWorldHooks["transitHost"],
+  dogEncounterHost?: OutsideWorldHooks["dogEncounterHost"],
 ): OutsideWorldState {
   const [state, setState] = useState<OutsideWorldState>(IDLE);
   const handleRef = useRef<OutsideWorldHandle | null>(null);
@@ -74,6 +81,8 @@ export function useOutsideWorld(
   // The route lives longer than any render, so the handler is read through a ref.
   const transitHostRef = useRef(transitHost);
   transitHostRef.current = transitHost;
+  const dogEncounterHostRef = useRef(dogEncounterHost);
+  dogEncounterHostRef.current = dogEncounterHost;
   const transitRef = useRef(onTransit);
   transitRef.current = onTransit;
   const storyReplyRef = useRef(onStoryReply);
@@ -99,7 +108,7 @@ export function useOutsideWorld(
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void attachOutsideWorld(engine, {
-        onSnapshot: (snap, outdoors) => {
+        onSnapshot: (snap, outdoors, dog) => {
           setState((prev) => {
             const prompt = outdoors ? snap.prompt : null;
             const zone = outdoors ? snap.zone : null;
@@ -114,6 +123,7 @@ export function useOutsideWorld(
                   headingDeg: snap.headingDeg,
                   busPosition: snap.busPosition,
                   npcBlips: snap.npcBlips,
+                  dogThreat: dog?.marker,
                   zone: snap.zone,
                   district: snap.district,
                 }
@@ -140,6 +150,7 @@ export function useOutsideWorld(
               district,
               weather,
               radar,
+              dog: outdoors ? dog ?? null : null,
               storyDialogue,
               ambientBark,
               crowdReaction,
@@ -147,6 +158,7 @@ export function useOutsideWorld(
           });
         },
         transitHost: transitHostRef.current,
+        dogEncounterHost: dogEncounterHostRef.current,
         onTransit: (event) => transitRef.current?.(event),
         onStoryReply: (npcId, replyId) => storyReplyRef.current?.(npcId, replyId) ?? undefined,
         onStoryStart: (npcId) => storyStartRef.current?.(npcId) ?? undefined,
@@ -291,10 +303,13 @@ export function useStreetVoice(
 
 /** Street prompt, cinematic district arrival banner, ambient/bump whispers, and cinema Story NPC dialogue while outside. */
 export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudProps) {
+  const { t } = useTranslation("chapter1");
   const language = useGameLocale();
   const locale: GameLocale = language === "vi" ? "vi" : "en";
   useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice);
   if (!state.outdoors) return null;
+  const dog = state.dog;
+  const prompt = state.prompt ?? (dog?.canProvoke ? `[E] ${t("dogEncounter.provoke")}` : null);
   return (
     <div className="pointer-events-none absolute inset-0 z-[40]" data-testid="outside-hud">
       {/* Smooth GTA/RDR2-style location arrival banner (auto-fades cleanly after ~3.8s) */}
@@ -306,8 +321,27 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
       />
 
       {/* Unified tactile keycap interaction prompt (never overlaps door prompt or dialogue) */}
-      {state.prompt && !state.storyDialogue && !suppressPrompt && (
-        <StreetActionPrompt prompt={state.prompt} />
+      {prompt && !state.storyDialogue && !suppressPrompt && <StreetActionPrompt prompt={prompt} />}
+
+      {!state.storyDialogue && (dog?.marker || dog?.result) && (
+        <aside
+          data-testid="saigon-dog-notice"
+          data-phase={dog.marker ? "chasing" : dog.result?.outcome}
+          aria-live="polite"
+          className={`absolute rounded border-l-2 bg-[#17121c]/90 px-4 py-3 shadow-xl backdrop-blur-sm ${dog.marker
+            ? "left-1/2 top-[15%] w-[min(26rem,88vw)] -translate-x-1/2 border-red-400"
+            : `bottom-[clamp(2rem,8vh,5.5rem)] right-[clamp(1rem,3vw,2.5rem)] max-w-[min(19rem,84vw)] ${dog.result?.outcome === "bitten" ? "border-red-400" : "border-emerald-400"}`}`}
+        >
+          <div className="font-menu text-[10px] font-bold uppercase tracking-[0.22em] text-[#d7bfd9]">
+            {t("dogEncounter.sideChallenge")}
+          </div>
+          <div className="mt-1 font-menu text-sm font-semibold text-[#fff7eb]">
+            {dog.marker ? t("dogEncounter.warning") : t(dog.result?.outcome === "escaped" ? "dogEncounter.escaped" : "dogEncounter.bitten", {
+              amount: formatNumber(locale, dog.result?.amount ?? 0),
+            })}
+          </div>
+          {dog.marker && <div className="mt-0.5 text-xs text-[#e3cccf]">{t("dogEncounter.escapeHint")}</div>}
+        </aside>
       )}
 
       {/* Cinema dialogue, player-line echo, speaking cadence, and pedestrian bump whispers */}
