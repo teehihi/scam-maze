@@ -546,7 +546,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               cityPopulation?.update(dt, engine.camera.position.x, engine.camera.position.z);
               petrolimex?.update(engine.atmosphere.state.nightFactor);
               showroom?.update(engine.camera.position.x, engine.camera.position.z);
-              riderHelmets?.update(dt, engine.camera.position.x, engine.camera.position.z);
+              riderHelmets?.update(dt);
               vinfast?.update(engine.camera.position.x, engine.camera.position.z, engine.atmosphere.state.nightFactor);
               wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z, Math.min(.2, frameDelta / 1000));
             }

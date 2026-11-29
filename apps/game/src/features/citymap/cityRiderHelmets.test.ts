@@ -1,6 +1,7 @@
 import * as T from "three";
 import { describe, expect, it } from "vitest";
-import { cityRiderHelmetHead, CITY_RIDER_HELMET } from "./cityRiderHelmets";
+import { createCityHalfHelmet } from "./cityHalfHelmetModel";
+import { cityRiderHelmetHead, CITY_RIDER_HELMET, mountCityRiderHelmets } from "./cityRiderHelmets";
 
 function agent(id:string, category:"moto"|"car"="moto", name="mixamorigHead") {
   const root=new T.Group(), chassis=new T.Group(), crew=new T.Group(), head=new T.Bone();
@@ -15,7 +16,7 @@ describe("Saigon rider helmet eligibility",()=>{
     expect(cityRiderHelmetHead(agent("CITY-CAR","car"))).toBeNull();
   });
   it("preserves Grab, Long Q9 and Báo Thủ and never adds a second helmet",()=>{
-    for(const id of ["GRAB_3","DIST_LONG_Q9","BAOTHU","bao-thu"]){
+    for(const id of ["GRAB_3","DIST_LONG_Q9","BAOTHU","bao-thu","NINJA_BLACK"]){
       expect(cityRiderHelmetHead(agent(id))).toBeNull();
     }
     const bike=agent("CITY-MOTO");
@@ -27,4 +28,22 @@ describe("Saigon rider helmet eligibility",()=>{
     bike.rig.chassis.clear();
     expect(cityRiderHelmetHead(bike)).toBeNull();
   });
+});
+
+it("fits all streamed ordinary riders regardless of camera distance, without duplicating hats",()=>{
+  const fleet=Array.from({length:14},(_,i)=>({...agent(`MOTO-${i}`),x:500+i,z:300}));
+  const mount=mountCityRiderHelmets(fleet as unknown as Parameters<typeof mountCityRiderHelmets>[0]);
+  for(let i=0;i<9;i++)mount.update(.1);
+  expect(fleet.every(unit=>unit.head.children.filter(c=>c.name===CITY_RIDER_HELMET).length===1)).toBe(true);
+  mount.dispose();
+  expect(fleet.every(unit=>unit.head.children.length===0)).toBe(true);
+});
+
+it("uses a compact shell with optional short peak",()=>{
+  const plain=createCityHalfHelmet("#333333",false), visor=createCityHalfHelmet("#ffffff",true);
+  plain.computeBoundingBox();visor.computeBoundingBox();
+  expect(plain.boundingBox!.max.y).toBeLessThan(.125);
+  expect(visor.boundingBox!.max.z-plain.boundingBox!.max.z).toBeGreaterThan(.02);
+  expect(visor.boundingBox!.max.z).toBeLessThan(.19);
+  plain.dispose();visor.dispose();
 });
