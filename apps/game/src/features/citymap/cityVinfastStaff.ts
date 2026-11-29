@@ -10,6 +10,8 @@ import {
 export const VINFAST_STAFF_OPEN_HOUR = 8;
 // Atmosphere's normal cycle advances 1.6 game minutes per real second.
 const GAME_MINUTES_PER_SECOND = 1.6;
+// Calibrated to the authored stance: .298 model meters × (1.66 / 1.16) ÷ .54.
+const WALK_CYCLE_METERS = .79;
 const STAFF_ASSET = "saigon/showroom/vinfast-sales.glb";
 const PAVEMENT_Y = .160;
 const FRONT_WALK_Z = -67.28;
@@ -219,7 +221,7 @@ export function mountVinfastStaff(parent: T.Object3D, surface: CitySurface, soft
         staff.talk?.setEffectiveWeight(talkWeight);
         staff.idle.setEffectiveWeight(Math.max(0,1-staff.walkMix-talkWeight));
         staff.walk.setEffectiveWeight(staff.walkMix);
-        staff.walk.setEffectiveTimeScale(person.speed / (.8 * person.scale));
+        staff.walk.setEffectiveTimeScale(person.speed * staff.walk.getClip().duration / (WALK_CYCLE_METERS * person.scale));
         staff.mixer.update(dt);
       }
     },

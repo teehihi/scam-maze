@@ -2,7 +2,13 @@
 
 The Vario and Vision meshes and PBR textures were supplied by the project owner for use in Saigon. Their Blender exports do not embed a third-party license. This file does not relicense the supplied artwork.
 
-These browser GLBs use reduced geometry, smaller WebP textures and Meshopt compression. Each has one body draw and two wheel draws with independent axle pivots. They are centred on the road, face +Z and use metre units. The source files are not included.
+These browser GLBs use UV- and normal-aware mesh reduction, smaller WebP textures and
+Meshopt compression. The front shells, fenders and their thin hardware have higher
+detail budgets. Double-sided rendering and the specular settings from the original
+materials are carried through; simplification must not stitch across the packed UV atlas.
+Each model has one body draw and two wheel draws with independent axle pivots. The
+Vision's forks are kept on the body. Both models face +Z and use metre units.
+The source files are not included.
 
 To regenerate with the original owner-supplied `vario.glb` and `vision.glb`:
 

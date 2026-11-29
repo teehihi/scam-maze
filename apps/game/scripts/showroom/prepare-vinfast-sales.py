@@ -88,6 +88,25 @@ rest={b.name:b.matrix_local.copy() for b in armature.bones}
 fps=24
 bpy.context.scene.render.fps=fps
 rig.animation_data_create()
+# Half the cycle is offset between feet. Keep the shoe centers nearly on a
+# single track, but leave room for the heel meshes to pass without clipping.
+WALK_STANCE=.54
+WALK_HALF_TRAVEL=.149
+
+def walk_feet(phase, sign):
+    if phase < WALK_STANCE:
+        step=phase/WALK_STANCE
+        return Vector((sign*.036, WALK_HALF_TRAVEL*(2*step-1), .092)), .035*smooth(.80,1,step)-.03*(1-smooth(0,.28,step))
+    step=(phase-WALK_STANCE)/(1-WALK_STANCE)
+    lift=math.sin(math.pi*step)
+    # Keep heel clearance low. The knee follows the swing without drawing
+    # the whole leg up when the next heel is about to strike.
+    return Vector((sign*(.036+.007*lift), WALK_HALF_TRAVEL*(1-2*smooth(0,1,step)), .092+.011*lift)), .035*(1-step)-.03*step
+
+WALK_THIGH=math.dist((.103,.006,.593),(.092,.002,.376))
+WALK_SHIN=math.dist((.092,.002,.376),(.111,.002,.091))
+WALK_REACH=WALK_THIGH+WALK_SHIN-.00009
+
 def build_action(label,length):
     action=bpy.data.actions.new(label)
     rig.animation_data.action=action
@@ -96,51 +115,53 @@ def build_action(label,length):
         a=2*math.pi*t
         walking=label=="Walk"
         talking=label=="Talk"
-        sway=.011*math.cos(a) if walking else .002*math.sin(a)
-        drop=-.046-.012*math.cos(2*a) if walking else -.011+.0017*math.sin(2*a)
+        sway=.004*math.sin(a) if walking else .002*math.sin(a)
+        drop=-.011+.0017*math.sin(2*a)
+        hip_forward=0
+        if walking:
+            feet={sign:walk_feet((t+(0 if sign==1 else .5))%1,sign) for sign in (1,-1)}
+            # Keep the pelvis centered between both feet as the weight transfers.
+            # Otherwise the trailing foot can pull the pelvis low and bend the
+            # other knee when the leading heel hits the floor.
+            hip_forward=(feet[1][0].y+feet[-1][0].y)*.5-.006
+            max_hip=[]
+            for sign,(ankle,_) in feet.items():
+                dx=ankle.x-(sign*.103+sway)
+                dy=ankle.y-(.006+hip_forward)
+                max_hip.append(ankle.z+math.sqrt(max(0,WALK_REACH**2-dx*dx-dy*dy)))
+            drop=min(max_hip)-.593
         world={}
         angles={}
         yaw={}
-        translations={"Hips":Vector((sway,0,drop))}
-        angles["Spine"]=Vector((0,-.09,1)) if walking else Vector((.016*math.cos(a),-.015,1))
-        angles["Chest"]=Vector((.022*math.sin(a),-.043,1))
-        yaw["Chest"]=(.12 if walking else .055)*math.sin(a)
-        yaw["Head"]=(-.066 if walking else (.12 if talking else .075))*math.sin(a+.45)
+        translations={"Hips":Vector((sway,hip_forward,drop))}
+        angles["Spine"]=Vector((0,-.006,1)) if walking else Vector((.016*math.cos(a),-.015,1))
+        angles["Chest"]=Vector((.011*math.sin(a),-.008,1)) if walking else Vector((.022*math.sin(a),-.043,1))
+        yaw["Chest"]=(.037 if walking else .055)*math.sin(a)
+        yaw["Head"]=(-.026 if walking else (.12 if talking else .075))*math.sin(a+.45)
         for side,s in [("L",1),("R",-1)]:
             phase=(t+(0 if s==1 else .5))%1
             vx=math.sin(2*math.pi*phase)
             # Preserve the stride gestures, but keep both hands at the skirt seams
             # during standing/ambient conversation instead of raising a wrist.
-            f=(-.025+.42*vx) if walking else -.038
-            angles["Arm"+side]=Vector((s*(.17 if walking else .125),f,-1))
-            fore=f-.18-.07*abs(vx) if walking else -.092
-            angles["ForeArm"+side]=Vector((s*(.06 if walking else .026),fore,-1))
+            f=(-.025+.13*vx) if walking else -.038
+            angles["Arm"+side]=Vector((s*(.12 if walking else .125),f,-1))
+            fore=f-.075-.015*abs(vx) if walking else -.092
+            angles["ForeArm"+side]=Vector((s*.026,fore,-1))
             angles["Hand"+side]=angles["ForeArm"+side].copy()
             if not walking:
                 angles["Hand"+side]=Vector((s*.025,-.016,-1))
             if walking:
-                if phase < .63:
-                    step=phase/.63
-                    stride=-.177+.372*step
-                    lift=.008
-                    pitch=.17*smooth(.74,1,step)-.13*(1-smooth(0,.36,step))
-                else:
-                    step=(phase-.63)/.37
-                    stride=.195-.372*smooth(0,1,step)
-                    lift=.008+.100*math.sin(math.pi*step)**1.2
-                    pitch=.17*(1-step)-.13*step
+                ankle,pitch=feet[s]
+                ll,rr=WALK_THIGH,WALK_SHIN
             else:
-                stride=.0025
-                lift=0
-                pitch=0
-            hip=Vector((s*.103+sway,.006,.593+drop))
-            ankle=Vector((s*(.111 if walking else .045),stride,.091+lift))
+                ankle,pitch=Vector((s*.045,.0025,.091)),0
+                ll,rr=.218,.286
+            hip=Vector((s*.103+sway,.006+hip_forward,.593+drop))
             v=ankle-hip
-            d=min(v.length,.499 if walking else .502)
+            d=min(v.length,WALK_REACH if walking else .502)
             v.normalize()
             plane=Vector((0,-1,0))
             plane=(plane-v*plane.dot(v)).normalized()
-            ll,rr=.218,.286
             projection=(ll*ll-rr*rr+d*d)/(2*d)
             knee=hip+v*projection+plane*math.sqrt(max(.000001,ll*ll-projection**2))
             angles["Thigh"+side]=knee-hip

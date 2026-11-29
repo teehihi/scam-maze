@@ -1,6 +1,6 @@
 /**
  * Prepare owner-supplied Vario/Vision scans for the Saigon runtime.
- *   node apps/game/scripts/optimize-saigon-scooters.cjs /path/to/source-directory
+ *   node apps/game/scripts/optimize-saigon-scooters.cjs /path/to/source-directory [vario|vision]
  *
  * The Blender exports have anonymous meshes and all pivots at the origin. After
  * rebuilding in metres (+Y up, +Z forward, tire contact on Y=0), each bike has
@@ -9,18 +9,34 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { Document, NodeIO } = require("@gltf-transform/core");
-const { ALL_EXTENSIONS, EXTTextureWebP } = require("@gltf-transform/extensions");
+const { ALL_EXTENSIONS, EXTTextureWebP, KHRMaterialsSpecular } = require("@gltf-transform/extensions");
 const { compactPrimitive, dedup, meshopt, prune } = require("@gltf-transform/functions");
 const { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } = require("meshoptimizer");
 const sharp = require("sharp");
 
 const MODELS = {
-  vario: { front: "part_6", rear: "part_4", length: 1.90 },
-  vision: { front: "part_9", rear: "part_11", length: 1.87, frontTire: { axle: [0.002, 0.1425, 0.399], halfWidth: 0.032, radius: 0.146 } },
+  vario: {
+    front: "part_6", rear: "part_4", length: 1.90,
+    fidelity: {
+      // Main painted shell carries the aero creases and both Y-shaped lamps.
+      // Mirrors, grips and front fender also have fine UV seams on thin panels.
+      targets: { part_0: 900, part_1: 1800, part_2: 650, part_3: 650,
+        part_7: 900, part_8: 650, part_11: 16000, part_15: 650 },
+      limitTriangles: 52_000,
+    },
+  },
+  vision: {
+    front: "part_9", rear: "part_11", length: 1.87,
+    frontTire: { axle: [0.002, 0.1425, 0.399], halfWidth: 0.032, radius: 0.146 },
+    fidelity: {
+      targets: { part_0: 750, part_1: 750, part_2: 650, part_4: 650,
+        part_5: 1600, part_10: 14000 },
+      limitTriangles: 46_000,
+    },
+  },
 };
 const OUT = path.resolve(__dirname, "../public/assets/saigon/scooters");
-const MAX_BYTES = 650_000;
-const MAX_TRIANGLES = 22_000;
+const MAX_BYTES = 950_000;
 
 function rawBounds(parts) {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
@@ -78,26 +94,27 @@ function preparePrimitive(prim, target, error) {
     attrs.set(U.subarray(i * 2, i * 2 + 2), i * 5 + 3);
   }
   // Authored PBR atlas UVs and the normals are strong preservation constraints.
-  let [out] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, attrs, 5, [0.18, 0.18, 0.18, 0.28, 0.28], null, target * 3, error, ["Prune"]);
-  if (out.length > target * 3.45) {
-    const [fallback] = MeshoptSimplifier.simplifySloppy(I, P, 3, null, target * 3, error);
-    if (fallback.length > 0 && fallback.length < out.length) out = fallback;
-  }
+  // Never fall back to a position-only simplifier here. Dense atlas islands for
+  // matching paint, lights, tires and trim can share a tiny 3D neighborhood, so
+  // matching the silhouette without considering UVs creates striped polygons.
+  const [out] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, attrs, 5,
+    [0.35, 0.35, 0.35, 1.15, 1.15], null, target * 3, error, []);
   if (out.length < 3) throw new Error("Unexpected empty simplified scooter part");
   if (process.env.DEBUG_SIMPLIFY) console.log(prim.getIndices().getCount() / 3, target, out.length / 3);
   prim.getIndices().setArray(out);
   compactPrimitive(prim);
 }
 
-function buildDraw(doc, buffer, material, parts, name, bikeOffset, scale, pivot) {
+function buildDraw(doc, buffer, material, parts, name, bikeOffset, scale, pivot, fidelity, sourceNames) {
   const arrays = { position: [], normal: [], uv: [], index: [] };
   for (const part of parts) {
     const prim = part.listPrimitives()[0];
     const tris = prim.getIndices().getCount() / 3;
-    const target = name.startsWith("Wheel_")
+    const authoredTarget = fidelity.targets[sourceNames.get(part)];
+    const target = authoredTarget ?? (name.startsWith("Wheel_")
       ? 1200
-      : Math.round(Math.max(230, Math.min(4400, tris * 0.005)));
-    preparePrimitive(prim, target, 0.065);
+      : Math.round(Math.max(230, Math.min(4400, tris * 0.005))));
+    preparePrimitive(prim, target, authoredTarget ? 0.024 : 0.065);
     const P = prim.getAttribute("POSITION").getArray();
     const N = prim.getAttribute("NORMAL").getArray();
     const U = prim.getAttribute("TEXCOORD_0").getArray();
@@ -133,6 +150,7 @@ async function optimize(io, source, model, spec) {
     throw new Error("Source layout changed; check mesh part IDs and axes before exporting");
   }
   const all = parts.map((node) => node.getMesh());
+  const sourceNames = new Map(parts.map(node => [node.getMesh(), node.getName()]));
   const frontSource = parts.find(node => node.getName() === spec.front)?.getMesh();
   const rear = parts.find(node => node.getName() === spec.rear)?.getMesh();
   if (!frontSource || !rear) throw new Error("Cannot identify both authored wheel meshes");
@@ -148,30 +166,38 @@ async function optimize(io, source, model, spec) {
     .setMetallicFactor(originMaterial.getMetallicFactor())
     .setRoughnessFactor(originMaterial.getRoughnessFactor())
     .setNormalScale(originMaterial.getNormalScale());
+  material.setDoubleSided(originMaterial.getDoubleSided());
+  const originalSpecular = originMaterial.getExtension("KHR_materials_specular");
+  if (originalSpecular) {
+    const ext = doc.createExtension(KHRMaterialsSpecular);
+    material.setExtension("KHR_materials_specular", ext.createSpecular()
+      .setSpecularFactor(originalSpecular.getSpecularFactor())
+      .setSpecularColorFactor([...originalSpecular.getSpecularColorFactor()]));
+  }
   const addTexture = async (original, cap, quality) => {
     const image = await sharp(original.getImage()).resize({ width: cap, height: cap, fit: "inside", withoutEnlargement: true }).webp({ quality, effort: 5 }).toBuffer();
     return doc.createTexture(original.getName()).setImage(image).setMimeType("image/webp");
   };
   doc.createExtension(EXTTextureWebP).setRequired(true);
-  material.setBaseColorTexture(await addTexture(originMaterial.getBaseColorTexture(), 1024, 83));
-  material.setNormalTexture(await addTexture(originMaterial.getNormalTexture(), 512, 78));
-  material.setMetallicRoughnessTexture(await addTexture(originMaterial.getMetallicRoughnessTexture(), 512, 80));
+  material.setBaseColorTexture(await addTexture(originMaterial.getBaseColorTexture(), 1024, 90));
+  material.setNormalTexture(await addTexture(originMaterial.getNormalTexture(), 512, 89));
+  material.setMetallicRoughnessTexture(await addTexture(originMaterial.getMetallicRoughnessTexture(), 512, 87));
   const scene = doc.createScene(model);
   doc.getRoot().setDefaultScene(scene);
   const body = all.filter(m => m !== frontSource && m !== rear);
   const [front, fork] = spec.frontTire ? splitFrontTire(input, frontSource, spec.frontTire) : [frontSource];
   if (fork) body.push(fork);
-  scene.addChild(buildDraw(doc, buffer, material, body, "Body", offset, scale, [0, 0, 0]));
+  scene.addChild(buildDraw(doc, buffer, material, body, "Body", offset, scale, [0, 0, 0], spec.fidelity, sourceNames));
   for (const [name, wheel] of [["Wheel_Front", front], ["Wheel_Rear", rear]]) {
     const mid = name === "Wheel_Front" && spec.frontTire ? spec.frontTire.axle : rawBounds([wheel]).mid;
     const axle = mid.map((x, i) => (x - offset[i]) * scale);
-    scene.addChild(buildDraw(doc, buffer, material, [wheel], name, offset, scale, axle));
+    scene.addChild(buildDraw(doc, buffer, material, [wheel], name, offset, scale, axle, spec.fidelity, sourceNames));
   }
 
   await doc.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: "high" }));
   const tris = doc.getRoot().listMeshes().reduce((n, m) => n + m.listPrimitives()[0].getIndices().getCount() / 3, 0);
   const file = await io.writeBinary(doc);
-  if (file.length > MAX_BYTES || tris > MAX_TRIANGLES) throw new Error(`Runtime budget exceeded: ${file.length} bytes, ${tris} triangles`);
+  if (file.length > MAX_BYTES || tris > spec.fidelity.limitTriangles) throw new Error(`Runtime budget exceeded: ${file.length} bytes, ${tris} triangles`);
   fs.writeFileSync(path.join(OUT, model + ".glb"), file);
   console.log(`${model}: ${fs.statSync(source).size} -> ${file.length} bytes; ${before} -> ${tris} triangles; normalize=${scale.toFixed(4)} offset=${offset.map(x => x.toFixed(4))}`);
 }
@@ -185,5 +211,9 @@ async function optimize(io, source, model, spec) {
     "meshopt.decoder": MeshoptDecoder,
   });
   fs.mkdirSync(OUT, { recursive: true });
-  for (const [name, spec] of Object.entries(MODELS)) await optimize(io, path.join(input, name + ".glb"), name, spec);
+  const only = process.argv[3];
+  if (only && !MODELS[only]) throw new Error(`Unknown scooter variant "${only}"`);
+  for (const [name, spec] of Object.entries(MODELS)) {
+    if (!only || only === name) await optimize(io, path.join(input, name + ".glb"), name, spec);
+  }
 })().catch(err => { console.error(err); process.exitCode = 1; });
