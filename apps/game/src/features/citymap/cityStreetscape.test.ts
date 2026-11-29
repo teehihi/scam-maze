@@ -44,7 +44,11 @@ describe("Saigon street details use the live surface", () => {
     expect(park.models.filter((model) => model.kind === "park-bench")).toHaveLength(4);
     expect(park.models.filter((model) => model.kind === "street-lamp")).toHaveLength(5);
     expect(park.solids.every((r) => !surface.intersectsReservation(r))).toBe(true);
-    expect(park.paths.filter((r) => r.z + r.sz / 2 > -86.4)).toHaveLength(2);
+    const entries = park.paths.flat().filter(([,z]) => z > -86.4);
+    expect(entries.some(([x]) => x < 192)).toBe(true);
+    expect(entries.some(([x]) => x > 236)).toBe(true);
+    expect(park.paths.some((poly) => poly.length > 12)).toBe(true);
+    expect(park.beds).toHaveLength(5);
     const plantings = medianPlantings(mesh.medians.slice(0, 5), false);
     expect(plantings.length).toBeGreaterThan(10);
     expect(plantings.every((p) => p.scale < 0.15 && mesh.medianSolids.some((r) =>

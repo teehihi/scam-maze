@@ -8,3 +8,5 @@ The following v1 LOD1 models are by tevy and released under [CC0 1.0](https://cr
 - [Street Lamp](https://tevy.dev/models/street-lamp)
 
 The local GLBs retain the original geometry and materials. Embedded Basis textures were transcoded to WebP (maximum 512 px) for the existing WebGL loader; no external download is required during play.
+
+The lawn uses [Grass 005](https://ambientcg.com/view?id=Grass005) by ambientCG (CC0 1.0). The color and OpenGL normal maps were resized and encoded as WebP for the game.

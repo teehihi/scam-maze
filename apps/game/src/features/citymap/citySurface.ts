@@ -220,8 +220,10 @@ export function buildCitySurface(
   };
   // Park reservations can be authored before a street is extended. Cut their visible
   // turf and footpaths against the final, rendered polygons rather than trusting lot order.
-  const clipGroundOverlay = (r: CityRect): Array<SurfacePoint[]> => {
-    const raw = rectPoly(r);
+  const clipGroundPolygon = (points: SurfacePoint[]): Array<SurfacePoint[]> => {
+    if (!valid(points)) return [];
+    const raw = ccw(points);
+    const r = bounds(raw);
     const result: Polygon[] = [];
     for (let x=cell(r.x0);x<=cell(r.x1);x++) {
       for (let z=cell(r.z0);z<=cell(r.z1);z++) {
@@ -234,8 +236,9 @@ export function buildCitySurface(
     }
     return result;
   };
+  const clipGroundOverlay = (r: CityRect) => clipGroundPolygon(rectPoly(r));
   return {
-    tiles, reservations, segments, onSurface, onSidewalkFootprint, intersectsReservation, clipGroundOverlay,
+    tiles, reservations, segments, onSurface, onSidewalkFootprint, intersectsReservation, clipGroundOverlay, clipGroundPolygon,
     audit() {
       const missing: Sample[] = [];
       const blocked: Sample[] = [];
