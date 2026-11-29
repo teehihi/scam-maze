@@ -100,7 +100,7 @@ function pointBlocked(a: RoadPoint, b: RoadPoint, width: number, blockers: reado
 export function connectRoadNetwork(
   input: readonly CityStreet[],
   blockers: readonly CityRect[],
-  options: { maxExtensionMeters?: number; maxConnections?: number; frame?: CityRect } = {},
+  options: { maxExtensionMeters?: number; maxConnections?: number; frame?: CityRect; pinnedStarts?: ReadonlySet<string> } = {},
 ): CityStreet[] {
   const streets = [...input];
   const maxExtensionMeters = options.maxExtensionMeters ?? 120;
@@ -113,6 +113,7 @@ export function connectRoadNetwork(
     let best: { street: CityStreet; end: "start" | "end"; point: [number, number]; score: number } | null = null;
 
     for (const endpoint of analysis.isolatedEndpoints) {
+      if (endpoint.end === "start" && options.pinnedStarts?.has(endpoint.streetId)) continue;
       const fromStreet = streets.find((street) => street.id === endpoint.streetId);
       if (!fromStreet || fromStreet.points.length !== 2) continue;
       const from = { x: endpoint.x, z: endpoint.z };

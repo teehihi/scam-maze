@@ -13,7 +13,7 @@ import type { City, CityStreet } from './cityGen';
 import type { SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
-import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH } from './roadSpec';
+import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_LINK_ID } from './roadSpec';
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, REAL_WORLD_RECTS, inRealWorld } from './realWorldFootprint';
 
 export interface CityTrafficExtension {
@@ -255,6 +255,9 @@ export function extendTrafficGraph(
     .filter((c) => Math.min(Math.abs(c.bx - c.ax), Math.abs(c.bz - c.az)) <= 0.75)
     .filter((c) => c.len >= MIN_CITY_EDGE_M * 2 && c.dist <= radius)
     .filter((c) => {
+      // This named connector starts at the true asphalt boundary (x=128), not the
+      // coarse walkable boundary (x=132). The next filter still checks rendered lanes.
+      if (c.st.id === D32_EAST_LINK_ID && options.hasAsphalt) return true;
       const [ax, az] = c.st.points[0];
       const [bx, bz] = c.st.points[1];
       if (inRealWorld(ax, az, 6) || inRealWorld(bx, bz, 6) || inRealWorld((ax + bx) / 2, (az + bz) / 2, 6)) return false;

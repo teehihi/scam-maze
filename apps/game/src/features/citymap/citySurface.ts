@@ -2,6 +2,7 @@ import type { City, CityRect, CityStreet } from "./cityGen";
 import { REAL_WORLD_RECTS } from "./realWorldFootprint";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 import { DISTRICT_START } from "../testbus/openworld/simulation/q10-plan";
+import { D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M } from "./roadSpec";
 
 // The walkable boundary ends at z=48, but the authored survey asphalt continues to z=99
 // (STREET_MAX in simulation/street.ts). Protect the physical surface rather than drawing over it.
@@ -82,7 +83,7 @@ function difference(p: Polygon, cutter: Polygon): Polygon[] {
 }
 
 const walkWidth = (street: CityStreet) =>
-  street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
+  street.id === D32_EAST_LINK_ID ? D32_EAST_SIDEWALK_M : street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
 interface Segment { street: CityStreet; a: SurfacePoint; b: SurfacePoint; ux: number; uz: number; length: number }
 const at = (s: Segment, along: number, across: number) =>
   point(s.a[0] + s.ux * along - s.uz * across, s.a[1] + s.uz * along + s.ux * across);
@@ -100,6 +101,11 @@ export function buildCitySurface(
 ) {
   const segments: Segment[] = [];
   const authored = (options.authoredBounds ?? [...REAL_WORLD_RECTS, AUTHORED_ROAD_TAIL]).map(rectPoly);
+  // Only the explicit 3/2 link owns the four metres between the last asphalt and the
+  // wider authored walkable rectangle. Generic city slabs still respect all authored bounds.
+  const d32Authored = options.authoredBounds ? authored
+    : [...REAL_WORLD_RECTS.map((r) => r.id === "dai-lo-1" ? { ...r, x1: D32_EAST_ROAD_END_X } : r), AUTHORED_ROAD_TAIL].map(rectPoly);
+  const authoredFor = (s: Segment) => s.street.id === D32_EAST_LINK_ID ? d32Authored : authored;
   const blockers = (options.protectedSolids ?? []).map(rectPoly);
   const water = city.water.map(rectPoly);
   const core = options.coreAttached && city.core.streetId
@@ -108,7 +114,7 @@ export function buildCitySurface(
   const tiles = new Map<string, SurfaceTile>();
   const reservations = new Map<string, Polygon[]>();
   const blockersFor = (s: Segment) => [
-    ...authored, ...blockers, ...(s.street.klass === "bridge" ? [] : water),
+    ...authoredFor(s), ...blockers, ...(s.street.klass === "bridge" ? [] : water),
     ...(core && s.street.id === city.core.streetId ? [core] : []),
   ];
   const forCells = (p: Polygon, fn: (part: Polygon, tile: SurfaceTile, id: string) => void) => {
@@ -205,7 +211,7 @@ export function buildCitySurface(
         for (let i = 0; i <= count; i += 1) {
           for (const side of [-0.44, -0.25, 0, 0.25, 0.44]) {
             const p = at(s, (s.length * i) / count, side * s.street.widthM);
-            if (authored.some((r) => contains(r, p)) || (core && s.street.id === city.core.streetId && contains(core, p))) continue;
+            if (authoredFor(s).some((r) => contains(r, p)) || (core && s.street.id === city.core.streetId && contains(core, p))) continue;
             if (s.street.klass !== "bridge" && water.some((r) => contains(r, p))) continue;
             samples += 1;
             const sample = { streetId: s.street.id, x: p[0], z: p[1] };

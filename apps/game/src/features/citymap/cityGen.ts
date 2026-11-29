@@ -15,7 +15,7 @@
 //     từ chính hình học này — không cộng đại số các hình chữ nhật (lần đầu cộng ra 72% mái trên
 //     khung 47% đi được, vô nghĩa).
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
-import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH } from "./roadSpec.ts";
+import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M } from "./roadSpec.ts";
 import { connectRoadNetwork } from "./cityRoadNetwork.ts";
 import {
   REAL_WORLD_BUILD_MARGIN_M,
@@ -1199,11 +1199,40 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
 
+  if (realWorldOn) {
+    // The authored avenue ends at x=128. Its eastern hẻm is shifted north and too narrow to
+    // inherit the avenue's lane line; add the missing centreline before the city assigns lots.
+    const half = D32_EAST_WIDTH_M / 2;
+    const nextCrossStreet = streets.flatMap((street) => {
+      if (street.klass !== "street" && street.klass !== "avenue") return [];
+      return street.points.slice(1).flatMap(([bx, bz], i) => {
+        const [ax, az] = street.points[i];
+        if (Math.abs(ax - bx) > 0.5 || ax < D32_EAST_ROAD_END_X + 25 ||
+          D32_EAST_CENTER_Z < Math.min(az, bz) || D32_EAST_CENTER_Z > Math.max(az, bz)) return [];
+        const corridor = { x0: D32_EAST_ROAD_END_X, x1: ax, z0: D32_EAST_CENTER_Z - half, z1: D32_EAST_CENTER_Z + half };
+        if ([...water, ...protectedSolidRects].some((solid) => overlaps(corridor, solid))) return [];
+        return [ax];
+      });
+    }).sort((a, b) => a - b)[0];
+    if (nextCrossStreet !== undefined) {
+      addStreet({
+        id: D32_EAST_LINK_ID,
+        name: "Đường 3/2 · nối dài về phía đông",
+        klass: "street",
+        widthM: D32_EAST_WIDTH_M,
+        points: [[D32_EAST_ROAD_END_X, D32_EAST_CENTER_Z], [nextCrossStreet, D32_EAST_CENTER_Z]],
+      });
+    }
+  }
+
   // Finalize street connections before any frontage lots or courtyard buildings are placed. Extend
   // open orthogonal road ends only to real perpendicular intersections; reject links that cross
   // water or hand-built solids. The same canonical streets then drive asphalt, sidewalks, collision,
   // and the shared traffic graph.
-  const repairedRoadEnds = connectRoadNetwork(streets, [...water, ...protectedSolidRects], { frame });
+  const repairedRoadEnds = connectRoadNetwork(streets, [...water, ...protectedSolidRects], {
+    frame,
+    pinnedStarts: new Set([D32_EAST_LINK_ID]), // The other side belongs to the authored turnout.
+  });
   repairedRoadEnds.forEach(paintRoad);
 
   // (b) Mặt phố: rải lô từ từng bên của từng tuyến đường
@@ -1223,7 +1252,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     const g = GRID[districts.find((d) => d.id === klass)?.klass ?? "residential"];
     for (const side of [-1, 1] as const) {
       // Half-width + vỉa hè: mép ngoài của lòng đường bên này.
-      const off = street.widthM / 2 + g.sidewalk;
+      const off = street.widthM / 2 + (street.id === D32_EAST_LINK_ID ? D32_EAST_SIDEWALK_M : g.sidewalk);
       let t = 0;
       let guard = 0;
       while (t < len - 2.6 && guard++ < 400) {

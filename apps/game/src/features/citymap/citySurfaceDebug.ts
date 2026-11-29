@@ -84,6 +84,7 @@ export function cityCameraCheckpoints(city: City, surface: CitySurface): CityCam
     { id: "nguyen-trai", x: -98, z: 56, yaw: 0.9 },
     { id: "ly-thai-to", x: -6, z: -70, yaw: Math.PI },
     { id: "ly-thai-to-south", x: -6, z: 43, yaw: Math.PI },
+    { id: "long-q9-east-turn", x: 117, z: -70.8, yaw: -Math.PI / 2 },
   ];
   const count = new Map<string, number>();
   for (const segment of surface.segments) {

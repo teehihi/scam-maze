@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateCity, type City, type CityStreet } from "./cityGen";
 import { buildCityMesh } from "./cityMesh";
 import { buildCitySurface } from "./citySurface";
+import { D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_CENTER_Z } from "./roadSpec";
 
 const street = (id: string, points: Array<[number, number]>, widthM: number): CityStreet =>
   ({ id, name: id, points, widthM, klass: "street" });
@@ -35,6 +36,22 @@ describe("canonical Saigon ground surfaces", () => {
     expect(surface.onSurface(20, 3)).toBe(true);
     expect(surface.audit().missing).toEqual([]);
     expect(surface.audit().blocked.length).toBeGreaterThan(0);
+  });
+
+  it("sews the true 3/2 asphalt just past Long Q9 to the next generated street", () => {
+    const city = generateCity(undefined, { realWorld: true });
+    const road = city.streets.find((street) => street.id === D32_EAST_LINK_ID)!;
+    expect(road.points[0]).toEqual([D32_EAST_ROAD_END_X, D32_EAST_CENTER_Z]);
+    const surface = buildCitySurface(city, { coreAttached: true });
+    for (let x = D32_EAST_ROAD_END_X + 0.02; x < road.points.at(-1)![0]; x += 1) {
+      for (const z of [-81.5, -79, -76, -73, -70.5]) expect(surface.onSurface(x, z)).toBe(true);
+    }
+    expect(surface.onSurface(127.95, -76)).toBe(false); // Authored renderer still owns this side.
+    expect(surface.onSurface(128.05, -68.3, "sidewalk")).toBe(true);
+    expect(surface.audit().missing.filter(({ streetId }) => streetId === D32_EAST_LINK_ID)).toEqual([]);
+    const roadClearance = { x0: 128.1, x1: road.points.at(-1)![0] - 0.1, z0: -82, z1: -70 };
+    expect(city.buildings.filter((b) => !b.walkable && b.x0 < roadClearance.x1 && b.x1 > roadClearance.x0
+      && b.z0 < roadClearance.z1 && b.z1 > roadClearance.z0)).toEqual([]);
   });
 
   it("audits the actual seed and does not place rendered utility poles in the reserved lanes", () => {
