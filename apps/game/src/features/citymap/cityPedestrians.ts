@@ -9,6 +9,7 @@ import type { PedestrianActivity, PedestrianAxis, PedestrianStaticObstacle, Pede
 import { upgradeHumanMaterials } from "../testbus/openworld/simulation/humanRealism";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { streetClips, type StreetClips } from "../testbus/openworld/simulation/streetClips";
+import { CityNpcSunglasses, wearsCitySunglasses } from "./cityNpcSunglasses";
 import { CityResidentMotion } from "./cityResidentMotion";
 import type { CityTrafficExtension } from "./cityTraffic";
 import { inRealWorld } from "./realWorldFootprint";
@@ -412,6 +413,7 @@ export class CityPedestrianPopulation {
   private readonly collisionRoot = new THREE.Group();
   private readonly realNpcVisuals = new Map<string, ResidentVisual>();
   private residentTemplates: ResidentTemplate[] = [];
+  private sunglasses: CityNpcSunglasses | null = null;
   private readonly maxRealNpcVisuals: number;
   private readonly npcVisualsEnabled: boolean;
   private readonly software: boolean;
@@ -509,6 +511,7 @@ export class CityPedestrianPopulation {
     this.realNpcVisuals.clear();
     for (const template of this.residentTemplates) disposeScene(template.scene);
     this.residentTemplates = [];
+    this.sunglasses?.dispose();
     this.traffic.pedestrians.registerStaticObstacles([]);
     this.root.removeFromParent();
     this.root.clear();
@@ -516,7 +519,7 @@ export class CityPedestrianPopulation {
 
   private async loadResidentTemplates(): Promise<void> {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const loaded = (await Promise.all(RESIDENT_MODEL_ASSETS.map(async (asset) => {
+    const [assets, glasses] = await Promise.all([Promise.all(RESIDENT_MODEL_ASSETS.map(async (asset) => {
       try {
         const gltf = await loader.loadAsync(`/assets/testbus/ow/models/${asset.file}`);
         return { asset, gltf };
@@ -524,12 +527,15 @@ export class CityPedestrianPopulation {
         console.warn(`[citymap] không tải được resident GLB ${asset.file}`, error);
         return null;
       }
-    }))).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    })), CityNpcSunglasses.load(loader)]);
+    const loaded = assets.filter((entry) => entry !== null);
 
     if (this.disposed) {
       loaded.forEach(({ gltf }) => disposeScene(gltf.scene));
+      glasses?.dispose();
       return;
     }
+    this.sunglasses = glasses;
 
     const templates: ResidentTemplate[] = [];
     for (const { asset, gltf } of loaded) {
@@ -620,6 +626,7 @@ export class CityPedestrianPopulation {
     root.userData.asset = template.key;
     root.position.set(agent.x, CURB_HEIGHT, agent.z);
     root.rotation.y = agent.yaw;
+    if (wearsCitySunglasses(template.key)) this.sunglasses?.fit(model);
     root.add(model);
     this.root.add(root);
 

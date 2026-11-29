@@ -1,3 +1,5 @@
+import { CityNpcSunglasses } from "./cityNpcSunglasses";
+import { cityFlyingAnimalScale } from "./cityWildlifeScale";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -13,9 +15,7 @@ import { D32_PED_CROSSING_ID } from "./roadSpec";
 type Animal = "cat" | "dove" | "sparrow" | "butterfly" | "ulysses-butterfly";
 const WILDLIFE_URL = `${import.meta.env.BASE_URL}assets/saigon/wildlife/`;
 const HUMAN_URL = `${import.meta.env.BASE_URL}assets/testbus/ow/models/`;
-const MODEL_HEIGHT: Record<Animal, number> = {
-  cat: 0.32, dove: 0.27, sparrow: 0.14, butterfly: 0.069, "ulysses-butterfly": 0.026,
-};
+const GROUNDED_ANIMAL_HEIGHT: Partial<Record<Animal, number>> = { cat: 0.32, sparrow: 0.14 };
 const ROOT_NAMES: Record<Animal, string> = {
   cat:"cat", dove:"dove", sparrow:"sparrow", butterfly:"butterfly", "ulysses-butterfly":"ulysses-butterfly",
 };
@@ -25,18 +25,18 @@ interface Actor {
   model: THREE.Object3D;
   mixer: THREE.AnimationMixer;
 }
-function createActor(gltf: GLTF, label: string, height: number, software: boolean, yawOffset = 0): Actor | null {
+function createActor(gltf: GLTF, label: string, height: number, software: boolean, yawOffset = 0, physicalScale?: number): Actor | null {
   const model = cloneSkinned(gltf.scene);
   const b = new THREE.Box3().setFromObject(model, true);
   if (b.isEmpty()) return null;
-  const s = height / Math.max(b.max.y - b.min.y, 0.001);
+  const s = physicalScale ?? height / Math.max(b.max.y - b.min.y, 0.001);
   const center = b.getCenter(new THREE.Vector3());
   model.scale.multiplyScalar(s);
   // Center before applying the model's imported forward axis.
   model.position.set(-center.x * s, -b.min.y * s, -center.z * s);
   model.traverse(n => {
     if (n instanceof THREE.Mesh) {
-      n.castShadow = !software && height > 0.2;
+      n.castShadow = !software && (b.max.y - b.min.y) * s > 0.2;
       n.receiveShadow = true;
     }
   });
@@ -175,6 +175,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   const strays: StrayDog[] = [];
   const habitats = [...spots, ...neighborhoodSpots(surface, software ? 6 : 10)];
   const loaded: GLTF[] = [];
+  let sunglasses: CityNpcSunglasses | null = null;
   let disposed = false;
   let time = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3();
@@ -199,8 +200,13 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
     load(WILDLIFE_URL + "dog.glb"),
     load(HUMAN_URL + "npc-alan.optimized.glb"),
     load(HUMAN_URL + "npc-sofia.optimized.glb"),
-  ]).then(async ([dog, alan, sofia]) => {
-    if (!dog || disposed) return;
+    CityNpcSunglasses.load(loader),
+  ]).then(async ([dog, alan, sofia, glasses]) => {
+    if (!dog || disposed) {
+      glasses?.dispose();
+      return;
+    }
+    sunglasses = glasses;
     const candidates = [alan, sofia].map((human, i) => ({human, i})).filter(x => x.human !== null);
     // Keep both familiar animated handlers where possible; stagger the second pair's route.
     for (const {human,i} of candidates) {
@@ -210,6 +216,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       const owner = createActor(human, i ? "q10-owner-sofia" : "q10-owner-alan", i ? 1.64 : 1.73, software);
       const animal = createActor(dog, "q10-leashed-dog", 0.69, software);
       if (!owner || !animal || !clips.walk || !clips.idle) continue;
+      sunglasses?.fit(owner.model);
       const rig = {hand:undefined as THREE.Object3D|undefined, collar:undefined as THREE.Object3D|undefined, nose:undefined as THREE.Object3D|undefined};
       owner.model.traverse(o => { if (/hand_r$|righthand$|right_hand$/i.test(o.name)) rig.hand = o; });
       animal.model.traverse(o => {
@@ -241,13 +248,13 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
     }
   });
 
-  for (const kind of Object.keys(MODEL_HEIGHT) as Animal[]) void load(WILDLIFE_URL + kind + ".glb").then((asset) => {
+  for (const kind of Object.keys(ROOT_NAMES) as Animal[]) void load(WILDLIFE_URL + kind + ".glb").then((asset) => {
     if (!asset || disposed) return;
     const placements = habitats.filter(s => s.animal === kind).filter(s => s.x >= 182 && s.x <= 244 && s.z < -86.4 ||
       surface.onSurface(s.x,s.z,"sidewalk"));
     for (const spot of placements) {
       const forward = kind === "cat" || kind === "sparrow" ? -Math.PI/2 : kind === "ulysses-butterfly" ? Math.PI : 0;
-      const actor = createActor(asset, `q10-wild-${ROOT_NAMES[kind]}`, MODEL_HEIGHT[kind], software, forward);
+      const actor = createActor(asset, `q10-wild-${ROOT_NAMES[kind]}`, GROUNDED_ANIMAL_HEIGHT[kind] ?? 0, software, forward, cityFlyingAnimalScale(kind));
       if (!actor) continue;
       const clip = kind === "butterfly" ? asset.animations.find(c => c.name === "metarig|3") ?? asset.animations[0] : asset.animations[0];
       const action = clip ? actor.mixer.clipAction(clip).play() : undefined;
@@ -408,6 +415,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       for (const f of fauna) f.actor.mixer.stopAllAction();
       for (const d of strays) d.actor.mixer.stopAllAction();
       for (const g of loaded) disposeScene(g.scene);
+      sunglasses?.dispose();
       root.clear();
       root.removeFromParent();
     },
