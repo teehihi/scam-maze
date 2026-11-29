@@ -9,6 +9,8 @@ import type { PedestrianActivity, PedestrianAxis, PedestrianStaticObstacle, Pede
 import { upgradeHumanMaterials } from "../testbus/openworld/simulation/humanRealism";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { streetClips, type StreetClips } from "../testbus/openworld/simulation/streetClips";
+import { CityNpcSunglasses, wearsCitySunglasses } from "./cityNpcSunglasses";
+import { CityResidentMotion } from "./cityResidentMotion";
 import type { CityTrafficExtension } from "./cityTraffic";
 import { inRealWorld } from "./realWorldFootprint";
 
@@ -61,7 +63,7 @@ export interface CityPedestrianPopulationOptions {
   software?: boolean;
   maxWalkers?: number;
   maxGathering?: number;
-  /** Number of nearest walkers using real skinned NPC GLBs; the instanced crowd remains the distant LOD. */
+  /** Number of nearest residents using real skinned NPC GLBs. */
   maxRealNpcVisuals?: number;
   humanPresence?: HumanPresenceSystem;
 }
@@ -97,17 +99,12 @@ interface ResidentTemplate {
   key: string;
   vendor: boolean;
   scene: THREE.Object3D;
-  animations: THREE.AnimationClip[];
   clips: StreetClips;
 }
 
 interface ResidentVisual {
   root: THREE.Group;
-  mixer: THREE.AnimationMixer;
-  walkAction?: THREE.AnimationAction;
-  idleAction?: THREE.AnimationAction;
-  walkSpeed: number;
-  moving: boolean;
+  motion: CityResidentMotion;
 }
 
 
@@ -406,7 +403,7 @@ export function buildCityPedestrianPlan(
   };
 }
 
-/** Instanced city crowd visuals + collision proxies; movement and crosswalk decisions stay in TrafficManager. */
+/** Skinned city resident visuals + collision proxies; movement and crosswalk decisions stay in TrafficManager. */
 export class CityPedestrianPopulation {
   readonly root = new THREE.Group();
   readonly plan: CityPedestrianPlan;
@@ -416,6 +413,7 @@ export class CityPedestrianPopulation {
   private readonly collisionRoot = new THREE.Group();
   private readonly realNpcVisuals = new Map<string, ResidentVisual>();
   private residentTemplates: ResidentTemplate[] = [];
+  private sunglasses: CityNpcSunglasses | null = null;
   private readonly maxRealNpcVisuals: number;
   private readonly npcVisualsEnabled: boolean;
   private readonly software: boolean;
@@ -507,12 +505,13 @@ export class CityPedestrianPopulation {
     }
     this.presenceProxies.clear();
     for (const visual of this.realNpcVisuals.values()) {
-      visual.mixer.stopAllAction();
+      visual.motion.mixer.stopAllAction();
       visual.root.removeFromParent();
     }
     this.realNpcVisuals.clear();
     for (const template of this.residentTemplates) disposeScene(template.scene);
     this.residentTemplates = [];
+    this.sunglasses?.dispose();
     this.traffic.pedestrians.registerStaticObstacles([]);
     this.root.removeFromParent();
     this.root.clear();
@@ -520,7 +519,7 @@ export class CityPedestrianPopulation {
 
   private async loadResidentTemplates(): Promise<void> {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const loaded = (await Promise.all(RESIDENT_MODEL_ASSETS.map(async (asset) => {
+    const [assets, glasses] = await Promise.all([Promise.all(RESIDENT_MODEL_ASSETS.map(async (asset) => {
       try {
         const gltf = await loader.loadAsync(`/assets/testbus/ow/models/${asset.file}`);
         return { asset, gltf };
@@ -528,16 +527,20 @@ export class CityPedestrianPopulation {
         console.warn(`[citymap] không tải được resident GLB ${asset.file}`, error);
         return null;
       }
-    }))).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    })), CityNpcSunglasses.load(loader)]);
+    const loaded = assets.filter((entry) => entry !== null);
 
     if (this.disposed) {
       loaded.forEach(({ gltf }) => disposeScene(gltf.scene));
+      glasses?.dispose();
       return;
     }
+    this.sunglasses = glasses;
 
     const templates: ResidentTemplate[] = [];
     for (const { asset, gltf } of loaded) {
       const clips = await streetClips(asset.key, gltf.scene, gltf.animations);
+      const idle = clips.idle ?? gltf.animations.find((clip) => /idle$/i.test(clip.name));
       if (this.disposed) {
         loaded.forEach(({ gltf: loadedScene }) => disposeScene(loadedScene.scene));
         return;
@@ -548,7 +551,7 @@ export class CityPedestrianPopulation {
         node.castShadow = !this.software;
         node.receiveShadow = false;
       });
-      templates.push({ key: asset.key, vendor: asset.vendor, scene: gltf.scene, animations: gltf.animations, clips });
+      templates.push({ key: asset.key, vendor: asset.vendor, scene: gltf.scene, clips: { ...clips, idle } });
     }
     if (!templates.length) {
       console.warn("[citymap] không có resident GLB nào tải được; ẩn nhân vật thay vì dựng khối");
@@ -574,7 +577,7 @@ export class CityPedestrianPopulation {
 
     for (const [id, visual] of this.realNpcVisuals) {
       if (selected.has(id)) continue;
-      visual.mixer.stopAllAction();
+      visual.motion.mixer.stopAllAction();
       visual.root.removeFromParent();
       this.realNpcVisuals.delete(id);
     }
@@ -587,33 +590,20 @@ export class CityPedestrianPopulation {
         visual = created;
         this.realNpcVisuals.set(agent.id, visual);
       }
+      const distance = agent.activity === "walking"
+        ? Math.hypot(agent.x - visual.root.position.x, agent.z - visual.root.position.z)
+        : 0;
       visual.root.position.set(agent.x, CURB_HEIGHT, agent.z);
       visual.root.rotation.y = agent.yaw;
       visual.root.visible = true;
-
-      const moving = agent.activity === "walking" && agent.speed > 0.12;
-      if (moving !== visual.moving) {
-        if (moving && visual.walkAction) {
-          visual.walkAction.reset().fadeIn(0.18).play();
-          visual.idleAction?.fadeOut(0.18);
-        } else {
-          visual.idleAction?.reset().fadeIn(0.22).play();
-          visual.walkAction?.fadeOut(0.22);
-        }
-        visual.moving = moving && Boolean(visual.walkAction);
-      }
-      if (visual.walkAction) {
-        visual.walkAction.timeScale = Math.max(0.15, Math.min(2.2, agent.speed / visual.walkSpeed));
-      }
-      visual.mixer.update(Math.min(0.05, Math.max(0, dt)));
+      visual.motion.update(dt, distance);
     }
   }
 
   private createResidentVisual(agent: SmartPedestrianAgent): ResidentVisual | null {
-    const vendorTemplates = this.residentTemplates.filter((template) => template.vendor);
-    const residentTemplates = this.residentTemplates.filter((template) => !template.vendor);
-    const options = agent.activity === "vendor" && vendorTemplates.length ? vendorTemplates : residentTemplates;
-    const pool = options.length ? options : this.residentTemplates;
+    const allowed = this.residentTemplates.filter((template) => agent.activity !== "walking" || (template.clips.walk && template.clips.idle));
+    const matching = allowed.filter((template) => template.vendor === (agent.activity === "vendor"));
+    const pool = matching.length ? matching : allowed;
     if (!pool.length) return null;
     const seed = this.seeds.get(agent.id) ?? hash(agent.id);
     const template = pool[seed % pool.length];
@@ -636,23 +626,18 @@ export class CityPedestrianPopulation {
     root.userData.asset = template.key;
     root.position.set(agent.x, CURB_HEIGHT, agent.z);
     root.rotation.y = agent.yaw;
+    if (wearsCitySunglasses(template.key)) this.sunglasses?.fit(model);
     root.add(model);
     this.root.add(root);
 
     const mixer = new THREE.AnimationMixer(model);
-    const walkClip = template.clips.walk;
-    const idleClip = template.clips.idle ?? template.animations.find((clip) => /idle/i.test(clip.name));
-    const walkAction = walkClip ? mixer.clipAction(walkClip) : undefined;
-    const idleAction = idleClip ? mixer.clipAction(idleClip) : undefined;
-    if (walkAction) walkAction.setLoop(THREE.LoopRepeat, Infinity).play().setEffectiveWeight(0);
-    if (idleAction) idleAction.setLoop(THREE.LoopRepeat, Infinity).play().setEffectiveWeight(1);
     return {
       root,
-      mixer,
-      walkAction,
-      idleAction,
-      walkSpeed: Math.max(0.25, template.clips.walkSpeedAt(targetHeight)),
-      moving: false,
+      motion: new CityResidentMotion(
+        mixer, template.clips.walk, template.clips.idle,
+        Math.max(0.25, template.clips.walkSpeedAt(targetHeight)),
+        (seed % 97) / 97,
+      ),
     };
   }
 

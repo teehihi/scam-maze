@@ -1,6 +1,10 @@
+import { mountParkModels } from "./cityParkModels";
+import { buildQ10PocketPark, medianPlantings, Q10_POCKET_PARK } from "./cityPocketPark";
+import { makeCityTowerSkin } from "./cityTowerSkin";
+import { FACADE_BAND_UV, type FacadeBandKind } from "./cityFacadeBands";
 import { placeStreetProps } from "../testbus/openworld/simulation/streetPropsGlb";
 import { buildCityStreetscape } from "./cityStreetscape";
-import { driveSurface } from "../testbus/openworld/simulation/drive-look";
+import { districtFinishes } from "../testbus/openworld/simulation/q10-materials";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
 import * as THREE from "three";
 import { buildCityMesh, type CityMesh, type Part } from "./cityMesh";
@@ -10,7 +14,7 @@ import { hasProp, placeStreetFurniture, propSize, type PropKind, type WorldPropP
 import type { PooledLightSpec } from "../testbus/openworld/world/boardingHouse";
 import { createGranitePlazaPBR, createRealTreeBarkPBR, createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { inRealWorld } from "./realWorldFootprint";
-import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, partitionSidewalkPaving, type CitySurface, type SurfaceTile } from "./citySurface";
+import { buildCitySurface, CITY_ASPHALT_TILE_METERS, CITY_SURFACE_CELL_METERS, partitionSidewalkPaving, q10ApronUV, type CitySurface, type SurfacePoint, type SurfaceTile } from "./citySurface";
 
 /**
  * CẤY THÀNH PHỐ SAIGON VÀO MỘT SCENE CÓ SẴN.
@@ -54,6 +58,7 @@ export interface CityLayerOptions {
   /** Existing OpenWorldEngine/core building footprints; city road surfaces must stop before these solids. */
   protectedSolidRects?: readonly CityRect[];
   coreAttached?: boolean;
+  onParkPropMounted?: (footprint: CityRect) => void;
 }
 
 export interface CityLayer {
@@ -98,11 +103,18 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
+  const parkSolids: CityRect[] = [];
+  let parkLampsMounted = false;
+  const parkLampEmitters: THREE.MeshStandardMaterial[] = [];
+  let parkLawnMaterial: THREE.MeshStandardMaterial | null = null;
+  let parkPoolMaterial: THREE.MeshBasicMaterial | null = null;
+  let parkContactMaterial: THREE.MeshBasicMaterial | null = null;
+  let towerSkin: THREE.MeshStandardMaterial | null = null;
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
   let cityRoadMaterial: THREE.MeshStandardMaterial | null = null;
   let sidewalkLandingMaterial: THREE.MeshStandardMaterial | null = null;
-  let sidewalkBrickMaterial: THREE.MeshStandardMaterial | null = null;
+  let sidewalkApronMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
   const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
@@ -280,6 +292,19 @@ const tiledSurface = (m: THREE.Material, tileMeters = 3.2): THREE.Material => {
   m.customProgramCacheKey = () => `city-tiled-${tileMeters.toFixed(2)}`;
   return m;
 };
+
+function parkGroundFalloff(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  const falloff = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+  falloff.addColorStop(0, "rgba(255,255,255,0.92)");
+  falloff.addColorStop(0.45, "rgba(255,255,255,0.38)");
+  falloff.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = falloff;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
+}
 
 /** Seamless, deterministic urban ground grain with a 16 m tile for eye-level readability. */
 function makeCityGroundTexture(widthM: number, depthM: number): THREE.CanvasTexture {
@@ -522,15 +547,23 @@ const addChunked = (
         map: atlas, emissiveMap: atlas, emissive: "#5d554b", emissiveIntensity: 0,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
       });
-      for (let tile = 0; tile < 6; tile += 1) {
-        const panels = meshData.facadePanels.filter((panel) => panel.tile === tile);
-        if (!panels.length) continue;
+      const byRegion = new Map<number, typeof meshData.facadePanels>();
+      const kinds: FacadeBandKind[] = ["full", "ground", "upper"];
+      for (const panel of meshData.facadePanels) {
+        const region = panel.tile * kinds.length + kinds.indexOf(panel.band);
+        const batch = byRegion.get(region);
+        if (batch) batch.push(panel);
+        else byRegion.set(region, [panel]);
+      }
+      for (const [region, panels] of byRegion) {
+        const tile = Math.floor(region / kinds.length);
+        const [v0, v1] = FACADE_BAND_UV[kinds[region % kinds.length]];
         const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
         const uv = geo.getAttribute("uv");
-        // Inset each cell by 5px to keep its neighbour out of the mip-filter footprint.
+        // Keep UVs inside the atlas cell, including when sampling just the upper story.
         for (let i = 0; i < uv.count; i += 1) uv.setXY(i,
           (tile % 3 + 0.014 + uv.getX(i) * 0.972) / 3,
-          (1 - Math.floor(tile / 3) + 0.014 + uv.getY(i) * 0.972) / 2);
+          (1 - Math.floor(tile / 3) + 0.014 + (v0 + uv.getY(i) * (v1 - v0)) * 0.972) / 2);
         addDistanceChunks(geo, panels, 265, { materials: shophouseMaterial, receiveShadow: true });
       }
     }
@@ -599,7 +632,8 @@ const addChunked = (
                 // 10 across 4.4 m. Carry that phase into the new landing.
                 const southEdge = pz < -76 ? -82 : -65.6;
                 chunk.uv.push((px - 62) * 16 / 66, (southEdge - pz) * 10 / 4.4);
-              } else chunk.uv.push(px / pitch, paving ? -pz / pitch : pz / pitch);
+              } else if (paving === "street") chunk.uv.push(...q10ApronUV(px, pz));
+              else chunk.uv.push(px / pitch, pz / pitch);
             }
           }
         }
@@ -670,23 +704,173 @@ const addChunked = (
         chunks++;
       }
     };
+    const park = buildQ10PocketPark(city, surface);
+    const parkLights: PooledLightSpec[] = park.models.filter(({ kind }) => kind === "street-lamp")
+      .map(({ x, z, yaw }) => ({
+        x: x + Math.sin(yaw) * 0.37, y: 3.5, z: z + Math.cos(yaw) * 0.37,
+        color: 0xffdbab, distance: 15, decay: 2, intensity: 0,
+      }));
+    parkSolids.push(...park.solids);
+    if (park.lawn.length) {
+      const grassMap = (file: string, color: boolean) => {
+        const tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/saigon/park/${file}.webp`);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = SOFT_GL ? 2 : 8;
+        if (color) tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      };
+      const turfMap = grassMap("lawn-color", true);
+      const lawn = new THREE.MeshStandardMaterial({
+        color: "#9d9a78", map: turfMap,
+        normalMap: SOFT_GL ? null : grassMap("lawn-normal", false), normalScale: new THREE.Vector2(0.43, 0.43),
+        roughness: 0.98, emissive: "#64745a", emissiveMap: turfMap, emissiveIntensity: 0.03,
+      });
+      lawn.customProgramCacheKey = () => "q10-mown-lawn";
+      lawn.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 lawnPosition;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nlawnPosition = position.xz;");
+        shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 lawnPosition;")
+          .replace("#include <map_fragment>", `#include <map_fragment>
+            float mottling = sin(lawnPosition.x * .49 + lawnPosition.y * .24) * sin(lawnPosition.y * .71 - lawnPosition.x * .13);
+            float fineMottling = sin(lawnPosition.x * 2.35 - lawnPosition.y * .93) * sin(lawnPosition.y * 2.24 + lawnPosition.x * .51);
+            diffuseColor.rgb *= 0.95 + mottling * 0.085 + fineMottling * 0.027;
+          `);
+      };
+      parkLawnMaterial = lawn;
+      addClippedGround(park.lawn, lawn, "saigon-q10-pocket-park-lawn", 1.4);
+      const gardenStone = new THREE.MeshStandardMaterial({map: slabTex,color:"#b4aa91",roughness:0.85});
+      const curvedEdging = new THREE.MeshStandardMaterial({color:"#807764",roughness:0.94});
+      const bedSoil = new THREE.MeshStandardMaterial({map:parkTexture,color:"#58442f",roughness:1});
+      const layParkPolygons = (pieces: readonly (readonly SurfacePoint[])[], height: number, material: THREE.Material, name: string, pitch: number) => {
+        const pos: number[] = [], uv: number[] = [];
+        for (const poly of pieces) for (const q of surface.clipGroundPolygon([...poly])) {
+          for (let i = 1; i + 1 < q.length; i++) for (const [x,z] of [q[0], q[i+1], q[i]]) {
+            pos.push(x,height,z);
+            uv.push(x/pitch,z/pitch);
+          }
+        }
+        if (!pos.length) return;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+        g.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+        g.computeVertexNormals();
+        const mesh = new THREE.Mesh(g,material);
+        mesh.name = name;
+        mesh.receiveShadow = !SOFT_GL;
+        root.add(mesh);
+        chunks++;
+      };
+      layParkPolygons(park.beds, 0.063, bedSoil, "saigon-q10-pocket-park-beds", 3.4);
+      const playRubber = new THREE.MeshStandardMaterial({map:parkTexture,color:"#ae6456",roughness:1});
+      layParkPolygons(park.playSurface, 0.071, playRubber, "saigon-q10-play-surface", 1.1);
+      layParkPolygons(park.edging, 0.078, curvedEdging, "saigon-q10-pocket-park-edge", 2);
+      layParkPolygons(park.paths, 0.09, gardenStone, "saigon-q10-pocket-park-paths", 1.15);
+      // Fine silhouettes at walking distance break up the flat texture without carpeting paths
+      // or requiring a full vegetation pass. One shared clump geometry, instanced on the lawn.
+      const blades = new THREE.BufferGeometry();
+      const verts: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        const a = i * 2.39996, dx = Math.cos(a), dz = Math.sin(a);
+        const spread = 0.025 + (i % 5) * 0.019;
+        const x = dx * spread, z = dz * spread;
+        const h = 0.022 + (i % 7) * 0.007;
+        verts.push(x - dz * 0.008, 0, z + dx * 0.008, x + dz * 0.008, 0, z - dx * 0.008,
+          x + dx * 0.044, h, z + dz * 0.044);
+      }
+      blades.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+      blades.computeVertexNormals();
+      const inLawn = (poly: readonly SurfacePoint[], x: number, z: number) => {
+        let inPoly = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [a,b] = poly[i], [c,d] = poly[j];
+          if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) inPoly = !inPoly;
+        }
+        return inPoly;
+      };
+      const exclusions = [...park.edging, ...park.beds, ...park.playSurface].map(polygon => ({
+        polygon,
+        x0: Math.min(...polygon.map(([x]) => x)), x1: Math.max(...polygon.map(([x]) => x)),
+        z0: Math.min(...polygon.map(([,z]) => z)), z1: Math.max(...polygon.map(([,z]) => z)),
+      }));
+      const grassColors = ["#70814b", "#818f51", "#647846", "#78874e", "#6a7d4a"];
+      const tufts: Part[] = [];
+      let seed = 38231;
+      const jitter = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+      const lawnRect = park.lawn[0];
+      // Maintain short ground cover throughout, punctuated by taller irregular
+      // patches. Reuse one instanced geometry; the software budget is capped.
+      for (let i = 0; i < (SOFT_GL ? 3300 : 5700); i++) {
+        const x = lawnRect.x + (jitter() - 0.5) * (lawnRect.sx - 0.4);
+        const z = lawnRect.z + (jitter() - 0.5) * (lawnRect.sz - 0.4);
+        const patch = 0.5 + Math.sin(x * 0.71 - z * 0.33) * Math.sin(z * 1.02 + x * 0.22) * 0.5;
+        if ((i % 3 === 0 && jitter() > patch) ||
+          exclusions.some(({polygon,x0,x1,z0,z1}) => x >= x0 && x <= x1 && z >= z0 && z <= z1 && inLawn(polygon,x,z)) ||
+          surface.onSurface(x,z,"asphalt") || surface.onSurface(x,z,"sidewalk")) continue;
+        const width = 0.77 + jitter() * 0.85;
+        const height = 0.52 + patch * 0.67 + jitter() * 0.42;
+        tufts.push({x,y:0.054,z,sx:width,sy:height,sz:width,ry:jitter()*Math.PI,color:grassColors[i % grassColors.length]});
+      }
+      addDistanceChunks(blades, tufts, 48, {
+        materials: new THREE.MeshLambertMaterial({side:THREE.DoubleSide,emissive:"#303823",emissiveIntensity:0.26}), castShadow:false, receiveShadow:!SOFT_GL,
+      });
+      const parkModels = new THREE.Group();
+      parkModels.name = "saigon-q10-park-models";
+      root.add(parkModels);
+      void mountParkModels(parkModels, park.models, SOFT_GL, parkLampEmitters, ({ kind, collider }) => {
+        if (kind === "street-lamp") parkLampsMounted = true;
+        if (collider) opts.onParkPropMounted?.(collider);
+      });
+      const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      const lightTexture = parkGroundFalloff();
+      parkContactMaterial = new THREE.MeshBasicMaterial({
+        color: "#24291e", map: lightTexture, transparent: true, depthWrite: false, opacity: 0.36,
+        polygonOffset: true, polygonOffsetFactor: -1,
+      });
+      addDistanceChunks(plane, [
+        ...park.trees.map(({ x, z, scale }) =>
+          ({ x, z, y: 0.058, sx: 2.9 * scale, sz: 2.2 * scale, sy: 1, color: "#ffffff" })),
+        ...park.models.map(({ x, y, z, kind }) => ({
+          x, y: y + 0.004, z, sx: kind === "park-bench" ? 2.5 : kind === "street-lamp" ? 0.72 : 2.0,
+          sz: kind === "park-bench" ? 1.2 : kind === "street-lamp" ? 0.72 : 1.6, sy: 1, color: "#ffffff",
+        })),
+      ], 95, { materials: parkContactMaterial, castShadow: false });
+      parkPoolMaterial = new THREE.MeshBasicMaterial({
+        color: "#ffd5a0", map: lightTexture, transparent: true, depthWrite: false, opacity: 0,
+        toneMapped: false, blending: THREE.AdditiveBlending,
+      });
+      addDistanceChunks(plane, parkLights.map(({ x, z }) => ({
+        x, z, y: 0.098, sx: 10, sz: 9, sy: 1, color: "#ffffff",
+      })), 120, { materials: parkPoolMaterial, castShadow: false });
+
+    }
     addClippedGround(parkGroundParts,parkMat,"saigon-park-ground",16);
     addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
     // Street surfaces are structural world geometry, not nearby decoration. Distance-culling their
     // 24 m chunks at 520 m left whole districts with asphalt over the base plane and no sidewalks.
     // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
     // sections without making visible streets disappear across the city.
-    addClippedGround(pavementParts,slabMat,"saigon-park-footpath",1.2);
-    // The eastern Lý Thái Tổ sidewalk uses the red brick set. Reuse the exact asset/material
-    // recipe on generated sidewalks, with 2 m repeats baked into the polygon UVs.
-    // The source scan itself is cement-grey; tint the PBR colour to terracotta so
-    // the generated walk actually reads as red over neutral daylight and wet skies.
-    sidewalkBrickMaterial = driveSurface(new THREE.TextureLoader(), "brick", !SOFT_GL, 1, 1, true);
-    sidewalkBrickMaterial.color.set("#bd9685");
-    for (const map of [sidewalkBrickMaterial.map, sidewalkBrickMaterial.normalMap, sidewalkBrickMaterial.roughnessMap]) {
-      if (map) map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    // The generic map also lays two straight footpaths across every park parcel.
+    // Carve only this parcel out of that layer so it cannot show through the new grass.
+    const otherParkPaths = park.lawn.length ? pavementParts.flatMap((p) => {
+      const x0 = p.x-p.sx/2, x1 = p.x+p.sx/2, z0 = p.z-p.sz/2, z1 = p.z+p.sz/2;
+      const ax = Math.max(x0,Q10_POCKET_PARK.x0), bx = Math.min(x1,Q10_POCKET_PARK.x1);
+      const az = Math.max(z0,Q10_POCKET_PARK.z0), bz = Math.min(z1,Q10_POCKET_PARK.z1);
+      if (ax >= bx || az >= bz) return [p];
+      return [[x0,ax,z0,z1],[bx,x1,z0,z1],[ax,bx,z0,az],[ax,bx,bz,z1]]
+        .filter(([a,b,c,d]) => b-a > 1e-5 && d-c > 1e-5)
+        .map(([a,b,c,d]) => ({...p,x:(a+b)/2,z:(c+d)/2,sx:b-a,sz:d-c}));
+    }) : pavementParts;
+    addClippedGround(otherParkPaths,slabMat,"saigon-park-footpath",1.2);
+    // Use the original TestBus Q10 fan-pattern shop apron material at its original physical
+    // scale, not a terracotta tint over the square brick scan.
+    const { apron, ...unusedFinishes } = districtFinishes(new THREE.TextureLoader());
+    for (const mat of Object.values(unusedFinishes)) {
+      mat.map?.dispose();
+      mat.dispose();
     }
-    addSurface("sidewalk", sidewalkBrickMaterial, 2, CURB_HEIGHT, "street");
+    sidewalkApronMaterial = apron;
+    if (SOFT_GL) sidewalkApronMaterial.bumpMap = null;
+    addSurface("sidewalk", sidewalkApronMaterial, 1, CURB_HEIGHT, "street");
     sidewalkLandingMaterial = createGranitePlazaPBR(1, 1);
     if (SOFT_GL) {
       sidewalkLandingMaterial.normalMap = null;
@@ -705,7 +889,10 @@ const addChunked = (
       materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
       castShadow: false,
     });
-    addShadowChunks(prism, meshData.prisms, CITY_DETAIL_CULL_METERS + 80, { receiveShadow: true });
+    towerSkin = makeCityTowerSkin();
+    addShadowChunks(prism, meshData.prisms, CITY_DETAIL_CULL_METERS + 80, {
+      materials: [towerSkin, roofMat, roofMat], receiveShadow: true,
+    });
     addShadowChunks(gableGeometry(), meshData.gables, CITY_DETAIL_CULL_METERS + 80, { receiveShadow: true });
     // Chi tiết mặt tiền (cửa cuốn, biển hiệu, mái hiên, ban công): trước đây là **màu phẳng**, nên
     // cả dãy cửa cuốn đọc ra những khối xanh đen không rõ là gì. Nay dán tấm tôn cuốn của map chuẩn
@@ -737,6 +924,23 @@ const addChunked = (
         renderedTreeCount += 1;
       }
       const wind = { uTime: { value: 0 }, uWind: { value: 0.55 } };
+      const parkTrees = new SaigonBotanicalBatch();
+      for (const tree of park.trees) parkTrees.addShadeTree(tree.x, 0.054, tree.z, tree.scale, treeLod.leafCards);
+      if (park.trees.length) {
+        const parkTreeRoot = new THREE.Group();
+        parkTreeRoot.name = "saigon-park-trees";
+        parkTrees.commit(parkTreeRoot, createRealTreeBarkPBR(1, 3), wind, !SOFT_GL, { castLeafShadow: !SOFT_GL });
+        root.add(parkTreeRoot);
+      }
+      const planted = new SaigonBotanicalBatch();
+      const plantedMedians = medianPlantings(meshData.medians, SOFT_GL);
+      for (const shrub of plantedMedians) planted.addShadeTree(shrub.x, shrub.y - 0.13, shrub.z, shrub.scale, 8);
+      if (plantedMedians.length) {
+        const plantingRoot = new THREE.Group();
+        plantingRoot.name = "saigon-avenue-median-plantings";
+        planted.commit(plantingRoot, createRealTreeBarkPBR(1, 3), wind, false, { castLeafShadow: false });
+        root.add(plantingRoot);
+      }
       const trees = new THREE.Group();
       trees.name = "city-trees";
       batch.commit(trees, createRealTreeBarkPBR(1, 3), wind, treeLod.castTrunkShadow, { castLeafShadow: false });
@@ -902,6 +1106,7 @@ const addChunked = (
     poleSolids: [
       ...meshData.poleSolids,
       ...streetscape.solids,
+      ...parkSolids,
       ...renderedBinBounds,
       ...meshData.utilityPoles.map(({ x, z }) => ({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22 })),
     ],
@@ -917,13 +1122,19 @@ const addChunked = (
       const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
+      for (const light of parkLights) light.intensity = parkLampsMounted ? lampLit * (26 + wetness * 7) : 0;
+      for (const lens of parkLampEmitters) lens.emissiveIntensity = lampLit * 1.7;
+      if (parkPoolMaterial) parkPoolMaterial.opacity = parkLampsMounted ? lampLit * (SOFT_GL ? 0.29 : 0.11) : 0;
+      if (parkLawnMaterial) parkLawnMaterial.emissiveIntensity = 0.04 + lampLit * 0.09;
+      if (parkContactMaterial) parkContactMaterial.opacity = (SOFT_GL ? 0.58 : 0.34) * (1 - lampLit * 0.55);
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
+      if (towerSkin) towerSkin.emissiveIntensity = lampLit * 0.78;
       if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
       if (cityRoadMaterial) {
         cityRoadMaterial.roughness = THREE.MathUtils.lerp(0.84, 0.14, wetness);
         cityRoadMaterial.metalness = THREE.MathUtils.lerp(0.06, 0.42, wetness);
       }
-      if (sidewalkBrickMaterial) sidewalkBrickMaterial.roughness = 0.91 - wetness * 0.44;
+      if (sidewalkApronMaterial) sidewalkApronMaterial.roughness = THREE.MathUtils.lerp(1, 0.48, wetness);
       if (sidewalkLandingMaterial) {
         sidewalkLandingMaterial.roughness = THREE.MathUtils.lerp(0.64, 0.16, wetness);
         sidewalkLandingMaterial.metalness = THREE.MathUtils.lerp(0.08, 0.34, wetness);
@@ -947,6 +1158,6 @@ const addChunked = (
     furnitureModels,
     trees: renderedTreeCount,
     wind: treeWind,
-    lightSpecs,
+    lightSpecs: [...lightSpecs, ...parkLights],
   };
 };

@@ -118,7 +118,9 @@ export function buildCityStreetscape(city: City, surface: CitySurface) {
             ||propClearance.some((r)=>overlaps(r,bed))||solids.some((r)=>overlaps(r,bed))
             ||bins.some((bin)=>overlaps(bin.bounds,bed))
             ||city.buildings.some((b)=>!b.walkable&&overlaps(b,bed))) continue;
-          batterySites.push({...p,yaw:Math.atan2(uz*side,-ux*side)});
+          // The GLB doors face local -Z. Point that face toward the clear,
+          // curb-side approach (the opposite direction of the sidewalk normal).
+          batterySites.push({ ...p, yaw: Math.atan2(-uz * side, ux * side) });
           break;
         }
       }

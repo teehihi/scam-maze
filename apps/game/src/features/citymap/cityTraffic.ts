@@ -430,7 +430,7 @@ export function extendTrafficGraph(
     const longQ9 = roads.some(({st}) => st.id === D32_EAST_LINK_ID);
     const majorT = legs === 3 && roads.length === 2 && (
       (longQ9 && roads.every(({st}) => st.widthM >= 7.2)) ||
-      (roads.every(({st}) => st.widthM >= 11.5) && roads.some(({st}) => st.klass === "avenue"))
+      (roads.every(({ st }) => st.widthM >= 8.5) && roads.some(({ st }) => st.widthM >= 10.5))
     );
     const pedestrianOnly = crossing.id === D32_PED_CROSSING_ID;
     const signalized = legs >= 4 || majorT || (pedestrianOnly && legs === 2);

@@ -97,6 +97,11 @@ export function partitionSidewalkPaving(polygon: Polygon): { landing: Polygon[];
   return {landing,street};
 }
 
+/** Q10 TestBus apron UVs: a world-aligned repeat every 1 / 0.66 metres. */
+export function q10ApronUV(x: number, z: number): [number, number] {
+  return [x * 0.66, -z * 0.66];
+}
+
 interface Segment { street: CityStreet; a: SurfacePoint; b: SurfacePoint; ux: number; uz: number; length: number }
 const at = (s: Segment, along: number, across: number) =>
   point(s.a[0] + s.ux * along - s.uz * across, s.a[1] + s.uz * along + s.ux * across);
@@ -215,8 +220,10 @@ export function buildCitySurface(
   };
   // Park reservations can be authored before a street is extended. Cut their visible
   // turf and footpaths against the final, rendered polygons rather than trusting lot order.
-  const clipGroundOverlay = (r: CityRect): Array<SurfacePoint[]> => {
-    const raw = rectPoly(r);
+  const clipGroundPolygon = (points: SurfacePoint[]): Array<SurfacePoint[]> => {
+    if (!valid(points)) return [];
+    const raw = ccw(points);
+    const r = bounds(raw);
     const result: Polygon[] = [];
     for (let x=cell(r.x0);x<=cell(r.x1);x++) {
       for (let z=cell(r.z0);z<=cell(r.z1);z++) {
@@ -229,8 +236,9 @@ export function buildCitySurface(
     }
     return result;
   };
+  const clipGroundOverlay = (r: CityRect) => clipGroundPolygon(rectPoly(r));
   return {
-    tiles, reservations, segments, onSurface, onSidewalkFootprint, intersectsReservation, clipGroundOverlay,
+    tiles, reservations, segments, onSurface, onSidewalkFootprint, intersectsReservation, clipGroundOverlay, clipGroundPolygon,
     audit() {
       const missing: Sample[] = [];
       const blocked: Sample[] = [];
