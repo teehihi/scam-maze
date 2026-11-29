@@ -6,6 +6,8 @@ import { rectHitsRealWorld } from "./realWorldFootprint";
 
 /** The first vacant north-side parcel past the authored Đại lộ 3/2 handoff. */
 export const PETROLIMEX_LOT: CityRect = { x0:133.25, x1:149.65, z0:-103.55, z1:-86.43 };
+export const PETROLIMEX_ISLAND_X = [-3.72, 3.72] as const;
+export const PETROLIMEX_PUMP_ROWS = [-1.22, 1.22] as const;
 const overlap = (a:CityRect,b:CityRect) => a.x0<b.x1 && a.x1>b.x0 && a.z0<b.z1 && a.z1>b.z0;
 
 export function petrolimexLotClear(city: Pick<City,"buildings"|"water">, surface: Pick<CitySurface,"onSurface">, protectedSolids: readonly CityRect[] = []) {
@@ -131,32 +133,35 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
   for(const z of [-4.61,-3.86,-3.11,-2.36,-1.61,-.86,-.11,.64,1.39,2.14,2.89])box(white,0,4.302,z,14.31,.019,.035);
   for(const x of [-4.8,0,4.8])for(const z of [-3.2,1.65])box(fixtures,x,4.287,z,1.44,.031,.26);
 
-  for(const x of [-3.72,3.72]){
+  g.userData.pumpCount = PETROLIMEX_ISLAND_X.length * PETROLIMEX_PUMP_ROWS.length;
+  for(const x of PETROLIMEX_ISLAND_X){
     const z=-1.15;
     box(plinth,x,.092,z,2.08,.18,4.58);
     box(stripe,x,.184,z,1.98,.014,4.48);
     box(white,x,.201,z,1.80,.034,4.28);
-    cyl(blue,x,2.35,z-1.29,.20,3.92);box(darkBlue,x,.52,z-1.29,.46,.66,.49);
-    box(alloy,x,4.26,z-1.29,.63,.10,.63);
-    solid(x,z-1.29,.46,.49);
+    cyl(blue,x,2.35,z,.20,3.92);box(darkBlue,x,.52,z,.46,.66,.49);
+    box(alloy,x,4.26,z,.63,.10,.63);
+    solid(x,z,.46,.49);
     // Dispensers: chamfered housing, screen, logo, recessed sides and hanging hoses.
-    const zz=z+.34;
-    box(darkBlue,x,.57,zz,1.04,.73,.56);
-    box(white,x,1.35,zz,1.07,.87,.590);
-    box(orange,x,1.79,zz,1.11,.08,.62);
-    face(pumpSign,x,1.374,zz+.298,1.01,.71);
-    face(pumpSign,x,1.374,zz-.299,1.01,.71,Math.PI);
-    box(dark,x,.829,zz,1.04,.046,.598);
-    solid(x,zz,1.11,.63);
-    for(const s of [-1,1]){
-      box(dark,x+s*.543,1.27,zz,.021,.56,.28);
-      const points=[[.52,1.40,.08],[.71,.98,.10],[.72,.59,.06],[.67,.48,-.11],[.63,1.18,-.17]].map(([dx,y,dz])=>new T.Vector3(x+s*dx,y,zz+dz));
-      add(new T.TubeGeometry(new T.CatmullRomCurve3(points),software?12:19,.018,5,false),rubber,0,0,0);
-      box(s<0?orange:darkBlue,x+s*.636,1.235,zz-.16,.12,.25,.085);
+    for(const row of PETROLIMEX_PUMP_ROWS){
+      const zz=z+row;
+      box(darkBlue,x,.57,zz,1.04,.73,.56);
+      box(white,x,1.35,zz,1.07,.87,.590);
+      box(orange,x,1.79,zz,1.11,.08,.62);
+      face(pumpSign,x,1.374,zz+.298,1.01,.71);
+      face(pumpSign,x,1.374,zz-.299,1.01,.71,Math.PI);
+      box(dark,x,.829,zz,1.04,.046,.598);
+      solid(x,zz,1.11,.63);
+      for(const s of [-1,1]){
+        box(dark,x+s*.543,1.27,zz,.021,.56,.28);
+        const points=[[.52,1.40,.08],[.71,.98,.10],[.72,.59,.06],[.67,.48,-.11],[.63,1.18,-.17]].map(([dx,y,dz])=>new T.Vector3(x+s*dx,y,zz+dz));
+        add(new T.TubeGeometry(new T.CatmullRomCurve3(points),software?12:19,.018,5,false),rubber,0,0,0);
+        box(s<0?orange:darkBlue,x+s*.636,1.235,zz-.16,.12,.25,.085);
+      }
     }
-    for(const d of [-1.56,1.76]){
+    for(const d of [-1.98,1.98]){
       cyl(stripe,x,.55,z+d,.087,.71);cyl(dark,x,.67,z+d,.09,.14);cyl(alloy,x,.924,z+d,.09,.04);
-      if(d>0)solid(x,z+d,.18,.18);
+      solid(x,z+d,.18,.18);
     }
   }
 

@@ -9,6 +9,7 @@ import { rectHitsRealWorld, REAL_WORLD_BUILD_MARGIN_M } from "./realWorldFootpri
 
 export const SAIGON_GROVE_PLAZA = { x0: 272, x1: 295, z0: -82, z1: -69 } as const;
 // Leave a clearance for the existing Hẻm 109 corner building, including protected-world generation.
+export const WORKSITE_FENCE_HEIGHT = 2.55;
 export const SAIGON_WORK_SITE = { x0: 354.25, x1: 374.25, z0: -52, z1: -36 } as const;
 
 const overlap = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
@@ -93,10 +94,10 @@ function mountGrove(parent: THREE.Object3D, software: boolean, register?: Regist
   for (const [x,z,yaw] of [[278.4,-77.02,0],[283.2,-77.16,0],[280.7,-74,Math.PI],[284.8,-73.74,Math.PI]]) {
     prop("park-bench",x,z,yaw,1,.058);
   }
-  for (const [x,z,scale] of [[278.5,-79.3,1.12],[285.9,-79.5,.87],[277,-71.9,.96],[285.5,-72.24,1],[292.7,-79.12,.91]]) {
+  for (const [x,z,scale] of [[285.9,-79.5,.87],[277,-71.9,.96],[282.9,-72.12,.88]]) {
     prop("tree-fern",x,z,x*.81,scale);
   }
-  for (const [x,z,scale] of [[289.7,-79.78,.86],[290.75,-79.69,1.03],[291.65,-79.86,.82]]) {
+  for (const [x,z,scale] of [[289.7,-79.78,.86],[290.75,-79.69,1.03]]) {
     prop(x === 290.75 ? "tee-bamboo" : "bamboo-clump",x,z,x*.71,scale);
   }
   prop("tee-banana",291.75,-71.67,1.9,1.4);
@@ -108,6 +109,7 @@ function mountGrove(parent: THREE.Object3D, software: boolean, register?: Regist
     prop("red-rose-bush",x,z,x*.78,.79);
   }
   void mountParkModels(g, plants, software, [], ({ collider }) => { if (collider) register?.(collider); });
+  void import("./cityGroveShade").then(({ mountGroveShade }) => mountGroveShade(g, software, register));
 }
 
 /** Build the corrugated steel as a folded sheet, not a flat wall with stripes. */
@@ -119,7 +121,7 @@ function corrugatedSheet(length: number, height: number) {
     const t = i / (bays * 5), along = t * length, fold = i % 5;
     const variation = .84 + .15 * Math.sin(Math.floor(along / .89) * 1.64) + .06 * Math.cos(along * .93);
     pos.push(along, 0, profile[fold], along, height, profile[fold]);
-    uv.push(along/.74, 0, along/.74, height/.91);
+    uv.push(along/2.9, 0, along/2.9, 1);
     for (const color of [Math.max(.33, variation - .22), variation]) shades.push(color,color,color);
     if (i) { const a = i*2; ix.push(a-2,a-1,a,a,a-1,a+1); }
   }
@@ -166,6 +168,71 @@ function fenceLabel(headline: string, subheading: string, warning = false) {
   return new THREE.MeshStandardMaterial({ map: tex, roughness: .95 });
 }
 
+/** Baked coating wear is aligned to the panel, with dirt concentrated near its foot. */
+function hoardingFinish() {
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext("2d")!;
+  const grain = ctx.createImageData(c.width,c.height);
+  let seed=814719;
+  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  for(let y=0;y<c.height;y++) for(let x=0;x<c.width;x++){
+    const k=(y*c.width+x)*4;
+    const tint=(random()-.5)*14+4*Math.sin(x*.12+y*.033)+3*Math.cos(x*.031-y*.08);
+    const dirt=Math.max(0,(y-364)/148)*(.72+.28*Math.sin(x*.037));
+    grain.data[k]=233+tint-dirt*48;
+    grain.data[k+1]=111+tint-dirt*24;
+    grain.data[k+2]=48+tint*.65+dirt*8;
+    grain.data[k+3]=255;
+  }
+  ctx.putImageData(grain,0,0);
+  for(let i=0;i<255;i++){
+    const x=random()*512,y=random()*512;
+    ctx.fillStyle=random()>.52?"rgba(255,214,159,.17)":"rgba(86,59,45,.11)";
+    ctx.fillRect(x,y,.4+random()*1.3,1+random()*17);
+  }
+  for(let i=0;i<35;i++){
+    const x=random()*512,y=425+random()*87,r=2+random()*17;
+    const blob=ctx.createRadialGradient(x,y,0,x,y,r);
+    blob.addColorStop(0,"rgba(99,82,59,.23)");blob.addColorStop(1,"rgba(99,82,59,0)");
+    ctx.fillStyle=blob;ctx.fillRect(x-r,y-r,2*r,2*r);
+  }
+  for(const x of [8,170,340,504]) for(const y of [22,253,485]) {
+    ctx.fillStyle="#6d5547";ctx.beginPath();ctx.arc(x,y,3.1,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#d5cec1";ctx.fillRect(x-1.3,y-1.1,2.1,1.1);
+  }
+  const tex=new THREE.CanvasTexture(c);
+  tex.colorSpace=THREE.SRGBColorSpace;
+  tex.wrapS=THREE.RepeatWrapping; tex.anisotropy=4;
+  return tex;
+}
+
+function worksiteGateHeader() {
+  const c=document.createElement("canvas");c.width=1024;c.height=116;
+  const p=c.getContext("2d")!;
+  p.fillStyle="#174244";p.fillRect(0,0,c.width,c.height);
+  p.strokeStyle="#a5b7ad";p.lineWidth=4;p.strokeRect(6,6,c.width-12,c.height-12);
+  p.fillStyle="#f1eee5";p.beginPath();p.arc(61,58,37,0,Math.PI*2);p.fill();
+  p.fillStyle="#ad332d";p.beginPath();p.arc(61,58,34,0,Math.PI*2);p.fill();
+  p.fillStyle="#f6f3ea";p.fillRect(38,53,46,10);
+  p.font="bold 49px Arial, sans-serif";p.textBaseline="middle";
+  p.fillText("KHU VỰC THI CÔNG  •  CẤM VÀO",122,61,853);
+  const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({map,roughness:.83});
+}
+function worksiteHazardStripe(width:number) {
+  const c=document.createElement("canvas");c.width=96;c.height=48;
+  const p=c.getContext("2d")!;
+  p.fillStyle="#d8ab37";p.fillRect(0,0,96,48);
+  p.fillStyle="#383530";
+  for(let i=-2;i<3;i++){
+    const x=i*96;p.beginPath();p.moveTo(x,0);p.lineTo(x+43,0);p.lineTo(x+77,48);p.lineTo(x+34,48);p.closePath();p.fill();
+  }
+  const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;map.wrapS=THREE.RepeatWrapping;
+  map.repeat.x=width/.37;
+  return new THREE.MeshStandardMaterial({map,roughness:.92});
+}
+
 function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: RegisterSolid) {
   const g = new THREE.Group();
   g.name = "saigon-drainage-works";
@@ -175,19 +242,26 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
   const soil = new THREE.MeshStandardMaterial({ map: aggregate, color: "#786751", roughness: .97 });
   const worn = new THREE.MeshStandardMaterial({ map: slab, color: "#8b7761", roughness: .97 });
   const concrete = new THREE.MeshStandardMaterial({ map: aggregate, color: "#8f8980", roughness: .92, side: THREE.DoubleSide });
-  const sheet = new THREE.MeshStandardMaterial({ map: aggregate, color: "#4f736a", vertexColors: true, roughness: .73, metalness: .29, side: THREE.DoubleSide });
-  const post = new THREE.MeshStandardMaterial({ color: "#64807a", roughness: .75, metalness: .29 });
+  // Bright coated steel over dark retaining posts, modeled as a fully closed sheet.
+  const sheet = new THREE.MeshStandardMaterial({ map: hoardingFinish(), vertexColors: true, roughness: .68, metalness: .12, side: THREE.DoubleSide });
+  const post = new THREE.MeshStandardMaterial({ color: "#898b82", roughness: .71, metalness: .25 });
+  const trim = new THREE.MeshStandardMaterial({ color: "#a99f88", roughness: .71, metalness: .23 });
   ground(g, [rectangle(SAIGON_WORK_SITE)], .048, 2.2, soil, software);
   ground(g, [rectangle({x0:360.7,x1:371.1,z0:-52,z1:-38.8})], .052, 1.3, worn, software);
   drainSections(g, concrete, software);
 
-  const fenceY = .047, fenceHeight = 1.87;
-  const postGeo = new THREE.CylinderGeometry(.045,.054,fenceHeight+.08,7);
+  const fenceY = .047, fenceHeight = WORKSITE_FENCE_HEIGHT;
+  const postGeo = new THREE.BoxGeometry(.082,fenceHeight+.08,.091);
   function closedRun(x: number,z: number,length: number,turn: number) {
     const mesh = new THREE.Mesh(corrugatedSheet(length,fenceHeight),sheet);
+    mesh.name = "worksite-solid-orange-hoarding";
     mesh.position.set(x,fenceY,z); mesh.rotation.y = turn;
     mesh.castShadow = mesh.receiveShadow = !software;
     g.add(mesh);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(length,.038,.055),trim);
+    cap.position.set(x+Math.cos(turn)*length/2,fenceY+fenceHeight,z-Math.sin(turn)*length/2+.011);
+    cap.rotation.y = turn;
+    g.add(cap);
     const posts = Math.ceil(length / 2.9);
     for (let i = 0; i <= posts; i++) {
       const support = new THREE.Mesh(postGeo, post);
@@ -201,32 +275,49 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
   closedRun(354.7,-36.7,14.58,Math.PI/2);
   closedRun(373.3,-36.7,14.58,Math.PI/2);
   closedRun(354.7,-36.7,18.6,0);
-  // Closed loading gate: the mesh over the corrugated kick plate shows the parked
-  // work van and the material stock behind it without letting players into the site.
-  const gateX = 363, gateZ = -51.28, gateWidth = 7.5;
-  const gate = new THREE.Mesh(corrugatedSheet(gateWidth,.83),sheet);
-  gate.position.set(gateX,fenceY+.04,gateZ);
-  gate.castShadow = gate.receiveShadow = !software;
-  g.add(gate);
-  const wires: number[] = [];
-  for (let x = .08; x < gateWidth; x += .12) wires.push(x,.84,0,x,1.82,0);
-  for (let y = .87; y < 1.82; y += .12) wires.push(0,y,0,gateWidth,y,0);
-  const weld = new THREE.BufferGeometry();
-  weld.setAttribute("position",new THREE.Float32BufferAttribute(wires,3));
-  const grill = new THREE.LineSegments(weld,new THREE.LineBasicMaterial({ color:"#607970" }));
-  grill.position.set(gateX,fenceY,gateZ+.024);
-  g.add(grill);
-  const railGeo = new THREE.CylinderGeometry(.0375,.0375,gateWidth,7).rotateZ(Math.PI/2);
-  for (const y of [.84,1.85]) {
-    const rail = new THREE.Mesh(railGeo,post);
-    rail.position.set(gateX+gateWidth/2,fenceY+y,gateZ);
-    g.add(rail);
+  // Same full-height steel on the two closed gate leaves. Slight overlaps eliminate
+  // the sightline at the centre seam and between each leaf and the stationary fence.
+  const gateX = 362.99, gateZ = -51.273, leafWidth = 3.77;
+  for (let i = 0; i < 2; i++) {
+    const leafX = gateX+i*(leafWidth-.018);
+    const gate = new THREE.Mesh(corrugatedSheet(leafWidth,fenceHeight),sheet);
+    gate.name = "worksite-solid-orange-gate";
+    gate.position.set(leafX,fenceY,gateZ);
+    gate.castShadow = gate.receiveShadow = !software;
+    g.add(gate);
+    for (const y of [.12,fenceHeight-.04]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(leafWidth,.045,.052),trim);
+      rail.position.set(leafX+leafWidth/2,fenceY+y,gateZ-.012);
+      g.add(rail);
+    }
   }
-  for (const x of [gateX, gateX+gateWidth/2, gateX+gateWidth]) {
-    const pillar = new THREE.Mesh(postGeo,post);
-    pillar.position.set(x,fenceY+(fenceHeight+.08)/2,gateZ);
-    g.add(pillar);
+  for (const x of [363,366.75,370.5]) {
+    const stile = new THREE.Mesh(new THREE.BoxGeometry(.060,fenceHeight,.062),trim);
+    stile.position.set(x,fenceY+fenceHeight/2,gateZ-.023);
+    g.add(stile);
   }
+  const latch = new THREE.Mesh(new THREE.BoxGeometry(.26,.055,.078),post);
+  latch.position.set(366.75,1.22,gateZ-.045);
+  g.add(latch);
+  // Raised sign frame and hazard strip keep the site legible without turning the panels into billboards.
+  const header = new THREE.Mesh(new THREE.PlaneGeometry(5.9,.68),worksiteGateHeader());
+  header.name="worksite-gate-header";
+  header.rotation.y=Math.PI;
+  header.position.set(366.75,fenceY+fenceHeight+.43,gateZ-.089);
+  g.add(header);
+  const crossbar = new THREE.Mesh(new THREE.BoxGeometry(7.56,.074,.075),post);
+  crossbar.position.set(366.75,fenceY+fenceHeight+.16,gateZ);
+  g.add(crossbar);
+  for(const x of [363,370.5]){
+    const bracket=new THREE.Mesh(new THREE.BoxGeometry(.094,.83,.094),post);
+    bracket.position.set(x,fenceY+fenceHeight+.28,gateZ);
+    g.add(bracket);
+  }
+  const stripe = new THREE.Mesh(new THREE.PlaneGeometry(18.58,.158),worksiteHazardStripe(18.58));
+  stripe.position.set(364,fenceY+.094,-51.345);
+  stripe.rotation.y=Math.PI;
+  stripe.name="worksite-front-hazard-stripe";
+  g.add(stripe);
   for (const r of [
     around(364,-51.28,9.32,.095), around(364,-36.7,9.32,.095),
     around(354.7,-43.99,.095,7.31), around(373.3,-43.99,.095,7.31),
@@ -238,7 +329,7 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
     [371.9,1.92,fenceLabel("CẤM VÀO","NGƯỜI KHÔNG PHẬN SỰ",true)],
   ] as const) {
     const board = new THREE.Mesh(new THREE.PlaneGeometry(width,width*.4375), mat);
-    board.position.set(x,width > 3 ? 1.08 : 1.38,-51.345);
+    board.position.set(x,width > 3 ? 1.52 : 1.63,-51.345);
     board.rotation.y = Math.PI;
     g.add(board);
   }
