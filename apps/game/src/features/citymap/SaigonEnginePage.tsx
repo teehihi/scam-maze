@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { generateCity } from "./cityGen";
 import { mountCityExtraLots } from "./cityExtraLots";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
+import { mountVinfastShowroom } from "./cityVinfastShowroom";
 import { mountCityShowroom } from "./cityShowroom";
 import { mountCityPetrolimex } from "./cityPetrolimex";
 import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
@@ -121,6 +122,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let wildlife: ReturnType<typeof addCityWildlife> | null = null;
     let extraLots: ReturnType<typeof mountCityExtraLots> | null = null;
     let petrolimex: ReturnType<typeof mountCityPetrolimex> = null;
+    let vinfast: ReturnType<typeof mountVinfastShowroom> | null = null;
     let showroom: ReturnType<typeof mountCityShowroom> = null;
     let cityCrosswalks: THREE.Group | null = null;
     let surfaceOverlay: THREE.Group | null = null;
@@ -193,10 +195,12 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               parent: engine.outdoorRoot,
               protectedSolidRects,
               coreAttached: coreEnabled,
+              reserveVinfastShowroom: true,
               onParkPropMounted: (footprint) => { if (!cancelled) engine?.citySolids.push(footprint); },
             })
           : {
               surface: null,
+              vinfastSiteReady: false,
               rejectedUtilitySites: [],
               medianSolids: [],
               poleSolids: [],
@@ -251,6 +255,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             if (!cancelled) engine?.citySolids.push(rect);
           };
           petrolimex = mountCityPetrolimex(engine.outdoorRoot, city, layer.surface, software, protectedSolidRects, registerLotSolid);
+          if (layer.vinfastSiteReady) vinfast = mountVinfastShowroom(engine.outdoorRoot, software, registerLotSolid);
           showroom = mountCityShowroom(engine.outdoorRoot, city, layer.surface, software, protectedSolidRects, registerLotSolid);
           extraLots = mountCityExtraLots(engine.outdoorRoot, city, layer.surface, software, registerLotSolid);
         }
@@ -538,6 +543,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               cityPopulation?.update(dt, engine.camera.position.x, engine.camera.position.z);
               petrolimex?.update(engine.atmosphere.state.nightFactor);
               showroom?.update(engine.camera.position.x, engine.camera.position.z);
+              vinfast?.update(engine.camera.position.x, engine.camera.position.z, engine.atmosphere.state.nightFactor);
               wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z, Math.min(.2, frameDelta / 1000));
             }
             if (wind?.uTime) wind.uTime.value = now / 1000;
@@ -569,6 +575,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       if (extraLots) { extraLots.removeFromParent(); disposeScene(extraLots); }
       petrolimex?.dispose();
       showroom?.dispose();
+      vinfast?.dispose();
       wildlife?.dispose();
       cityPopulation?.dispose();
       cityCrosswalks?.traverse((object) => {
