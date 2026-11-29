@@ -32,11 +32,14 @@ describe("Saigon rider helmet eligibility",()=>{
 
 it("fits all streamed ordinary riders regardless of camera distance, without duplicating hats",()=>{
   const fleet=Array.from({length:14},(_,i)=>({...agent(`MOTO-${i}`),x:500+i,z:300}));
+  const hair=new T.Mesh();hair.name="Asset_hair_hair_short02";fleet[0].head.add(hair);
   const mount=mountCityRiderHelmets(fleet as unknown as Parameters<typeof mountCityRiderHelmets>[0]);
   for(let i=0;i<9;i++)mount.update(.1);
   expect(fleet.every(unit=>unit.head.children.filter(c=>c.name===CITY_RIDER_HELMET).length===1)).toBe(true);
+  expect(hair.visible).toBe(false);
   mount.dispose();
-  expect(fleet.every(unit=>unit.head.children.length===0)).toBe(true);
+  expect(hair.visible).toBe(true);
+  expect(fleet.every(unit=>!unit.head.children.some(c=>c.name===CITY_RIDER_HELMET))).toBe(true);
 });
 
 it("uses a compact shell with optional short peak",()=>{

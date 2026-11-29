@@ -30,7 +30,7 @@ function bindHelmet(head:T.Object3D, crew:T.Object3D, geometry:T.BufferGeometry,
   const sample:T.Vector3[]=[];
   const p=new T.Vector3();
   crew.traverse(node=>{
-    if (!(node instanceof T.SkinnedMesh)) return;
+    if (!(node instanceof T.SkinnedMesh)||!node.visible) return;
     const index=node.geometry.getAttribute("skinIndex"), weights=node.geometry.getAttribute("skinWeight");
     if(!index||!weights)return;
     const headIndices=new Set<number>();
@@ -69,6 +69,7 @@ function bindHelmet(head:T.Object3D, crew:T.Object3D, geometry:T.BufferGeometry,
 
 export function mountCityRiderHelmets(vehicles:readonly VehicleAgent[]) {
   const attached:T.Mesh[]=[];
+  const tuckedHair=new Set<T.Object3D>();
   const processed=new WeakMap<T.Object3D,T.Object3D>();
   const variants=HALF_HELMET_STYLES.map(s=>createCityHalfHelmet(s.color,s.peak));
   const paint=new T.MeshStandardMaterial({color:"#ffffff",vertexColors:true,roughness:.46,
@@ -90,13 +91,20 @@ export function mountCityRiderHelmets(vehicles:readonly VehicleAgent[]) {
         const target=cityRiderHelmetHead(agent);
         if(!target)continue;
         let tint=0;for(const c of agent.id)tint=(Math.imul(tint,31)+c.charCodeAt(0))>>>0;
+        // The mounted models sometimes include a tall, separate short hairstyle. Tuck
+        // that mesh under the cap on this rider clone only; leave long hair and pedestrians alone.
+        target.crew.traverse(o=>{
+          if(o instanceof T.Mesh && o.visible && /(?:^|[_ -])hair[_ -]short/i.test(o.name)) {
+            o.visible=false;tuckedHair.add(o);
+          }
+        });
         attached.push(bindHelmet(target.head,target.crew,variants[tint%variants.length],paint));
         processed.set(rig.root,crew);
         count++;
       }
     },
     dispose() {
-      attached.forEach(h=>h.removeFromParent());variants.forEach(g=>g.dispose());paint.dispose();
+      attached.forEach(h=>h.removeFromParent());tuckedHair.forEach(h=>{h.visible=true;});variants.forEach(g=>g.dispose());paint.dispose();
     },
   };
 }
