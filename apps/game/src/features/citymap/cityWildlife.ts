@@ -114,6 +114,15 @@ interface WildlifeInstance {
   spot: WildlifeSpot;
   action?: THREE.AnimationAction;
 }
+interface StrayDog {
+  actor: Actor;
+  action: THREE.AnimationAction;
+  spot: PetPoint;
+  phase: number;
+  radius: number;
+  stretch: number;
+}
+
 const spots: readonly WildlifeSpot[] = [
   {animal:"cat",x:196,z:-96.5,radius:1.4,phase:1.2},
   {animal:"cat",x:230,z:-107.4,radius:1.2,phase:7},
@@ -163,6 +172,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const pairs: ParkPair[] = [];
   const fauna: WildlifeInstance[] = [];
+  const strays: StrayDog[] = [];
   const habitats = [...spots, ...neighborhoodSpots(surface, software ? 6 : 10)];
   const loaded: GLTF[] = [];
   let disposed = false;
@@ -247,6 +257,31 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
     }
   });
 
+  void load(WILDLIFE_URL + "stray-dog.glb").then((asset) => {
+    if (!asset || disposed || !asset.animations.length) return;
+    const source = asset.animations[0];
+    // The exported walk translates its outer node. Keep that loop in place
+    // and let the Saigon route own the world position.
+    const walk = new THREE.AnimationClip("stray-in-place", source.duration,
+      source.tracks.filter(t => !/^walk_3\.position$/i.test(t.name)));
+    const places = [
+      {x:199.2,z:-89.3,phase:1.55,radius:2.35,stretch:.47},
+      {x:230.5,z:-96.1,phase:4.1,radius:1.95,stretch:.69},
+      {x:246.4,z:-67.6,phase:7.6,radius:1.45,stretch:.26},
+    ];
+    for (const spot of places) {
+      if (spot.x > 244 && !surface.onSurface(spot.x,spot.z,"sidewalk")) continue;
+      // This supplied rig faces +X before its parent gets turned to the game convention.
+      const actor = createActor(asset, "q10-stray-dog", 0.58, software, -Math.PI/2);
+      if (!actor) continue;
+      const action = actor.mixer.clipAction(walk).play();
+      action.time = spot.phase % walk.duration;
+      actor.root.userData.model = "stray-dog.glb";
+      root.add(actor.root);
+      strays.push({actor, action, spot, phase:spot.phase, radius:spot.radius, stretch:spot.stretch});
+    }
+  });
+
   const originalStep = traffic.step;
   const withWildlife: typeof traffic.step = function(input) {
     let allowsCrossing = false;
@@ -307,6 +342,26 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         p.leash.update(a,b);
       }
 
+      for (const {actor, action, spot, phase, radius, stretch} of strays) {
+        actor.root.visible = Math.hypot(spot.x-cameraX,spot.z-cameraZ) < 82;
+        if (!actor.root.visible) continue;
+        // Short stops and unsynchronised loops, all on the park side of the curb.
+        const clock = time + phase;
+        const cycle = Math.floor(clock / 12);
+        const elapsed = clock % 12;
+        const step = (cycle * 9.5 + Math.min(elapsed,9.5)) * .49;
+        const x = spot.x + Math.sin(step)*radius;
+        const z = spot.z + Math.cos(step)*radius*stretch;
+        if (!surface.onSurface(x,z,"asphalt")) {
+          actor.root.position.set(x,getY({x,z}),z);
+          actor.root.rotation.y = Math.atan2(Math.cos(step),-Math.sin(step)*stretch);
+        }
+        const walking = elapsed < 9.5;
+        action.setEffectiveTimeScale(walking ? .94 : 0);
+        actor.mixer.update(dt);
+        actor.root.userData.gait = walking ? "walk" : "idle";
+      }
+
       for (const {spot,actor,action} of fauna) {
         actor.root.visible = Math.hypot(spot.x-cameraX,spot.z-cameraZ) < (spot.animal.endsWith("butterfly") ? 32 : 75);
         if (!actor.root.visible) continue;
@@ -351,6 +406,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       if (traffic.step === withWildlife) traffic.step = originalStep;
       for (const p of pairs) { p.owner.mixer.stopAllAction(); p.dog.mixer.stopAllAction(); p.leash.dispose(); }
       for (const f of fauna) f.actor.mixer.stopAllAction();
+      for (const d of strays) d.actor.mixer.stopAllAction();
       for (const g of loaded) disposeScene(g.scene);
       root.clear();
       root.removeFromParent();
