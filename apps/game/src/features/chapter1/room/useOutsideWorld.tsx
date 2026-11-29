@@ -14,7 +14,6 @@ import { useGameLocale } from "../../../i18n";
 import { mission02VoiceUrl } from "../voice/mission02Voice";
 import { lineVoiceKey, playLineVoice, stopLineVoice, subscribeLineVoice } from "../device/lineVoice";
 import { useTranslation } from "react-i18next";
-import { formatNumber } from "../../../i18n/format";
 import type { DogEncounterHud } from "./saigonDog/dogEncounter";
 
 
@@ -322,27 +321,6 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
 
       {/* Unified tactile keycap interaction prompt (never overlaps door prompt or dialogue) */}
       {prompt && !state.storyDialogue && !suppressPrompt && <StreetActionPrompt prompt={prompt} />}
-
-      {!state.storyDialogue && (dog?.marker || dog?.result) && (
-        <aside
-          data-testid="saigon-dog-notice"
-          data-phase={dog.marker ? "chasing" : dog.result?.outcome}
-          aria-live="polite"
-          className={`absolute rounded border-l-2 bg-[#17121c]/90 px-4 py-3 shadow-xl backdrop-blur-sm ${dog.marker
-            ? "left-1/2 top-[15%] w-[min(26rem,88vw)] -translate-x-1/2 border-red-400"
-            : `bottom-[clamp(2rem,8vh,5.5rem)] right-[clamp(1rem,3vw,2.5rem)] max-w-[min(19rem,84vw)] ${dog.result?.outcome === "bitten" ? "border-red-400" : "border-emerald-400"}`}`}
-        >
-          <div className="font-menu text-[10px] font-bold uppercase tracking-[0.22em] text-[#d7bfd9]">
-            {t("dogEncounter.sideChallenge")}
-          </div>
-          <div className="mt-1 font-menu text-sm font-semibold text-[#fff7eb]">
-            {dog.marker ? t("dogEncounter.warning") : t(dog.result?.outcome === "escaped" ? "dogEncounter.escaped" : "dogEncounter.bitten", {
-              amount: formatNumber(locale, dog.result?.amount ?? 0),
-            })}
-          </div>
-          {dog.marker && <div className="mt-0.5 text-xs text-[#e3cccf]">{t("dogEncounter.escapeHint")}</div>}
-        </aside>
-      )}
 
       {/* Cinema dialogue, player-line echo, speaking cadence, and pedestrian bump whispers */}
       <CinemaNpcHud

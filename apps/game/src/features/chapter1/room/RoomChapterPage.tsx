@@ -188,6 +188,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               outsideDoor={outside.ready}
               outdoors={outside.outdoors}
               outsideRadar={outside.radar ?? null}
+              outsideDog={outside.dog ?? null}
               hideHud={inStreetDialogue}
               onStoryContext={setStoryContext}
             />

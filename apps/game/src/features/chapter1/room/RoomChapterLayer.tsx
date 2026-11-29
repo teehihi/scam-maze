@@ -62,6 +62,7 @@ import { ObjectiveToast, type ObjectiveChangeKind } from "../hud/ObjectiveToast"
 import { ObjectiveTracker } from "../hud/ObjectiveTracker";
 import { ChapterStatusCluster, ChapterTaskButton, ChapterTopBar } from "../hud/ChapterStatusHud";
 import type { SaigonRadarData } from "../hud/SaigonMinimap";
+import type { DogEncounterHud } from "./saigonDog/dogEncounter";
 import { TaskListPanel } from "../hud/TaskListPanel";
 import { TaskMarker, type TaskMarkerSource } from "../hud/TaskMarker";
 import { TaskTracker } from "../hud/TaskTracker";
@@ -227,6 +228,7 @@ export interface RoomChapterLayerProps {
   outdoors?: boolean;
   /** Live rotating Saigon GPS radar telemetry while outdoors (replaces indoor standby disc). */
   outsideRadar?: SaigonRadarData | null;
+  outsideDog?: DogEncounterHud | null;
   /** Hides room HUD overlays (mission list, bottom chips, top bar) during immersive street conversations. */
   hideHud?: boolean;
   /** Publishes live narrative state to the surrounding Saigon 3D Story NPCs. */
@@ -382,6 +384,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   outsideDoor = false,
   outdoors = false,
   outsideRadar = null,
+  outsideDog = null,
   hideHud = false,
   onStoryContext,
 }) => {
@@ -1508,6 +1511,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
   const stopMouseDown = useCallback((event: React.MouseEvent) => event.stopPropagation(), []);
   const laptopOpen = isOpen(overlays, "laptop");
+  const showDogTask = outdoors && !clockPaused && Boolean(outsideDog?.marker || outsideDog?.result);
   const hudVisible = !introOpen && status === "playing" && !hideHud && !laptopOpen;
   const phoneUp = phoneCarried && isOpen(overlays, "phone");
   // Unread on the phone: messages and mail that track unread (the chip's badge).
@@ -1643,29 +1647,51 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                 outsideRadar={outdoors ? outsideRadar : null}
                 mapCorner={<ChapterTaskButton unseen={tasksUnseen} onOpen={taskMode ? toggleTasks : togglePlanner} onHoverSound={onHoverSound} />}
               />
-              {taskMode && trackedMission ? (
-                <TaskTracker
-                  mission={trackedMission}
-                  distance={markerTarget === null ? null : taskDistance}
-                  onOpenList={toggleTasks}
-                  onHoverSound={onHoverSound}
-                />
-              ) : null}
-              {taskMode && trackedMission && hintOn && (
-                <p role="note" aria-label={text("room.hud.hintPanelLabel")} data-testid="room-hint" className={`pl-[34px] font-menu text-sm italic leading-snug text-zinc-400 ${SHADOW}`}>
-                  {currentHint ?? text("room.hints.none")}
-                </p>
-              )}
-              {taskMode && trackedMission ? null : (
-                <ObjectiveTracker
-                  objectives={trackerObjectives}
-                  store={store}
-                  scenario={scenario}
-                  announcement={completed === null ? null : text("room.objectiveToast.done", { objective: objectiveText(completed) })}
-                  completed={completedObjective ? [completedObjective] : []}
-                  hint={currentHint}
-                  hintOn={hintOn}
-                />
+              {/* Keep the story tracker mounted so returning from a side challenge does not mark it as new. */}
+              <div hidden={showDogTask} className={showDogTask ? undefined : "contents"}>
+                {taskMode && trackedMission ? (
+                  <TaskTracker
+                    mission={trackedMission}
+                    distance={markerTarget === null ? null : taskDistance}
+                    onOpenList={toggleTasks}
+                    onHoverSound={onHoverSound}
+                  />
+                ) : null}
+                {taskMode && trackedMission && hintOn && (
+                  <p role="note" aria-label={text("room.hud.hintPanelLabel")} data-testid="room-hint" className={`pl-[34px] font-menu text-sm italic leading-snug text-zinc-400 ${SHADOW}`}>
+                    {currentHint ?? text("room.hints.none")}
+                  </p>
+                )}
+                {taskMode && trackedMission ? null : (
+                  <ObjectiveTracker
+                    objectives={trackerObjectives}
+                    store={store}
+                    scenario={scenario}
+                    announcement={completed === null ? null : text("room.objectiveToast.done", { objective: objectiveText(completed) })}
+                    completed={completedObjective ? [completedObjective] : []}
+                    hint={currentHint}
+                    hintOn={hintOn}
+                  />
+                )}
+              </div>
+              {showDogTask && outsideDog && (
+                <aside
+                  data-testid="saigon-dog-notice"
+                  data-phase={outsideDog.marker ? "chasing" : outsideDog.result?.outcome}
+                  aria-live="polite"
+                  className={`max-w-[min(22rem,64vw)] font-menu leading-snug ${SHADOW}`}
+                >
+                  <h2 className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.24em] text-[#d7bfd9]">
+                    <span aria-hidden="true" className={`h-1.5 w-1.5 rotate-45 ${outsideDog.result?.outcome === "escaped" ? "bg-emerald-400" : "bg-red-400"}`} />
+                    {text("dogEncounter.sideChallenge")}
+                  </h2>
+                  <p className="mt-1.5 text-lg font-semibold uppercase leading-tight text-[#fff7eb]">
+                    {outsideDog.marker ? text("dogEncounter.warning") : text(outsideDog.result?.outcome === "escaped" ? "dogEncounter.escaped" : "dogEncounter.bitten", {
+                      amount: formatNumber(locale, outsideDog.result?.amount ?? 0),
+                    })}
+                  </p>
+                  {outsideDog.marker && <p className="mt-1 text-sm text-zinc-300">{text("dogEncounter.escapeHint")}</p>}
+                </aside>
               )}
             </div>
 
