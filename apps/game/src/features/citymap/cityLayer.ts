@@ -104,6 +104,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
   const parkSolids: CityRect[] = [];
+  const parkLampEmitters: THREE.MeshStandardMaterial[] = [];
   let parkLawnMaterial: THREE.MeshStandardMaterial | null = null;
   let parkPoolMaterial: THREE.MeshBasicMaterial | null = null;
   let parkContactMaterial: THREE.MeshBasicMaterial | null = null;
@@ -721,7 +722,7 @@ const addChunked = (
       const parkModels = new THREE.Group();
       parkModels.name = "saigon-q10-park-models";
       root.add(parkModels);
-      void mountParkModels(parkModels, park.models, SOFT_GL);
+      void mountParkModels(parkModels, park.models, SOFT_GL, parkLampEmitters);
       const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const lightTexture = parkGroundFalloff();
       parkContactMaterial = new THREE.MeshBasicMaterial({
@@ -1013,8 +1014,9 @@ const addChunked = (
       const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
-      for (const light of parkLights) light.intensity = lampLit * (19 + wetness * 7);
-      if (parkPoolMaterial) parkPoolMaterial.opacity = lampLit * (SOFT_GL ? 0.18 : 0.09);
+      for (const light of parkLights) light.intensity = lampLit * (26 + wetness * 7);
+      for (const lens of parkLampEmitters) lens.emissiveIntensity = lampLit * 1.7;
+      if (parkPoolMaterial) parkPoolMaterial.opacity = lampLit * (SOFT_GL ? 0.29 : 0.11);
       if (parkLawnMaterial) parkLawnMaterial.emissiveIntensity = 0.04 + lampLit * 0.09;
       if (parkContactMaterial) parkContactMaterial.opacity = (SOFT_GL ? 0.58 : 0.34) * (1 - lampLit * 0.55);
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;

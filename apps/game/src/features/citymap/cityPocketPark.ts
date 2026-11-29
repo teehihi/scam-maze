@@ -72,7 +72,7 @@ export function buildQ10PocketPark(city: City, surface: CitySurface) {
     put({ kind: "concrete-planter", x, y: 0.054, z: -88.1, yaw: Math.PI / 2 }, 0.41, 0.77);
   }
   for (const [x, z, yaw] of [[191.6, -90.3, -Math.PI / 2], [235.3, -90.3, Math.PI / 2],
-    [195.7, -104.55, Math.PI], [226.9, -104.55, Math.PI], [214, -93.95, 0]]) {
+    [198.0, -94.9, 0], [226.9, -104.55, Math.PI], [214, -93.95, 0]]) {
     put({ kind: "street-lamp", x, y: 0.054, z, yaw }, 0.16);
   }
   for (const [x, z] of [[187, -104.2], [191.6, -108.9], [195, -109.65], [198, -108.7],

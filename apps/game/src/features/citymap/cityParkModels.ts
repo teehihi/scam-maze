@@ -12,6 +12,7 @@ export async function mountParkModels(
   root: THREE.Group,
   models: readonly ParkModel[],
   software: boolean,
+  lampEmitters: THREE.MeshStandardMaterial[],
 ): Promise<void> {
   if (!models.length) return;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -30,6 +31,13 @@ export async function mountParkModels(
       scene.scale.setScalar(scale);
       scene.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
+        if (kind === "street-lamp" && node.name.includes("luminaire") && node.material instanceof THREE.MeshStandardMaterial) {
+          const lens = node.material.clone();
+          lens.emissive.set("#ffe0b2");
+          lens.emissiveIntensity = 0;
+          node.material = lens;
+          lampEmitters.push(lens);
+        }
         node.castShadow = !software;
         node.receiveShadow = !software;
       });
