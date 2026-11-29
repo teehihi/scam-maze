@@ -27,18 +27,15 @@ function brandTexture(kind:"canopy"|"pylon"|"pump"|"office"|"warning") {
   const p=c.getContext("2d")!;
   const w=c.width,h=c.height;
   const text=(s:string,x:number,y:number,n:number,color:string,weight=700,maxWidth?:number)=>{
-    p.font=`${weight} ${n}px Arial, sans-serif`; p.fillStyle=color; p.textBaseline="middle";p.fillText(s,x,y,maxWidth);
+    p.font=`${s===BRAND?"italic ":""}${weight} ${n}px Arial, sans-serif`; p.fillStyle=color; p.textBaseline="middle";p.fillText(s,x,y,maxWidth);
   };
   const mark=(x:number,y:number,scale:number)=>{
     p.save(); p.translate(x,y);p.scale(scale,scale);
-    // Custom angular P: clipped bowl, open counter, and no droplet or gradient.
+    // Approved rounded P with a fuel-drop counter; identical to the preview artwork.
+    const emblem = new Path2D("M18 122 39 25 Q41 16 50 16 H95 C123 16 138 30 134 53 C130 75 111 89 87 89 H54 L48 114 Q47 121 40 122 Z M87 29 C84 38 74 44 73 54 C72 63 78 69 86 69 C94 69 101 62 101 54 C101 46 94 37 87 29 Z");
+    p.scale(.56,.56);
     p.fillStyle=ORANGE;
-    p.beginPath();
-    p.moveTo(11,8);p.lineTo(49,8);p.lineTo(64,21);p.lineTo(64,38);
-    p.lineTo(50,51);p.lineTo(27,51);p.lineTo(27,63);p.lineTo(11,70);p.closePath();
-    p.moveTo(27,23);p.lineTo(45,23);p.lineTo(50,27);p.lineTo(50,33);
-    p.lineTo(45,37);p.lineTo(27,37);p.closePath();
-    p.fill("evenodd");
+    p.fill(emblem,"evenodd");
     p.restore();
   };
   if(kind==="canopy"){
