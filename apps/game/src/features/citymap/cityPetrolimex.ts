@@ -2,6 +2,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { City, CityRect } from "./cityGen";
 import type { CitySurface } from "./citySurface";
+import { mountPechonimexCharging } from "./cityPechonimexCharging";
 import { rectHitsRealWorld } from "./realWorldFootprint";
 
 /** The first vacant north-side parcel past the authored Đại lộ 3/2 handoff. */
@@ -205,14 +206,17 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
     g.add(mesh);
   }
   parent.add(g);
+  const charging = mountPechonimexCharging(parent, city, surface, software, protectedSolids, register);
   return {
     root:g,
     update:(night:number)=>{
+      charging?.update(night);
       fixtures.emissiveIntensity=.30+night*1.85;
       canopySign.emissiveIntensity=.22+night*.72;
       pylonSign.emissiveIntensity=.22+night*.55;
     },
     dispose:()=>{
+      charging?.dispose();
       for(const o of g.children){if(o instanceof T.Mesh)o.geometry.dispose();}
       for(const m of batch.keys()){
         if(m instanceof T.MeshStandardMaterial){m.map?.dispose();}
