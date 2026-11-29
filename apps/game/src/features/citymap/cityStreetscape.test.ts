@@ -41,7 +41,8 @@ describe("Saigon street details use the live surface", () => {
     const park = buildQ10PocketPark(city, surface);
     expect(park.lawn).toHaveLength(1);
     expect(park.trees.length).toBeGreaterThanOrEqual(7);
-    expect(park.seats).toHaveLength(2);
+    expect(park.models.filter((model) => model.kind === "park-bench")).toHaveLength(4);
+    expect(park.models.filter((model) => model.kind === "street-lamp")).toHaveLength(5);
     expect(park.solids.every((r) => !surface.intersectsReservation(r))).toBe(true);
     expect(park.paths.filter((r) => r.z + r.sz / 2 > -86.4)).toHaveLength(2);
     const plantings = medianPlantings(mesh.medians.slice(0, 5), false);

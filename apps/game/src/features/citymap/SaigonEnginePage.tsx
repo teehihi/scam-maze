@@ -1,3 +1,4 @@
+import { protectBitexcoJunction } from "./bitexcoJunction";
 import { installSaigonDaySky } from "./saigonDaySky";
 import { useEffect, useRef, useState } from "react";
 import { generateCity } from "./cityGen";
@@ -305,6 +306,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             layer.lightSpecs, qs.get("overlay") ?? "all", edges, junctions);
           engine.outdoorRoot.add(surfaceOverlay);
         }
+        if (cityEnabled) protectBitexcoJunction(engine.traffic);
         const registeredCitySignals = engine.traffic.registerCityIntersections(extension.intersectionIds);
         if (registeredCitySignals !== extension.signalizedIntersectionIds.length) {
           console.warn("[saigon] một số nút đèn thành phố không đăng ký được", registeredCitySignals, extension.signalizedIntersectionIds.length);

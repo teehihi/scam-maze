@@ -7,18 +7,27 @@ const overlap = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0
 const footprint = (x: number, z: number, rx: number, rz = rx): CityRect =>
   ({ x0: x - rx, x1: x + rx, z0: z - rz, z1: z + rz });
 
+export interface ParkModel {
+  kind: "park-bench" | "concrete-planter" | "heliconia-clump" | "street-lamp";
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale?: number;
+}
+
 /** Landscape the vacant frontage opposite the shops using the existing walkable park lots. */
 export function buildQ10PocketPark(city: City, surface: CitySurface) {
   const lawn: Part[] = [], paths: Part[] = [];
   const trees: Array<{ x: number; z: number; scale: number }> = [];
-  const seats: Array<{ x: number; z: number; yaw: number }> = [];
+  const models: ParkModel[] = [];
   const solids: CityRect[] = [];
   const zone = Q10_POCKET_PARK;
   const blocked = [...city.buildings.filter((b) => !b.walkable), ...city.water];
   const clear = (r: CityRect) => !blocked.some((b) => overlap(r, b)) && !surface.intersectsReservation(r);
   // Reuse the approved lots instead of deleting buildings or overriding a road in other city configurations.
   if (!city.buildings.some((b) => b.kind === "park" && b.walkable && overlap(b, zone)) ||
-    blocked.some((b) => overlap(b, zone))) return { lawn, paths, trees, seats, solids };
+    blocked.some((b) => overlap(b, zone))) return { lawn, paths, trees, models, solids };
 
   const ground = (r: CityRect, y: number, color: string): Part => ({
     x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2,
@@ -49,10 +58,29 @@ export function buildQ10PocketPark(city: City, surface: CitySurface) {
     trees.push({ x, z, scale });
     solids.push(trunk);
   }
-  for (const [x, z, yaw] of [[206.5, -99, 0.3], [220.5, -99, -0.4]]) {
-    if (clear(footprint(x, z, 0.8))) seats.push({ x, z, yaw });
+  const put = (model: ParkModel, rx: number, rz = rx, solid = true) => {
+    const r = footprint(model.x, model.z, rx, rz);
+    if (!clear(r) || solids.some((p) => overlap(p, r))) return;
+    models.push(model);
+    if (solid) solids.push(r);
+  };
+  // Keep the opening of each seating recess clear and face benches into its paved pocket.
+  for (const [x, z, yaw] of [[206.5, -100.9, 0], [206.5, -97, Math.PI], [220.5, -100.9, 0], [220.5, -97, Math.PI]]) {
+    put({ kind: "park-bench", x, y: 0.09, z, yaw }, 0.94, 0.43);
   }
-  return { lawn, paths, trees, seats, solids };
+  for (const x of [186.5, 192.2, 234.8, 240.5]) {
+    put({ kind: "concrete-planter", x, y: 0.054, z: -88.1, yaw: Math.PI / 2 }, 0.41, 0.77);
+  }
+  for (const [x, z, yaw] of [[191.6, -90.3, -Math.PI / 2], [235.3, -90.3, Math.PI / 2],
+    [195.7, -104.55, Math.PI], [226.9, -104.55, Math.PI], [214, -93.95, 0]]) {
+    put({ kind: "street-lamp", x, y: 0.054, z, yaw }, 0.16);
+  }
+  for (const [x, z] of [[187, -104.2], [191.6, -108.9], [195, -109.65], [198, -108.7],
+    [204.5, -109.4], [208, -109.75], [219, -109.35], [222, -109.7], [225, -108.9],
+    [230, -109.55], [233, -109], [242, -104.45], [243, -98.6], [227.5, -94.6], [199, -94.65]]) {
+    put({ kind: "heliconia-clump", x, y: 0.054, z, yaw: x * 2.1, scale: 0.86 + (x % 3) * 0.17 }, 0.37, 0.37, false);
+  }
+  return { lawn, paths, trees, models, solids };
 }
 
 /** Low planting stays inside the median kerbs and starts well behind the noses. */

@@ -1,3 +1,4 @@
+import { mountParkModels } from "./cityParkModels";
 import { buildQ10PocketPark, medianPlantings } from "./cityPocketPark";
 import { makeCityTowerSkin } from "./cityTowerSkin";
 import { createLushSoilGrassGroundMaterial } from "../testbus/openworld/world/gtaRealism";
@@ -103,6 +104,9 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
   const parkSolids: CityRect[] = [];
+  let parkLawnMaterial: THREE.MeshStandardMaterial | null = null;
+  let parkPoolMaterial: THREE.MeshBasicMaterial | null = null;
+  let parkContactMaterial: THREE.MeshBasicMaterial | null = null;
   let towerSkin: THREE.MeshStandardMaterial | null = null;
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
@@ -286,6 +290,19 @@ const tiledSurface = (m: THREE.Material, tileMeters = 3.2): THREE.Material => {
   m.customProgramCacheKey = () => `city-tiled-${tileMeters.toFixed(2)}`;
   return m;
 };
+
+function parkGroundFalloff(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  const falloff = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+  falloff.addColorStop(0, "rgba(255,255,255,0.92)");
+  falloff.addColorStop(0.45, "rgba(255,255,255,0.38)");
+  falloff.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = falloff;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
+}
 
 /** Seamless, deterministic urban ground grain with a 16 m tile for eye-level readability. */
 function makeCityGroundTexture(widthM: number, depthM: number): THREE.CanvasTexture {
@@ -686,15 +703,47 @@ const addChunked = (
       }
     };
     const park = buildQ10PocketPark(city, surface);
+    const parkLights: PooledLightSpec[] = park.models.filter(({ kind }) => kind === "street-lamp")
+      .map(({ x, z, yaw }) => ({
+        x: x + Math.sin(yaw) * 0.37, y: 3.5, z: z + Math.cos(yaw) * 0.37,
+        color: 0xffdbab, distance: 15, decay: 2, intensity: 0,
+      }));
     parkSolids.push(...park.solids);
     if (park.lawn.length) {
       const lawn = createLushSoilGrassGroundMaterial(1, 1);
       if (SOFT_GL) lawn.normalMap = lawn.bumpMap = null;
       lawn.emissive.set("#475239");
       lawn.emissiveMap = lawn.map;
-      lawn.emissiveIntensity = 0.36;
+      lawn.emissiveIntensity = 0.04;
+      parkLawnMaterial = lawn;
       addClippedGround(park.lawn, lawn, "saigon-q10-pocket-park-lawn", 4.5);
       addClippedGround(park.paths, slabMat, "saigon-q10-pocket-park-paths", 1.2);
+      const parkModels = new THREE.Group();
+      parkModels.name = "saigon-q10-park-models";
+      root.add(parkModels);
+      void mountParkModels(parkModels, park.models, SOFT_GL);
+      const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      const lightTexture = parkGroundFalloff();
+      parkContactMaterial = new THREE.MeshBasicMaterial({
+        color: "#24291e", map: lightTexture, transparent: true, depthWrite: false, opacity: 0.36,
+        polygonOffset: true, polygonOffsetFactor: -1,
+      });
+      addDistanceChunks(plane, [
+        ...park.trees.map(({ x, z, scale }) =>
+          ({ x, z, y: 0.058, sx: 2.9 * scale, sz: 2.2 * scale, sy: 1, color: "#ffffff" })),
+        ...park.models.map(({ x, y, z, kind }) => ({
+          x, y: y + 0.004, z, sx: kind === "park-bench" ? 2.5 : kind === "street-lamp" ? 0.72 : 2.0,
+          sz: kind === "park-bench" ? 1.2 : kind === "street-lamp" ? 0.72 : 1.6, sy: 1, color: "#ffffff",
+        })),
+      ], 95, { materials: parkContactMaterial, castShadow: false });
+      parkPoolMaterial = new THREE.MeshBasicMaterial({
+        color: "#ffd5a0", map: lightTexture, transparent: true, depthWrite: false, opacity: 0,
+        toneMapped: false, blending: THREE.AdditiveBlending,
+      });
+      addDistanceChunks(plane, parkLights.map(({ x, z }) => ({
+        x, z, y: 0.098, sx: 10, sz: 9, sy: 1, color: "#ffffff",
+      })), 120, { materials: parkPoolMaterial, castShadow: false });
+
     }
     addClippedGround(parkGroundParts,parkMat,"saigon-park-ground",16);
     addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
@@ -766,13 +815,20 @@ const addChunked = (
         renderedTreeCount += 1;
       }
       const wind = { uTime: { value: 0 }, uWind: { value: 0.55 } };
+      const parkTrees = new SaigonBotanicalBatch();
+      for (const tree of park.trees) parkTrees.addShadeTree(tree.x, 0.054, tree.z, tree.scale, treeLod.leafCards);
+      if (park.trees.length) {
+        const parkTreeRoot = new THREE.Group();
+        parkTreeRoot.name = "saigon-park-trees";
+        parkTrees.commit(parkTreeRoot, createRealTreeBarkPBR(1, 3), wind, !SOFT_GL, { castLeafShadow: !SOFT_GL });
+        root.add(parkTreeRoot);
+      }
       const planted = new SaigonBotanicalBatch();
-      for (const tree of park.trees) planted.addShadeTree(tree.x, 0.054, tree.z, tree.scale, treeLod.leafCards);
       const plantedMedians = medianPlantings(meshData.medians, SOFT_GL);
       for (const shrub of plantedMedians) planted.addShadeTree(shrub.x, shrub.y - 0.13, shrub.z, shrub.scale, 8);
-      if (park.trees.length || plantedMedians.length) {
+      if (plantedMedians.length) {
         const plantingRoot = new THREE.Group();
-        plantingRoot.name = "saigon-park-and-median-plantings";
+        plantingRoot.name = "saigon-avenue-median-plantings";
         planted.commit(plantingRoot, createRealTreeBarkPBR(1, 3), wind, false, { castLeafShadow: false });
         root.add(plantingRoot);
       }
@@ -854,10 +910,6 @@ const addChunked = (
         const scale=Math.min(1,.8/Math.max(size.x,.01),1.9/Math.max(size.z,.01));
         modelled.push({kind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot,scale});
       }
-    }
-    if (hasProp("table-set")) for (const seat of park.seats) {
-      modelled.push({ ...seat, kind: "table-set", y: 0.09 });
-      parkSolids.push({ x0: seat.x - 0.75, x1: seat.x + 0.75, z0: seat.z - 0.75, z1: seat.z + 0.75 });
     }
     const furnitureRoot=new THREE.Group();
     furnitureRoot.name="saigon-model-furniture";
@@ -961,6 +1013,10 @@ const addChunked = (
       const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
+      for (const light of parkLights) light.intensity = lampLit * (19 + wetness * 7);
+      if (parkPoolMaterial) parkPoolMaterial.opacity = lampLit * (SOFT_GL ? 0.18 : 0.09);
+      if (parkLawnMaterial) parkLawnMaterial.emissiveIntensity = 0.04 + lampLit * 0.09;
+      if (parkContactMaterial) parkContactMaterial.opacity = (SOFT_GL ? 0.58 : 0.34) * (1 - lampLit * 0.55);
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
       if (towerSkin) towerSkin.emissiveIntensity = lampLit * 0.78;
       if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
@@ -992,6 +1048,6 @@ const addChunked = (
     furnitureModels,
     trees: renderedTreeCount,
     wind: treeWind,
-    lightSpecs,
+    lightSpecs: [...lightSpecs, ...parkLights],
   };
 };
