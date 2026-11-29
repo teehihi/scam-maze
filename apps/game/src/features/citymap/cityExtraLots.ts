@@ -119,10 +119,10 @@ function corrugatedSheet(length: number, height: number) {
   const profile = [0, .023, .023, 0, 0];
   for (let i = 0; i <= bays * 5; i++) {
     const t = i / (bays * 5), along = t * length, fold = i % 5;
-    const variation = .84 + .15 * Math.sin(Math.floor(along / .89) * 1.64) + .06 * Math.cos(along * .93);
+    const variation = .92 + .055 * Math.sin(Math.floor(along / .89) * 1.64) + .025 * Math.cos(along * .93);
     pos.push(along, 0, profile[fold], along, height, profile[fold]);
     uv.push(along/2.9, 0, along/2.9, 1);
-    for (const color of [Math.max(.33, variation - .22), variation]) shades.push(color,color,color);
+    for (const color of [variation - .12, variation]) shades.push(color,color,color);
     if (i) { const a = i*2; ix.push(a-2,a-1,a,a,a-1,a+1); }
   }
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos,3));
@@ -178,28 +178,36 @@ function hoardingFinish() {
   const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
   for(let y=0;y<c.height;y++) for(let x=0;x<c.width;x++){
     const k=(y*c.width+x)*4;
-    const tint=(random()-.5)*14+4*Math.sin(x*.12+y*.033)+3*Math.cos(x*.031-y*.08);
+    const tint=(random()-.5)*10+2*Math.sin(x*.12+y*.033)+2*Math.cos(x*.031-y*.08);
     const dirt=Math.max(0,(y-364)/148)*(.72+.28*Math.sin(x*.037));
-    grain.data[k]=233+tint-dirt*48;
-    grain.data[k+1]=111+tint-dirt*24;
-    grain.data[k+2]=48+tint*.65+dirt*8;
+    grain.data[k]=66+tint+dirt*13;
+    grain.data[k+1]=123+tint-dirt*16;
+    grain.data[k+2]=107+tint*.8-dirt*20;
     grain.data[k+3]=255;
   }
   ctx.putImageData(grain,0,0);
-  for(let i=0;i<255;i++){
-    const x=random()*512,y=random()*512;
-    ctx.fillStyle=random()>.52?"rgba(255,214,159,.17)":"rgba(86,59,45,.11)";
-    ctx.fillRect(x,y,.4+random()*1.3,1+random()*17);
+  // Fine scuffs and longer rain trails on the painted steel, not a flat tint.
+  for(let i=0;i<210;i++){
+    const x=random()*512,y=random()*512,lit=random()>.56;
+    ctx.fillStyle=lit?"rgba(210,229,215,.15)":"rgba(25,54,48,.12)";
+    ctx.fillRect(x,y,.35+random()*1.1,1+random()*13);
+  }
+  for(let i=0;i<26;i++){
+    const x=random()*512, y=14+random()*400, h=24+random()*65;
+    const trail=ctx.createLinearGradient(0,y,0,y+h);
+    trail.addColorStop(0,"rgba(31,60,49,.12)");
+    trail.addColorStop(1,"rgba(31,60,49,0)");
+    ctx.fillStyle=trail;ctx.fillRect(x,y,1+random()*2.5,h);
   }
   for(let i=0;i<35;i++){
     const x=random()*512,y=425+random()*87,r=2+random()*17;
     const blob=ctx.createRadialGradient(x,y,0,x,y,r);
-    blob.addColorStop(0,"rgba(99,82,59,.23)");blob.addColorStop(1,"rgba(99,82,59,0)");
+    blob.addColorStop(0,"rgba(95,83,62,.21)");blob.addColorStop(1,"rgba(95,83,62,0)");
     ctx.fillStyle=blob;ctx.fillRect(x-r,y-r,2*r,2*r);
   }
   for(const x of [8,170,340,504]) for(const y of [22,253,485]) {
-    ctx.fillStyle="#6d5547";ctx.beginPath();ctx.arc(x,y,3.1,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle="#d5cec1";ctx.fillRect(x-1.3,y-1.1,2.1,1.1);
+    ctx.fillStyle="#53645e";ctx.beginPath();ctx.arc(x,y,2.4,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#b1b9b1";ctx.fillRect(x-1.0,y-1.0,1.6,1.0);
   }
   const tex=new THREE.CanvasTexture(c);
   tex.colorSpace=THREE.SRGBColorSpace;
@@ -242,23 +250,26 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
   const soil = new THREE.MeshStandardMaterial({ map: aggregate, color: "#786751", roughness: .97 });
   const worn = new THREE.MeshStandardMaterial({ map: slab, color: "#8b7761", roughness: .97 });
   const concrete = new THREE.MeshStandardMaterial({ map: aggregate, color: "#8f8980", roughness: .92, side: THREE.DoubleSide });
-  // Bright coated steel over dark retaining posts, modeled as a fully closed sheet.
-  const sheet = new THREE.MeshStandardMaterial({ map: hoardingFinish(), vertexColors: true, roughness: .68, metalness: .12, side: THREE.DoubleSide });
-  const post = new THREE.MeshStandardMaterial({ color: "#898b82", roughness: .71, metalness: .25 });
-  const trim = new THREE.MeshStandardMaterial({ color: "#a99f88", roughness: .71, metalness: .23 });
+  // Faded blue-green hoarding and a darker green gate, over galvanized framing.
+  const sheet = new THREE.MeshStandardMaterial({ map: hoardingFinish(), vertexColors: true, roughness: .61, metalness: .12, side: THREE.DoubleSide });
+  const gateSheet = sheet.clone();
+  gateSheet.color.set("#c7e2d1");
+  const post = new THREE.MeshStandardMaterial({ color: "#8b9591", roughness: .71, metalness: .25 });
+  const trim = new THREE.MeshStandardMaterial({ color: "#a6afaa", roughness: .71, metalness: .23 });
   ground(g, [rectangle(SAIGON_WORK_SITE)], .048, 2.2, soil, software);
   ground(g, [rectangle({x0:360.7,x1:371.1,z0:-52,z1:-38.8})], .052, 1.3, worn, software);
   drainSections(g, concrete, software);
 
   const fenceY = .047, fenceHeight = WORKSITE_FENCE_HEIGHT;
+  const cautionEdge = new THREE.MeshStandardMaterial({ color: "#d8bc48", roughness: .8 });
   const postGeo = new THREE.BoxGeometry(.082,fenceHeight+.08,.091);
   function closedRun(x: number,z: number,length: number,turn: number) {
     const mesh = new THREE.Mesh(corrugatedSheet(length,fenceHeight),sheet);
-    mesh.name = "worksite-solid-orange-hoarding";
+    mesh.name = "worksite-solid-hoarding";
     mesh.position.set(x,fenceY,z); mesh.rotation.y = turn;
     mesh.castShadow = mesh.receiveShadow = !software;
     g.add(mesh);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(length,.038,.055),trim);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(length,.038,.055),turn === 0 && z === -51.28 ? cautionEdge : trim);
     cap.position.set(x+Math.cos(turn)*length/2,fenceY+fenceHeight,z-Math.sin(turn)*length/2+.011);
     cap.rotation.y = turn;
     g.add(cap);
@@ -280,8 +291,8 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, register?: Reg
   const gateX = 362.99, gateZ = -51.273, leafWidth = 3.77;
   for (let i = 0; i < 2; i++) {
     const leafX = gateX+i*(leafWidth-.018);
-    const gate = new THREE.Mesh(corrugatedSheet(leafWidth,fenceHeight),sheet);
-    gate.name = "worksite-solid-orange-gate";
+    const gate = new THREE.Mesh(corrugatedSheet(leafWidth,fenceHeight),gateSheet);
+    gate.name = "worksite-solid-gate";
     gate.position.set(leafX,fenceY,gateZ);
     gate.castShadow = gate.receiveShadow = !software;
     g.add(gate);
