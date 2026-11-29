@@ -10,20 +10,27 @@ export const SHOWROOM_LOT = { x0: 131.2, x1: 149.85, z0: -65.35, z1: -46.92 } as
 const FLOOR_Y = .147;
 const assetUrl = (name: string) => `${import.meta.env.BASE_URL}assets/${name}`;
 
-const VEHICLES = {
-  "vf3-red": { file: "vf3-display.glb", width: 1.72, length: 3.19 },
-  "vf3-white": { file: "vf3-white-display.glb", width: 1.72, length: 3.19 },
-  "vf5": { file: "vf5-display.glb", width: 1.73, length: 3.97 },
+// World units are meters. Use the full displayed bounds for both art and collision.
+const VF3_SIZE = { length: 3.190, width: 1.679, height: 1.622 } as const;
+const VF5_SIZE = { length: 3.965, width: 1.720, height: 1.580 } as const;
+export const VEHICLES = {
+  "vf3-red": { file: "vf3-display.glb", ...VF3_SIZE },
+  "vf3-white": { file: "vf3-white-display.glb", ...VF3_SIZE },
+  "vf5": { file: "vf5-display.glb", ...VF5_SIZE },
 } as const;
 type Vehicle = keyof typeof VEHICLES;
 
+const CARS_PER_ROW = 7;
+const SIDE_GAP_M = .45;
+const centeredColumns = (model: Vehicle) => Array.from({ length: CARS_PER_ROW }, (_, i) =>
+  (SHOWROOM_LOT.x0 + SHOWROOM_LOT.x1) / 2 + (i - (CARS_PER_ROW - 1) / 2) * (VEHICLES[model].width + SIDE_GAP_M));
 export const SHOWROOM_ROWS = [
-  { model: "vf3-red", z: -62.45, xs: [134.5, 140.5, 146.5] },
-  { model: "vf3-white", z: -58.64, xs: [135.85, 141.85, 147.65] },
-  { model: "vf5", z: -54.27, xs: [134.5, 140.5, 146.5] },
-  { model: "vf5", z: -49.59, xs: [135.85, 141.85, 147.65] },
-] as const satisfies readonly { model: Vehicle; z: number; xs: readonly number[] }[];
-const YAW = Math.PI - .14; // All noses face the road, angled just enough to show each flank.
+  { model: "vf3-red", z: -62.45, xs: centeredColumns("vf3-red") },
+  { model: "vf3-white", z: -58.64, xs: centeredColumns("vf3-white") },
+  { model: "vf5", z: -54.27, xs: centeredColumns("vf5") },
+  { model: "vf5", z: -49.59, xs: centeredColumns("vf5") },
+] as const;
+export const SHOWROOM_YAW = Math.PI; // Normalized noses point along +Z; the street is at -Z.
 
 export const SHOWROOM_SCREENS = [
   { x: SHOWROOM_LOT.x0 + .14, z: SHOWROOM_LOT.z0 + .50, yaw: -Math.PI / 2, length: 17.79 },
@@ -33,9 +40,7 @@ export const SHOWROOM_SCREENS = [
 
 export function showroomCarFootprint(model: Vehicle, x: number, z: number): CityRect {
   const { width, length } = VEHICLES[model];
-  const halfX = (width * Math.abs(Math.cos(YAW)) + length * Math.abs(Math.sin(YAW))) / 2;
-  const halfZ = (length * Math.abs(Math.cos(YAW)) + width * Math.abs(Math.sin(YAW))) / 2;
-  return { x0: x - halfX, x1: x + halfX, z0: z - halfZ, z1: z + halfZ };
+  return { x0: x - width / 2, x1: x + width / 2, z0: z - length / 2, z1: z + length / 2 };
 }
 
 export function showroomLotClear(city: City, surface: CitySurface, protectedSolids: readonly CityRect[]) {
@@ -89,6 +94,7 @@ function disposeShowroom(root: T.Object3D) {
   const geometries = new Set<T.BufferGeometry>(), materials = new Set<T.Material>(), textures = new Set<T.Texture>();
   root.traverse(o => {
     if (!(o instanceof T.Mesh)) return;
+    if (o instanceof T.InstancedMesh) o.dispose();
     geometries.add(o.geometry);
     for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
       materials.add(material);
@@ -143,10 +149,11 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
   sign.position.set(cx, FLOOR_Y + 1.81, z1 - .18); group.add(sign);
 
   const line = new T.MeshStandardMaterial({ color: "#e2dac7", roughness: .96, transparent: true, opacity: .72 });
-  for (const row of SHOWROOM_ROWS) for (const x of row.xs) {
-    const length = VEHICLES[row.model].length;
-    for (const side of [-1, 1]) {
-      flat(group, line, x + side * 1.32, row.z, .055, length + .16, FLOOR_Y + .003);
+  for (const row of SHOWROOM_ROWS) {
+    const { width, length } = VEHICLES[row.model], pitch = width + SIDE_GAP_M;
+    // Adjacent spaces share a line rather than drawing overlapping bay markings.
+    for (let j = 0; j <= row.xs.length; j++) {
+      flat(group, line, row.xs[0] + (j - .5) * pitch, row.z, .035, length + .14, FLOOR_Y + .003);
     }
   }
 
@@ -158,18 +165,36 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
   const loadModel = async (model: Vehicle) => {
     const source = (await loader.loadAsync(assetUrl(`saigon/showroom/${VEHICLES[model].file}`))).scene;
     if (disposed) { disposeShowroom(source); return; }
-    if (model === "vf3-white") source.rotation.set(-Math.PI / 2, Math.PI / 2, 0, "YXZ");
+    // The menu VF3 was authored on its side with its hood toward -Z after conversion.
+    if (model === "vf3-white") source.rotation.set(-Math.PI / 2, -Math.PI / 2, 0, "YXZ");
     const bounds = new T.Box3().setFromObject(source, true), middle = bounds.getCenter(new T.Vector3());
     const size = bounds.getSize(new T.Vector3());
-    const scale = VEHICLES[model].length / size.z;
-    const widthScale = (VEHICLES[model].width + .18) / size.x;
-    const normalized = new T.Group();
-    normalized.add(source);
-    normalized.position.set(-middle.x * widthScale, -bounds.min.y * scale, -middle.z * scale);
-    // Width includes the folded-out mirrors, while collider width follows the body.
-    normalized.scale.set(widthScale, scale, scale);
+    const { width, height, length } = VEHICLES[model];
+    const normalization = new T.Matrix4().makeScale(width / size.x, height / size.y, length / size.z)
+      .multiply(new T.Matrix4().makeTranslation(-middle.x, -bounds.min.y, -middle.z));
+    const parts: { geometry: T.BufferGeometry; material: T.Material | T.Material[] }[] = [];
+    const sourceGeometry = new Set<T.BufferGeometry>();
+    source.updateMatrixWorld(true);
     source.traverse(o => {
-      if (!(o instanceof T.Mesh) || model === "vf3-white") return;
+      if (!(o instanceof T.Mesh)) return;
+      // Bake each normalized part once so all display copies share geometry and textures.
+      const geometry = o.geometry.clone();
+      // GLB positions and normals may be quantized. Their decoded floats can exceed
+      // the packed attributes' range once the model transform is applied.
+      for (const name of ["position", "normal", "tangent"]) {
+        const attr = geometry.getAttribute(name);
+        if (!attr || attr.array instanceof Float32Array) continue;
+        const floats = new T.Float32BufferAttribute(new Float32Array(attr.count * attr.itemSize), attr.itemSize);
+        for (let i = 0; i < attr.count; i++) {
+          if (attr.itemSize === 4) floats.setXYZW(i, attr.getX(i), attr.getY(i), attr.getZ(i), attr.getW(i));
+          else floats.setXYZ(i, attr.getX(i), attr.getY(i), attr.getZ(i));
+        }
+        geometry.setAttribute(name, floats);
+      }
+      geometry.applyMatrix4(normalization.clone().multiply(o.matrixWorld));
+      parts.push({ geometry, material: o.material });
+      sourceGeometry.add(o.geometry);
+      if (model === "vf3-white") return;
       // Photogrammetry textures already contain highlights; tame exaggerated baked specular.
       const mat = o.material;
       if (mat instanceof T.MeshStandardMaterial) {
@@ -182,20 +207,30 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
         }
       }
     });
+    for (const geometry of sourceGeometry) geometry.dispose();
+
     for (const [index, row] of SHOWROOM_ROWS.entries()) {
       if (row.model !== model) continue;
       const cars = new T.Group();
       cars.name = `showroom-row-${index + 1}-${model}`;
-      for (const x of row.xs) {
-        const car = new T.Group(); car.name = "showroom-parked-car";
-        car.add(normalized.clone(true));
-        car.position.set(x, FLOOR_Y + .012, row.z);
-        car.rotation.y = YAW; cars.add(car);
-        const { width, length } = VEHICLES[model];
-        shadow ??= new T.MeshBasicMaterial({ map: contactTexture(), depthWrite: false, transparent: true });
-        flat(group, shadow, x, row.z, width * 1.40, length * 1.16, FLOOR_Y + .007).rotateZ(YAW);
-        register(showroomCarFootprint(model, x, row.z));
+      const transforms = row.xs.map(x => new T.Matrix4().makeRotationY(SHOWROOM_YAW)
+        .setPosition(x, FLOOR_Y + .012, row.z));
+      for (const { geometry, material } of parts) {
+        const batch = new T.InstancedMesh(geometry, material, transforms.length);
+        transforms.forEach((transform, i) => batch.setMatrixAt(i, transform));
+        batch.computeBoundingSphere();
+        cars.add(batch);
       }
+      shadow ??= new T.MeshBasicMaterial({ map: contactTexture(), depthWrite: false, transparent: true });
+      const contacts = new T.InstancedMesh(new T.PlaneGeometry(width * 1.30, length * 1.16)
+        .rotateX(-Math.PI / 2), shadow, transforms.length);
+      row.xs.forEach((x, i) => {
+        contacts.setMatrixAt(i, new T.Matrix4().makeTranslation(x, FLOOR_Y + .007, row.z));
+        register(showroomCarFootprint(model, x, row.z));
+      });
+      contacts.computeBoundingSphere();
+      group.add(contacts);
+
       mounted.push({ row: index, cars });
     }
     // Stable front-to-back order, independent of the three files' arrival order.
