@@ -521,7 +521,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
                 engine.atmosphere.state.wetness,
               );
               cityPopulation?.update(dt, engine.camera.position.x, engine.camera.position.z);
-              wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z);
+              wildlife?.update(dt, engine.camera.position.x, engine.camera.position.z, Math.min(.2, frameDelta / 1000));
             }
             if (wind?.uTime) wind.uTime.value = now / 1000;
             frameId = requestAnimationFrame(tick);

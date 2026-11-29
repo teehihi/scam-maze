@@ -31,14 +31,17 @@ export function updateWildlifeGroupPose(
   out.z = spot.z;
   out.pitch = 0;
   if (kind === "dove") {
-    const turn = t * .32;
-    const tx = Math.cos(turn), tz = -Math.sin(turn)*.68;
+    // A wider circuit lets the flock travel briskly without pivoting in place over the lawn.
+    const radius = Math.max(2.8,spot.radius*1.73);
+    const turn = t * .67;
+    const tx = Math.cos(turn), tz = -Math.sin(turn)*.76;
     const speed = Math.hypot(tx,tz);
     const [side, back] = DOVE_OFFSETS[member % DOVE_OFFSETS.length];
     const sway = .065*Math.sin(t*1.7+member*2.4);
-    out.x += Math.sin(turn)*spot.radius + ((side+sway)*tz + back*tx)/speed;
-    out.z += Math.cos(turn)*spot.radius*.68 + (-(side+sway)*tx + back*tz)/speed;
-    out.y = .58 + 1.05*(.5+.5*Math.sin(turn+.55-member*.06)) + (member%2)*.09;
+    out.x += Math.sin(turn)*radius + ((side+sway)*tz + back*tx)/speed;
+    out.z += Math.cos(turn)*radius*.76 + (-(side+sway)*tx + back*tz)/speed;
+    out.y = .76 + 1.55*(.5+.5*Math.sin(turn+.55-member*.06)) + (member%2)*.09;
+    out.pitch = -.1*Math.cos(turn+.55-member*.06);
     out.yaw = Math.atan2(tx,tz);
     return;
   }

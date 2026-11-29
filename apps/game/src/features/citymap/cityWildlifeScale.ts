@@ -17,3 +17,14 @@ export function cityFlyingAnimalScale(kind: string): number | undefined {
   const { meters, modelUnits } = CITY_FLYING_ANIMAL_MEASUREMENTS[kind as keyof typeof CITY_FLYING_ANIMAL_MEASUREMENTS];
   return meters / modelUnits;
 }
+
+/** Ground-to-withers measurements from each model's bind-pose skin, not its ear height. */
+export const CITY_PET_DIMENSIONS = {
+  cat: { withersUnits: 16.19, bodyUnits: 22.2, tailUnits: 18.8 },
+  labrador: { withersUnits: 0.64624 },
+  "stray-dog": { withersUnits: 44.39704 },
+} as const;
+
+export function cityPetScale(kind: keyof typeof CITY_PET_DIMENSIONS, shoulderMeters: number): number {
+  return shoulderMeters / CITY_PET_DIMENSIONS[kind].withersUnits;
+}

@@ -1,3 +1,4 @@
+import { PARK_TURF_CELL_METERS, parkTurfGeometry, parkTurfProfile, planParkTurf } from "./cityParkTurf";
 import { mountParkModels } from "./cityParkModels";
 import { buildQ10PocketPark, medianPlantings, Q10_POCKET_PARK } from "./cityPocketPark";
 import { makeCityTowerSkin } from "./cityTowerSkin";
@@ -117,7 +118,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   let sidewalkApronMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
-  const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
+  const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number; hysteresis: number }> = [];
   const shadowCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
   let chunks = 0;
   let furnitureModels = 0;
@@ -137,9 +138,13 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
     parts: Part[],
     maxDistance: number,
     chunkOpts: { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean } = {},
+    localChunk?: { meters: number; hysteresis: number },
   ) => {
-    const result = addCityChunks(geometry, parts, chunkOpts);
-    for (const mesh of result) distanceCull.push({ mesh, maxDistance });
+    const result = localChunk
+      ? addChunked(root, geometry, parts, localChunk.meters, chunkOpts)
+      : addCityChunks(geometry, parts, chunkOpts);
+    if (localChunk) chunks += result.length;
+    for (const mesh of result) distanceCull.push({ mesh, maxDistance, hysteresis: localChunk?.hysteresis ?? 24 });
     return result;
   };
   const addShadowChunks = (
@@ -721,23 +726,26 @@ const addChunked = (
       };
       const turfMap = grassMap("lawn-color", true);
       const lawn = new THREE.MeshStandardMaterial({
-        color: "#9d9a78", map: turfMap,
-        normalMap: SOFT_GL ? null : grassMap("lawn-normal", false), normalScale: new THREE.Vector2(0.43, 0.43),
+        color: "#a39f86", map: turfMap,
+        normalMap: SOFT_GL ? null : grassMap("lawn-normal", false), normalScale: new THREE.Vector2(0.58, 0.58),
         roughness: 0.98, emissive: "#64745a", emissiveMap: turfMap, emissiveIntensity: 0.03,
       });
-      lawn.customProgramCacheKey = () => "q10-mown-lawn";
+      lawn.customProgramCacheKey = () => "q10-varied-turf";
       lawn.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 lawnPosition;")
           .replace("#include <begin_vertex>", "#include <begin_vertex>\nlawnPosition = position.xz;");
         shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 lawnPosition;")
           .replace("#include <map_fragment>", `#include <map_fragment>
-            float mottling = sin(lawnPosition.x * .49 + lawnPosition.y * .24) * sin(lawnPosition.y * .71 - lawnPosition.x * .13);
-            float fineMottling = sin(lawnPosition.x * 2.35 - lawnPosition.y * .93) * sin(lawnPosition.y * 2.24 + lawnPosition.x * .51);
-            diffuseColor.rgb *= 0.95 + mottling * 0.085 + fineMottling * 0.027;
+            float x = lawnPosition.x, z = lawnPosition.y;
+            float patch = 0.5 + 0.5 * sin(x * .58 + z * .29 + sin(z * .82) * 1.3)
+              * sin(z * .97 - x * .24 + sin(x * .61));
+            float sweep = sin(x * 2.35 - z * .93) * sin(z * 2.24 + x * .51);
+            vec3 shade = mix(vec3(1.13, .91, .78), vec3(.87, .93, .77), smoothstep(.14, .86, patch));
+            diffuseColor.rgb *= shade * (.97 + sweep * .053);
           `);
       };
       parkLawnMaterial = lawn;
-      addClippedGround(park.lawn, lawn, "saigon-q10-pocket-park-lawn", 1.4);
+      addClippedGround(park.lawn, lawn, "saigon-q10-pocket-park-lawn", 1.05);
       const gardenStone = new THREE.MeshStandardMaterial({map: slabTex,color:"#b4aa91",roughness:0.85});
       const curvedEdging = new THREE.MeshStandardMaterial({color:"#807764",roughness:0.94});
       const bedSoil = new THREE.MeshStandardMaterial({map:parkTexture,color:"#58442f",roughness:1});
@@ -765,54 +773,32 @@ const addChunked = (
       layParkPolygons(park.playSurface, 0.071, playRubber, "saigon-q10-play-surface", 1.1);
       layParkPolygons(park.edging, 0.078, curvedEdging, "saigon-q10-pocket-park-edge", 2);
       layParkPolygons(park.paths, 0.09, gardenStone, "saigon-q10-pocket-park-paths", 1.15);
-      // Fine silhouettes at walking distance break up the flat texture without carpeting paths
-      // or requiring a full vegetation pass. One shared clump geometry, instanced on the lawn.
-      const blades = new THREE.BufferGeometry();
-      const verts: number[] = [];
-      for (let i = 0; i < 12; i++) {
-        const a = i * 2.39996, dx = Math.cos(a), dz = Math.sin(a);
-        const spread = 0.025 + (i % 5) * 0.019;
-        const x = dx * spread, z = dz * spread;
-        const h = 0.022 + (i % 7) * 0.007;
-        verts.push(x - dz * 0.008, 0, z + dx * 0.008, x + dz * 0.008, 0, z - dx * 0.008,
-          x + dx * 0.044, h, z + dz * 0.044);
-      }
-      blades.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
-      blades.computeVertexNormals();
-      const inLawn = (poly: readonly SurfacePoint[], x: number, z: number) => {
-        let inPoly = false;
-        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-          const [a,b] = poly[i], [c,d] = poly[j];
-          if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) inPoly = !inPoly;
+      // Close curved blades sit over a sparse mid-distance layer and the existing turf texture.
+      // Shrinking about each tuft's root hides transitions without costly transparency or wind.
+      const profile = parkTurfProfile(SOFT_GL);
+      const { base, detail } = planParkTurf(Q10_POCKET_PARK, [...park.edging, ...park.beds, ...park.playSurface], surface, SOFT_GL);
+      const addTurf = (parts: Part[], geometry: THREE.BufferGeometry, fade: readonly [number, number], name: string) => {
+        const material = new THREE.MeshLambertMaterial({
+          side: THREE.DoubleSide, vertexColors: true, emissive: "#28291d", emissiveIntensity: .11,
+        });
+        material.customProgramCacheKey = () => `park-turf-${fade.join("-")}`;
+        material.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+            vec2 origin = (modelMatrix * instanceMatrix[3]).xz;
+            float keep = 1.0 - smoothstep(${fade[0].toFixed(1)}, ${fade[1].toFixed(1)}, distance(origin, cameraPosition.xz));
+            transformed *= keep;
+          `);
+        };
+        const groundCell = { meters: PARK_TURF_CELL_METERS, hysteresis: 0 };
+        for (const batch of addDistanceChunks(geometry, parts, fade[1], {
+          materials: material, castShadow: false, receiveShadow: !SOFT_GL,
+        }, groundCell)) {
+          batch.name = name;
+          batch.visible = false;
         }
-        return inPoly;
       };
-      const exclusions = [...park.edging, ...park.beds, ...park.playSurface].map(polygon => ({
-        polygon,
-        x0: Math.min(...polygon.map(([x]) => x)), x1: Math.max(...polygon.map(([x]) => x)),
-        z0: Math.min(...polygon.map(([,z]) => z)), z1: Math.max(...polygon.map(([,z]) => z)),
-      }));
-      const grassColors = ["#70814b", "#818f51", "#647846", "#78874e", "#6a7d4a"];
-      const tufts: Part[] = [];
-      let seed = 38231;
-      const jitter = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-      const lawnRect = park.lawn[0];
-      // Maintain short ground cover throughout, punctuated by taller irregular
-      // patches. Reuse one instanced geometry; the software budget is capped.
-      for (let i = 0; i < (SOFT_GL ? 3300 : 5700); i++) {
-        const x = lawnRect.x + (jitter() - 0.5) * (lawnRect.sx - 0.4);
-        const z = lawnRect.z + (jitter() - 0.5) * (lawnRect.sz - 0.4);
-        const patch = 0.5 + Math.sin(x * 0.71 - z * 0.33) * Math.sin(z * 1.02 + x * 0.22) * 0.5;
-        if ((i % 3 === 0 && jitter() > patch) ||
-          exclusions.some(({polygon,x0,x1,z0,z1}) => x >= x0 && x <= x1 && z >= z0 && z <= z1 && inLawn(polygon,x,z)) ||
-          surface.onSurface(x,z,"asphalt") || surface.onSurface(x,z,"sidewalk")) continue;
-        const width = 0.77 + jitter() * 0.85;
-        const height = 0.52 + patch * 0.67 + jitter() * 0.42;
-        tufts.push({x,y:0.054,z,sx:width,sy:height,sz:width,ry:jitter()*Math.PI,color:grassColors[i % grassColors.length]});
-      }
-      addDistanceChunks(blades, tufts, 48, {
-        materials: new THREE.MeshLambertMaterial({side:THREE.DoubleSide,emissive:"#303823",emissiveIntensity:0.26}), castShadow:false, receiveShadow:!SOFT_GL,
-      });
+      addTurf(base, parkTurfGeometry(3, false), profile.baseFade, "saigon-q10-turf-base");
+      addTurf(detail, parkTurfGeometry(profile.blades, true), profile.detailFade, "saigon-q10-turf-detail");
       const parkModels = new THREE.Group();
       parkModels.name = "saigon-q10-park-models";
       root.add(parkModels);
@@ -1141,10 +1127,9 @@ const addChunked = (
       }
       if (litFrontageMaterial) litFrontageMaterial.emissiveIntensity = lampLit * 0.84;
       if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);
-      for (const { mesh, maxDistance } of distanceCull) {
+      for (const { mesh, maxDistance, hysteresis } of distanceCull) {
         const distance = distanceToChunk(mesh, cameraX, cameraZ);
         if (distance === null) continue;
-        const hysteresis = 24;
         const threshold = maxDistance + (mesh.visible ? hysteresis : -hysteresis);
         mesh.visible = distance <= threshold;
       }

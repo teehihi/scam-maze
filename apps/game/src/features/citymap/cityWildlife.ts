@@ -1,5 +1,5 @@
 import { CityNpcSunglasses } from "./cityNpcSunglasses";
-import { cityFlyingAnimalScale } from "./cityWildlifeScale";
+import { cityFlyingAnimalScale, cityPetScale } from "./cityWildlifeScale";
 import { updateWildlifeGroupPose, wildlifeGroupSize, type GroupAnimal, type WildlifeGroupPose } from "./cityWildlifeGroups";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
@@ -16,7 +16,7 @@ import { D32_PED_CROSSING_ID } from "./roadSpec";
 type Animal = "cat" | GroupAnimal;
 const WILDLIFE_URL = `${import.meta.env.BASE_URL}assets/saigon/wildlife/`;
 const HUMAN_URL = `${import.meta.env.BASE_URL}assets/testbus/ow/models/`;
-const GROUNDED_ANIMAL_HEIGHT: Partial<Record<Animal, number>> = { cat: 0.32, sparrow: 0.14 };
+const CAT_SHOULDER_METERS = .245;
 const ROOT_NAMES: Record<Animal, string> = {
   cat:"cat", dove:"dove", sparrow:"sparrow", butterfly:"butterfly", "ulysses-butterfly":"ulysses-butterfly",
 };
@@ -115,6 +115,7 @@ interface WildlifeInstance {
   spot: WildlifeSpot;
   action?: THREE.AnimationAction;
   member: number;
+  animationElapsed: number;
 }
 interface StrayDog {
   actor: Actor;
@@ -181,6 +182,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   let sunglasses: CityNpcSunglasses | null = null;
   let disposed = false;
   let time = 0;
+  let ambientTime = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3();
   const wildlifePose: WildlifeGroupPose = { x:0, z:0, y:0, yaw:0, pitch:0 };
   const scentAxis = new THREE.Vector3(1,0,0);
@@ -218,8 +220,10 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       const clips = await streetClips(i ? "npc-sofia.optimized" : "npc-alan.optimized", human.scene, human.animations);
       if (disposed) return;
       const owner = createActor(human, i ? "q10-owner-sofia" : "q10-owner-alan", i ? 1.64 : 1.73, software);
-      const animal = createActor(dog, "q10-leashed-dog", 0.69, software);
+      const shoulder = i ? .63 : .65;
+      const animal = createActor(dog, "q10-leashed-dog", 0, software, 0, cityPetScale("labrador", shoulder));
       if (!owner || !animal || !clips.walk || !clips.idle) continue;
+      animal.root.userData.shoulderMeters = shoulder;
       sunglasses?.fit(owner.model);
       const rig = {hand:undefined as THREE.Object3D|undefined, collar:undefined as THREE.Object3D|undefined, nose:undefined as THREE.Object3D|undefined};
       owner.model.traverse(o => { if (/hand_r$|righthand$|right_hand$/i.test(o.name)) rig.hand = o; });
@@ -261,18 +265,20 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       const clip = kind === "butterfly" ? asset.animations.find(c => c.name === "metarig|3") ?? asset.animations[0] : asset.animations[0];
       const size = kind === "cat" ? 1 : wildlifeGroupSize(kind, isParkSpot(spot), software);
       for (let member = 0; member < size; member++) {
-        const actor = createActor(asset, `q10-wild-${ROOT_NAMES[kind]}`, GROUNDED_ANIMAL_HEIGHT[kind] ?? 0, software, forward, cityFlyingAnimalScale(kind), restBounds);
+        const scale = kind === "cat" ? cityPetScale("cat", CAT_SHOULDER_METERS) : cityFlyingAnimalScale(kind);
+        const actor = createActor(asset, `q10-wild-${ROOT_NAMES[kind]}`, kind === "sparrow" ? .14 : 0, software, forward, scale, restBounds);
         if (!actor) continue;
         const action = clip ? actor.mixer.clipAction(clip).play() : undefined;
         if (action && clip) {
           action.time = (spot.phase + member*.17) % clip.duration;
-          action.setEffectiveTimeScale(1 + (member%3-1)*.045);
+          action.setEffectiveTimeScale((kind === "dove" ? 1.26 : 1) + (member%3-1)*.055);
         }
+        if (kind === "cat") actor.root.userData.shoulderMeters = CAT_SHOULDER_METERS;
         actor.root.userData.wildlifeGroup = `${kind}:${groupIndex}`;
         actor.root.userData.wildlifeMember = member;
         actor.root.visible = false;
         root.add(actor.root);
-        fauna.push({actor,spot,action,member});
+        fauna.push({actor,spot,action,member,animationElapsed:0});
       }
     }
   });
@@ -285,18 +291,19 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
     const walk = new THREE.AnimationClip("stray-in-place", source.duration,
       source.tracks.filter(t => !/^walk_3\.position$/i.test(t.name)));
     const places = [
-      {x:199.2,z:-89.3,phase:1.55,radius:2.35,stretch:.47},
-      {x:230.5,z:-96.1,phase:4.1,radius:1.95,stretch:.69},
-      {x:246.4,z:-67.6,phase:7.6,radius:1.45,stretch:.26},
+      {x:199.2,z:-89.3,phase:1.55,radius:2.35,stretch:.47,shoulder:.67},
+      {x:230.5,z:-96.1,phase:4.1,radius:1.95,stretch:.69,shoulder:.64},
+      {x:246.4,z:-67.6,phase:7.6,radius:1.45,stretch:.26,shoulder:.69},
     ];
     for (const spot of places) {
       if (spot.x > 244 && !surface.onSurface(spot.x,spot.z,"sidewalk")) continue;
       // This supplied rig faces +X before its parent gets turned to the game convention.
-      const actor = createActor(asset, "q10-stray-dog", 0.58, software, -Math.PI/2);
+      const actor = createActor(asset, "q10-stray-dog", 0, software, -Math.PI/2, cityPetScale("stray-dog",spot.shoulder));
       if (!actor) continue;
       const action = actor.mixer.clipAction(walk).play();
       action.time = spot.phase % walk.duration;
       actor.root.userData.model = "stray-dog.glb";
+      actor.root.userData.shoulderMeters = spot.shoulder;
       root.add(actor.root);
       strays.push({actor, action, spot, phase:spot.phase, radius:spot.radius, stretch:spot.stretch});
     }
@@ -322,8 +329,9 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   traffic.step = withWildlife;
 
   return {
-    update(dt: number, cameraX: number, cameraZ: number): void {
+    update(dt: number, cameraX: number, cameraZ: number, ambientDt = dt): void {
       time += dt;
+      ambientTime += ambientDt;
       for (const p of pairs) {
         const m = p.motion;
         p.root.visible = Math.hypot(m.owner.x-cameraX,m.owner.z-cameraZ) < 112;
@@ -355,7 +363,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         p.owner.root.updateMatrixWorld(true);
         p.dog.root.updateMatrixWorld(true);
         if (p.hand) p.hand.getWorldPosition(a); else a.copy(p.owner.root.position).add(new THREE.Vector3(.22,.83,0));
-        if (p.collar) { p.collar.getWorldPosition(b); b.y += 0.068; } else b.copy(p.dog.root.position).add(new THREE.Vector3(0,.49,0));
+        if (p.collar) { p.collar.getWorldPosition(b); b.y += 0.071 * p.dog.model.scale.y; } else b.copy(p.dog.root.position).add(new THREE.Vector3(0,.49,0));
         // Leash is parented at the origin of the outdoor scene tree.
         p.leash.root.worldToLocal(a);
         p.leash.root.worldToLocal(b);
@@ -382,17 +390,20 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         actor.root.userData.gait = walking ? "walk" : "idle";
       }
 
-      for (const {spot,actor,action,member} of fauna) {
-        const range = spot.animal.endsWith("butterfly") ? 24 : 68;
-        actor.root.visible = (spot.x-cameraX)**2+(spot.z-cameraZ)**2 < range**2;
-        if (!actor.root.visible) continue;
+      for (const instance of fauna) {
+        const {spot,actor,action,member} = instance;
+        const butterfly = spot.animal.endsWith("butterfly");
+        const range = butterfly ? 24 : 68;
+        const distanceSq = (spot.x-cameraX)**2+(spot.z-cameraZ)**2;
+        actor.root.visible = distanceSq < range**2;
+        if (!actor.root.visible) { instance.animationElapsed = 0; continue; }
         const pose = wildlifePose;
         if (spot.animal === "cat") {
           // This supplied feline clip is a seated head/tail loop, not a walk.
           pose.x = spot.x; pose.z = spot.z; pose.y = 0;
           pose.yaw = spot.phase*.97; pose.pitch = 0;
         } else {
-          updateWildlifeGroupPose(spot.animal, spot, member, time, pose);
+          updateWildlifeGroupPose(spot.animal, spot, member, ambientTime, pose);
         }
         if (spot.animal === "sparrow" && surface.onSurface(pose.x,pose.z,"asphalt")) {
           // Keep the hop inside the sidewalk with a smaller, individual offset near its edge.
@@ -402,8 +413,16 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         }
         const ground = spot.animal === "cat" || spot.animal === "sparrow";
         actor.root.position.set(pose.x,(ground ? getY(pose) : .15)+pose.y,pose.z);
-        actor.root.rotation.set(pose.pitch,pose.yaw,0);
-        if (action) actor.mixer.update(dt);
+        actor.root.rotation.set(pose.pitch,pose.yaw,spot.animal === "dove" ? -.15 : 0);
+        if (action) {
+          // Keep trajectories full-rate. Only distant bones need a cheaper refresh.
+          instance.animationElapsed += ambientDt;
+          const interval = distanceSq < (butterfly ? 9 : 16)**2 ? 0 : software ? .065 : .042;
+          if (instance.animationElapsed >= interval) {
+            actor.mixer.update(instance.animationElapsed);
+            instance.animationElapsed = 0;
+          }
+        }
       }
     },
     dispose(): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cityFlyingAnimalScale } from "./cityWildlifeScale";
+import { CITY_PET_DIMENSIONS, cityFlyingAnimalScale, cityPetScale } from "./cityWildlifeScale";
 import { wearsCitySunglasses } from "./cityNpcSunglasses";
 
 describe("Saigon visual proportions", () => {
@@ -9,6 +9,17 @@ describe("Saigon visual proportions", () => {
     expect(cityFlyingAnimalScale("ulysses-butterfly")! * 2.34296).toBeCloseTo(0.107, 4);
     expect(cityFlyingAnimalScale("sparrow")).toBeUndefined();
     expect(cityFlyingAnimalScale("constructor")).toBeUndefined();
+  });
+
+  it("calibrates pets at the withers and keeps the cat in the requested body range", () => {
+    const cat = cityPetScale("cat", .245);
+    expect(cat * CITY_PET_DIMENSIONS.cat.withersUnits).toBeCloseTo(.245, 4);
+    expect(cat * CITY_PET_DIMENSIONS.cat.bodyUnits).toBeGreaterThanOrEqual(.33);
+    expect(cat * CITY_PET_DIMENSIONS.cat.bodyUnits).toBeLessThanOrEqual(.45);
+    expect(cat * CITY_PET_DIMENSIONS.cat.tailUnits).toBeGreaterThanOrEqual(.25);
+    expect(cat * CITY_PET_DIMENSIONS.cat.tailUnits).toBeLessThanOrEqual(.30);
+    expect(cityPetScale("stray-dog",.67) * CITY_PET_DIMENSIONS["stray-dog"].withersUnits).toBeCloseTo(.67,4);
+    expect(cityPetScale("labrador",.63) * CITY_PET_DIMENSIONS.labrador.withersUnits).toBeCloseTo(.63,4);
   });
 
   it("only fits the two affected human rigs", () => {
