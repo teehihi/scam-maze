@@ -16,6 +16,7 @@ import {
   inRealWorld,
 } from "./realWorldFootprint";
 import type { City, CityBuilding, CityPropKind, CityRect, CityStreet } from "./cityGen";
+import type { CitySurface } from "./citySurface";
 import {
   CITY_AVENUE_MEDIAN_WIDTH_M,
   CITY_AVENUE_WIDTH,
@@ -83,6 +84,10 @@ export interface CityMesh {
   drums: Part[];
   /** Cột đèn đường — hình trụ mảnh, dùng chung một lưới instanced. */
   poles: Part[];
+  utilityPoles: Part[];
+  rejectedUtilitySites: Array<{ x: number; z: number }>;
+  litFrontages: Part[];
+  lampEmitters: Array<{ x: number; z: number; yaw: number }>;
   /** XZ collision bounds matching each rendered street-lamp pole. */
   poleSolids: Array<{ x0: number; x1: number; z0: number; z1: number }>;
   /** Oriented ground footprints of the extra procedural parked scooters, for road-clearance audits. */
@@ -244,6 +249,7 @@ export interface BuildCityMeshOptions {
   maxParts?: number;
   /** Existing solid building footprints from OpenWorldEngine and the attached core neighborhood. */
   protectedSolidRects?: readonly CityRect[];
+  surface?: CitySurface;
   /** Prop kinds supplied as authored GLB instances by the runtime layer. */
   modelledPropKinds?: readonly CityPropKind[];
 }
@@ -259,6 +265,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   const trunks: Part[] = [];
   const canopies: Part[] = [];
   const details: Part[] = [];
+  const litFrontages: Part[] = [];
+  const lampEmitters: CityMesh["lampEmitters"] = [];
   // Khối "phẳng": mặt đường, vỉa hè, mặt nước, sân, cột đèn, sạp, xe. Trước đây chúng nằm chung
   // `boxes` nên bị dán vân cửa sổ của toà nhà — mặt đường vì thế thành một tấm lưới đen.
   const flat: Part[] = [];
@@ -269,6 +277,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   let medianLengthM = 0;
   const drums: Part[] = [];
   const poles: Part[] = [];
+  const utilityPoles: Part[] = [];
+  const rejectedUtilitySites: CityMesh["rejectedUtilitySites"] = [];
   const byDistrict = new Map(city.districts.map((d) => [d.id, d]));
   let towers = 0;
   let steppedBuildings = 0;
@@ -278,6 +288,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   let minY = Number.POSITIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
   let parts = 0;
+  let addingFacades = false;
 
   /**
    * MẢNH NÀY CÓ RƠI VÀO MAP CHUẨN KHÔNG.
@@ -342,6 +353,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   };
 
   const push = (list: Part[], p: Part): boolean => {
+    // Building decorations must not consume the ground-prop, utility, or lamp budget.
+    if (addingFacades && (list === details || list === litFrontages) && parts >= maxParts * 0.62) return false;
     if (parts >= maxParts || partHitsRealMap(p)) return false;
     parts += 1;
     list.push(p);
@@ -515,9 +528,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         return spans;
       };
       const spans = spansForCuts(cuts);
-      const asphaltSpans = spansForCuts(asphaltCuts);
+      const asphaltSpans = opts.surface ? [] : spansForCuts(asphaltCuts);
       const off = w / 2 + walk / 2;
-      for (const sgn of [-1, 1]) {
+      for (const sgn of opts.surface ? [] : [-1, 1]) {
         for (const [t0, t1] of spans) {
           const segLen = (t1 - t0) * len;
           const mid = (t0 + t1) / 2;
@@ -729,7 +742,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   // Add one small asphalt node at every real centerline crossing so width changes and segment caps
   // cannot leave a black/ground pinhole in the rendered intersection.
   const junctions = new Map<string, { x: number; z: number; width: number }>();
-  for (let i = 0; i < city.streets.length; i += 1) {
+  for (let i = 0; !opts.surface && i < city.streets.length; i += 1) {
     const a = city.streets[i];
     for (let j = i + 1; j < city.streets.length; j += 1) {
       const b = city.streets[j];
@@ -777,7 +790,14 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   }
 
   // --- toà nhà --------------------------------------------------------------------------------
-  for (const b of city.buildings) {
+  addingFacades = true;
+  // Spend the optional façade quota around the playable authored streets and the attached core first.
+  const visualBuildingOrder = city.buildings.map((b) => ({
+    b,
+    distance: Math.min(Math.hypot((b.x0 + b.x1) / 2 - city.core.x, (b.z0 + b.z1) / 2 - city.core.z),
+      ...REAL_WORLD_RECTS.map((r) => rectGap(b, r))),
+  })).sort((a, b) => a.distance - b.distance);
+  for (const { b } of visualBuildingOrder) {
     if (b.walkable) continue; // mặt công viên / sân: đã có ở lớp nền
     const klass = byDistrict.get(b.district)?.klass ?? "residential";
     const palette = WALL[klass] ?? WALL.residential;
@@ -801,17 +821,16 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     // --- chi tiết mặt tiền ---------------------------------------------------------------------
     // Một dãy phố không có cửa cuốn, mái hiên, biển hiệu thì đọc ra "các khối hộp sơn màu".
     // Tháp cũng cần: bệ tháp ngoài đời là dãy cửa hàng.
-    const streetFront = (facadeH: number) => {
+    const streetFront = (facadeH: number, side = b.facing, secondary = false) => {
       if (b.anchor || klass === "park" || b.on === "court") return;
-      const side = b.facing;
       const alongX = side === "n" || side === "s";
       const faceLen = Math.max(2, (alongX ? w : d) - 0.5);
       const wallPlane = side === "n" ? b.z0 : side === "s" ? b.z1 : side === "w" ? b.x0 : b.x1;
       const outDir = side === "n" || side === "w" ? -1 : 1;
       const shopC = SHOP_COLOR[b.kind] ?? "#6a6472";
-      const decal = (y: number, hh: number, deep: number, out: number, szAlong: number, color: string, along = 0) => {
+      const decal = (y: number, hh: number, deep: number, out: number, szAlong: number, color: string, along = 0, lit = false) => {
         const off = wallPlane + outDir * (out + deep / 2);
-        push(details, alongX
+        push(lit ? litFrontages : details, alongX
           ? { x: cx + along, y, z: off, sx: szAlong, sy: hh, sz: deep, color }
           : { x: off, y, z: cz + along, sx: deep, sy: hh, sz: szAlong, color });
       };
@@ -826,12 +845,35 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const along = -faceLen / 2 + (k + 0.5) * segLen;
           const pick = SHOP_COLOR[Object.keys(SHOP_COLOR)[Math.floor(hash01(b.x0 * 2.7 + b.z1 + k * 3.1) * Object.keys(SHOP_COLOR).length)]];
           const shutter = mixHex(mixHex(shopC, pick, 0.5), k % 2 === 0 ? "#ffffff" : "#2a2a2a", 0.14 + hash01(b.x1 + k) * 0.2);
-          decal(0.16, Math.min(2.75, facadeH * 0.6), 0.12, 0.02, segLen * 0.84, shutter, along);
-          decal(Math.min(2.9, facadeH * 0.6), Math.min(0.8, facadeH * 0.19), 0.14, 0.02, segLen * 0.9, mixHex(pick, "#ffffff", 0.15), along);
+          const glassFront = /^(cafe|food|shop|hotel|bank|phone|office|laundry|net)$/.test(b.kind);
+          const habitable = /^(boarding|room)$/.test(b.kind) || b.on === "hem";
+          const doorH = Math.min(2.72, facadeH * 0.59);
+          const active = glassFront && hash01(b.x0 + b.z1 * 2 + k * 29) > 0.42;
+          if (habitable) {
+            decal(0.17, doorH, 0.09, 0.025, Math.min(1.1, segLen * 0.38), "#39504d", along - segLen * 0.19);
+            decal(0.85, doorH * 0.48, 0.09, 0.025, segLen * 0.35, "#475150", along + segLen * 0.2);
+            decal(0.7, 0.12, 0.15, 0.01, segLen * 0.41, "#b7a989", along + segLen * 0.2);
+          } else if (glassFront) {
+            decal(0.12, doorH + 0.18, 0.13, 0.018, segLen * 0.84, "#303739", along);
+            decal(0.42, doorH - 0.31, 0.08, 0.15, segLen * 0.68,
+              active ? "#b5895a" : "#374c52", along, active);
+            decal(0.32, doorH - 0.14, 0.095, 0.19, 0.06, "#38383a", along - segLen * 0.13);
+            decal(1.22, 0.07, 0.095, 0.19, segLen * 0.69, "#3a3d3e", along);
+          } else {
+            decal(0.16, doorH, 0.12, 0.02, segLen * 0.84, shutter, along);
+            for (let panel = 1; panel <= 4; panel += 1) {
+              decal(0.16 + doorH * panel / 5, 0.028, 0.06, 0.13, segLen * 0.8, mixHex(shutter, "#26262b", 0.42), along);
+            }
+          }
+          if (!habitable && !secondary) {
+            const signWidth = segLen * (0.62 + hash01(b.x0 + b.z0 * 2 + k) * 0.25);
+            decal(Math.min(2.9, facadeH * 0.6), Math.min(0.6, facadeH * 0.19), 0.14, 0.02,
+              signWidth, mixHex(pick, "#ffffff", 0.15), along);
+          }
         }
       }
       // Mái hiên bạt: TỪNG TẤM 3–4 m có khe, không phải một tấm dài bằng cả dãy nhà.
-      if ((klass === "residential" || klass === "market") && facadeH > 4.6 && facadeH < 26) {
+      if ((klass === "residential" || klass === "market") && facadeH > 4.6 && facadeH < 26 && !secondary && hash01(b.x0 * 2.1 - b.z1 * 1.3) > 0.28) {
         const aw = AWNING[Math.floor(hash01(b.x0 + b.z1) * AWNING.length) % AWNING.length];
         const pieces = Math.max(1, Math.round(faceLen / 4.2));
         for (let k = 0; k < pieces; k += 1) {
@@ -858,20 +900,22 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       }
       // Upper-floor windows are shallow 3D assemblies, not part of a repeated painted window atlas.
       // One or two bays per narrow Vietnamese frontage keeps the wall rhythm tied to each lot width.
-      const windowFloors = Math.min(2, Math.max(0, Math.floor((facadeH - 1.2) / 3.2)));
+      const windowFloors = Math.min(4, Math.max(0, Math.floor((facadeH - 2.4) / 3.2)));
       const windowBays = Math.max(1, Math.floor(faceLen / 4.1));
       const bayWidth = faceLen / windowBays;
       for (let floor = 1; floor <= windowFloors; floor += 1) {
         for (let bay = 0; bay < windowBays; bay += 1) {
           const along = -faceLen / 2 + bayWidth * (bay + 0.5);
-          if (hash01(b.x0 * 1.3 + b.z1 * 2.1 + floor * 17 + bay) < 0.45) continue;
+          if (windowBays > 1 && hash01(b.x0 * 1.3 + b.z1 * 2.1 + floor * 17 + bay) < 0.23) continue;
           const ww = Math.min(1.45, bayWidth * 0.54);
           const wh = 1.25;
           const y = floor * 3.2 + 0.98;
           const frameDepth = 0.075;
           const frameOffset = 0.035;
           decal(y, wh + 0.2, frameDepth, frameOffset, ww + 0.18, "#c9c0b0", along);
-          decal(y + 0.015, wh, 0.045, frameOffset + frameDepth * 0.65, ww, "#35434b", along);
+          const lit = hash01(b.x0 * 7.71 + b.z0 * 1.3 + floor * 27 + bay) > 0.82;
+          decal(y + 0.015, wh, 0.045, frameOffset + frameDepth * 0.65, ww,
+            lit ? "#9c815d" : "#35434b", along, lit);
         }
       }
       // Dầm sàn hằn ngang mặt đứng + máy lạnh: ở khoảng cách 5 m, một mặt tường chỉ có vân cửa sổ
@@ -924,6 +968,25 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       continue;
     }
 
+    // A corner gets a second frontage only where its side actually meets another street.
+    const addCornerFront = (facadeH: number) => {
+      if (!opts.surface || b.anchor || b.on === "court" || facadeH > 22) return;
+      const primaryAlongX = b.facing === "n" || b.facing === "s";
+      const sides = primaryAlongX ? ["w", "e"] as const : ["n", "s"] as const;
+      for (const side of sides) {
+        const alongX = side === "n" || side === "s";
+        const dir = side === "w" || side === "n" ? -1 : 1;
+        const edge = side === "w" ? b.x0 : side === "e" ? b.x1 : side === "n" ? b.z0 : b.z1;
+        const points = [0.22, 0.5, 0.78].map((t) => alongX ? b.x0 + w * t : b.z0 + d * t);
+        if (points.filter((at) => [1.5, 2.8, 4.2].some((away) => alongX
+          ? opts.surface!.onSurface(at, edge + dir * away, "sidewalk")
+          : opts.surface!.onSurface(edge + dir * away, at, "sidewalk"))).length >= 2) {
+          streetFront(facadeH, side, true);
+          break;
+        }
+      }
+    };
+
     const roofPick = hash01(b.x0 * 5.3 + b.z1 * 3.7);
     const isTower = !transitionBuilding && (visualFloors >= 9 || b.anchor === "bitexco") && w > 7.5 && d > 7.5;
     if (isTower) {
@@ -932,6 +995,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       const podH = Math.min(18, Math.max(9, h * 0.16));
       box({ x: cx, y: 0, z: cz, sx: w, sy: podH, sz: d, color: base });
       streetFront(podH);
+      addCornerFront(podH);
       const shaftTop = podH + (h - podH) * (wide ? 0.62 : 0.8);
       const s1 = inset(b, wide ? 0.05 : 0.025);
       push(prisms, {
@@ -979,6 +1043,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       };
       box({ x: cx, y: 0, z: cz, sx: w, sy: podiumHeight, sz: d, color: base });
       streetFront(podiumHeight);
+      addCornerFront(podiumHeight);
       box({
         x: (upper.x0 + upper.x1) / 2,
         y: podiumHeight,
@@ -1008,6 +1073,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     // Nhà ống / chợ / ga: thân một khối, mái ngói dốc hay mái bằng.
     box({ x: cx, y: 0, z: cz, sx: w, sy: h, sz: d, color: base });
     streetFront(h);
+    addCornerFront(h);
     const wantGable = b.kind === "market"
       || ((klass === "residential" || klass === "market") && visualFloors <= 3 && w > 3 && d > 3 && w < 26 && roofPick < 0.55);
     const sheetRoof = !wantGable && (klass === "residential" || klass === "market") && visualFloors <= 3 && roofPick > 0.85;
@@ -1081,6 +1147,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   let overhead = 0;
   let bikes = 0;
   const parkedBikeFootprints: Array<{ x: number; z: number; yaw: number; halfLength: number; halfWidth: number }> = [];
+  addingFacades = false;
   const PARKED_BIKE_HALF_LENGTH = 0.8;
   const PARKED_BIKE_HALF_WIDTH = 0.31;
   const BIKE_CLEARANCE = 0.12;
@@ -1274,22 +1341,40 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       const poleOff = w / 2 + walk * 0.55;
       const nx = Math.sin(ry) * poleOff * side;
       const nz = Math.cos(ry) * poleOff * side;
-      // Cột điện bê tông + 4 sợi dây võng giữa hai cột liền nhau.
-      const gaps = Math.max(1, Math.round(len / 26));
+      // Follow a single valid sidewalk. Never connect a span to an unbuilt pole or run a
+      // decorative cross-street wire to an imaginary anchor.
+      const gaps = Math.max(1, Math.ceil(len / 25));
       let prev: [number, number, number] | null = null;
-      for (let k = 0; k <= gaps; k += 1) {
-        const t = k / gaps;
+      for (let k = 0; k < gaps; k += 1) {
+        const t = (k + 0.5) / gaps;
         const px = ax + (bx - ax) * t + nx;
         const pz = az + (bz - az) * t + nz;
-        flatBox({ x: px, y: 0, z: pz, sx: 0.24, sy: 8.4, sz: 0.24, color: "#8f8c85" });
+        const base = { x0: px - 0.22, x1: px + 0.22, z0: pz - 0.22, z1: pz + 0.22 };
+        const pole = { x: px, y: 0.16, z: pz, sx: 0.24, sy: 8.4, sz: 0.24, color: "#8f8c85" };
+        const siteValid = !solidBuildingOverlap(base)
+          && !protectedSolidRects.some((r) => overlapsRect(base, r))
+          && (!opts.surface || (opts.surface.onSidewalkFootprint(base)
+            && !opts.surface.intersectsReservation(base)));
+        if (!siteValid || !push(utilityPoles, pole)) {
+          if (opts.surface) rejectedUtilitySites.push({ x: px, z: pz });
+          prev = null;
+          continue;
+        }
         const here: [number, number, number] = [px, 8.0, pz];
-        // sợi bắc ngang phố, chùng 0,6 m — không có nó thì dây chỉ chạy song song một bên hè
-        if (k % 2 === 0) {
-          const across = w + walk * 2;
-          const ox = px - Math.sin(ry) * across * side;
-          const oz = pz - Math.cos(ry) * across * side;
-          spanWire([px, 7.9, pz], [(px + ox) / 2, 7.3, (pz + oz) / 2], 0.032, "#26282d");
-          spanWire([(px + ox) / 2, 7.3, (pz + oz) / 2], [ox, 7.7, oz], 0.032, "#26282d");
+        // Break wires at crossings and buildings, even between two valid pole bases.
+        if (prev) {
+          const [ox, , oz] = prev;
+          const probes = Math.ceil(Math.hypot(px - ox, pz - oz));
+          for (let n = 1; n < probes; n += 1) {
+            const x = ox + (px - ox) * n / probes;
+            const z = oz + (pz - oz) * n / probes;
+            if (solidBuildingOverlap({ x0: x - 0.1, x1: x + 0.1, z0: z - 0.1, z1: z + 0.1 })
+              || protectedSolidRects.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1)
+              || opts.surface?.onSurface(x, z)) {
+              prev = null;
+              break;
+            }
+          }
         }
         if (prev) {
           for (let wi = 0; wi < 3; wi += 1) {
@@ -1395,7 +1480,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       // 7,6 m, tay đòn vươn 2 m ra lòng đường, đầu đèn hộp 0,64 m + tấm phát sáng vàng ấm
       // (0xffdca4 — đúng màu `lamp(0xffdca4, 2.2)` của map chuẩn). Trước đây chỉ là **một thanh
       // vuông 0,16 × 4,6 m**, nên ban đêm phố không có đèn mà ban ngày cũng không ra cột đèn.
-      push(poles, { x: p.x, y: 0, z: p.z, sx: 0.19, sy: 7.6, sz: 0.19, color: "#5a6066" });
+      const base = { x0: p.x - 0.2, x1: p.x + 0.2, z0: p.z - 0.2, z1: p.z + 0.2 };
+      if (opts.surface && (!opts.surface.onSidewalkFootprint(base) || opts.surface.intersectsReservation(base))) continue;
+      if (!push(poles, { x: p.x, y: 0, z: p.z, sx: 0.19, sy: 7.6, sz: 0.19, color: "#5a6066" })) continue;
       push(details, { x: p.x, y: 0, z: p.z, sx: 0.34, sy: 0.7, sz: 0.34, color: "#2a3034" });
       const headingX = Math.sin(p.rot);
       const headingZ = Math.cos(p.rot);
@@ -1406,6 +1493,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       });
       const hx = p.x + headingX * 2.1;
       const hz = p.z + headingZ * 2.1;
+      lampEmitters.push({ x: hx, z: hz, yaw: p.rot });
       push(details, { x: hx, y: 7.78, z: hz, sx: 0.64, sy: 0.14, sz: 0.34, ry: p.rot, color: "#2a3034" });
       push(details, { x: hx, y: 7.68, z: hz, sx: 0.52, sy: 0.06, sz: 0.24, ry: p.rot, color: "#ffdca4" });
       props += 1;
@@ -1586,12 +1674,14 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       if (treePositions.some((p) => Math.hypot(p.x - x, p.z - z) < 4.5)) return;
       if (lampPositions.some((p) => Math.hypot(p.x - x, p.z - z) < 18)) return;
       const pole: Part = { x, y: 0, z, sx: 0.19, sy: 7.6, sz: 0.19, color: "#5a6066" };
-      if (partHitsRealMap(pole)) return;
-      push(poles, pole);
+      const foot = { x0: x - 0.2, x1: x + 0.2, z0: z - 0.2, z1: z + 0.2 };
+      if (opts.surface && (!opts.surface.onSidewalkFootprint(foot) || opts.surface.intersectsReservation(foot))) return;
+      if (!push(poles, pole)) return;
       const ix = side === "w" ? 1 : side === "e" ? -1 : 0;
       const iz = side === "n" ? 1 : side === "s" ? -1 : 0;
       const hx = x + ix * 2.1;
       const hz = z + iz * 2.1;
+      lampEmitters.push({ x: hx, z: hz, yaw: Math.atan2(ix, iz) });
       push(details, ix !== 0
         ? { x: x + ix, y: 7.5, z, sx: 2.0, sy: 0.09, sz: 0.09, color: "#5a6066" }
         : { x, y: 7.5, z: z + iz, sx: 0.09, sy: 0.09, sz: 2.0, color: "#5a6066" });
@@ -1661,7 +1751,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, drums, poles, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, litFrontages, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,

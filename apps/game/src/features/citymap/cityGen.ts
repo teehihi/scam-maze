@@ -2087,6 +2087,44 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
 
+  // Fill dark gaps using the same sidewalks and footprint checks as the existing street props.
+  // A denser grid on arterials also lights the approaches to their intersections.
+  for (const street of streets) {
+    if (street.klass === "alley" || street.klass === "bridge") continue;
+    const existing = props.filter((p) => p.kind === "lamp" && p.streetId === street.id);
+    const spacing = street.klass === "avenue" ? 19 : 23;
+    for (let i = 1; i < street.points.length; i += 1) {
+      const [ax, az] = street.points[i - 1];
+      const [bx, bz] = street.points[i];
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < 12) continue;
+      const ux = (bx - ax) / length;
+      const uz = (bz - az) / length;
+      const steps = Math.ceil(length / spacing);
+      const curb = street.widthM / 2 + (street.klass === "avenue" ? 0.95 : 0.63);
+      for (let j = 0; j < steps; j += 1) {
+        const center = (j + 0.5) * length / steps;
+        if (existing.some((p) => Math.abs((p.x - ax) * ux + (p.z - az) * uz - center) < spacing * 0.44
+          && Math.abs((p.z - az) * ux - (p.x - ax) * uz) < curb + 2)) continue;
+        const preferred = (j + i) % 2 === 0 ? 1 : -1;
+        let placed = false;
+        for (const adjust of [0, 3, -3, 6, -6]) {
+          const t = center + adjust;
+          if (t < 3 || t > length - 3) continue;
+          for (const side of [preferred, -preferred]) {
+            const x = ax + ux * t - uz * curb * side;
+            const z = az + uz * t + ux * curb * side;
+            if (!tryPlaceProp("lamp", x, z, Math.atan2(uz * side, -ux * side), street.id)) continue;
+            existing.push(props[props.length - 1]);
+            placed = true;
+            break;
+          }
+          if (placed) break;
+        }
+      }
+    }
+  }
+
   for (const court of courtRects) {
     const area = rectArea(court);
     const count = Math.max(2, Math.round(area / 22));

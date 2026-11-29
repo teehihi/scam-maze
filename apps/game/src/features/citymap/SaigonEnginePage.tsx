@@ -9,7 +9,9 @@ import { loadStreetFurniture } from "../khupho/world/streetFurniture";
 import { buildCoreWorld } from "./coreWorld";
 import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
 import { createCoreWorldAttachment, type CoreWorldAttachment } from "./coreWorldAttachment";
+import { rightOf } from "../testbus/openworld/world/signalPlacement";
 import { buildIntersectionSignals } from "../testbus/openworld/world/signalBuilder";
+import { cityCameraCheckpoints, makeCitySurfaceDebug } from "./citySurfaceDebug";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
 
 /** Counts one draw per geometry group as a conservative, pre-render scene estimate. */
@@ -50,6 +52,10 @@ type SaigonDiagnostics = Partial<{
   cityMedianLengthM: number;
   cityRoadEdges: number;
   bus06ConnectorEdges: number;
+  roadSamples: number;
+  missingAsphalt: number;
+  blockedRoadSamples: number;
+  rejectedUtilitySites: number;
   cityCrosswalks: number;
   cityPedestrians: number;
   cityVehicles: number;
@@ -65,6 +71,10 @@ type PreviewDebugStats = RenderStats & {
   cityMedianLengthM: number;
   cityRoadEdges: number;
   bus06ConnectorEdges: number;
+  roadSamples: number;
+  missingAsphalt: number;
+  blockedRoadSamples: number;
+  rejectedUtilitySites: number;
   cityCrosswalks: number;
   cityPedestrians: number;
   cityVehicles: number;
@@ -101,6 +111,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let coreAttachment: CoreWorldAttachment | null = null;
     let cityPopulation: CityPedestrianPopulation | null = null;
     let cityCrosswalks: THREE.Group | null = null;
+    let surfaceOverlay: THREE.Group | null = null;
     let frameId = 0;
     let diagnosticsTimer: number | null = null;
     let measuredFrameMs = 0;
@@ -167,8 +178,11 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               chunkMeters: resolveCityChunkMeters(qs.has("chunk") ? Number(qs.get("chunk")) : undefined),
               parent: engine.outdoorRoot,
               protectedSolidRects,
+              coreAttached: coreEnabled,
             })
           : {
+              surface: null,
+              rejectedUtilitySites: [],
               medianSolids: [],
               poleSolids: [],
               medianSegments: 0,
@@ -179,6 +193,16 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               lightSpecs: [],
               update() {},
             };
+        const benchmarks = debugEnabled && layer.surface ? cityCameraCheckpoints(city, layer.surface) : [];
+        const checkpoint = benchmarks.find(({ id }) => id === qs.get("checkpoint"));
+        if (debugEnabled && (qs.has("hour") || checkpoint?.hour !== undefined)) {
+          const hour = qs.has("hour") ? Number(qs.get("hour")) : checkpoint?.hour;
+          if (hour !== undefined && Number.isFinite(hour) && hour >= 0 && hour < 24) {
+            engine.setAutoCycle(false);
+            engine.setTimeOfDay(hour);
+          }
+        }
+        const audit = debugEnabled ? layer.surface?.audit() : undefined;
         engine.registerOutdoorLightSpecs(layer.lightSpecs);
         layer.update(
           engine.camera.position.x,
@@ -250,7 +274,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         // Giao thông thành phố đi vào **cùng** bộ mô phỏng của engine: cùng đèn, cùng luật, cùng
         // hàng đợi ACC/IDM+ — không phải một vòng lặp xe thứ hai.
         const extension = cityEnabled
-          ? extendTrafficGraph(engine.traffic.graph, city, { near: { x: 0, z: -60 } })
+          ? extendTrafficGraph(engine.traffic.graph, city, { near: { x: 0, z: -60 }, hasAsphalt: layer.surface?.onSurface })
           : {
               corridors: 0,
               corridorStreetIds: [],
@@ -260,6 +284,20 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               crosswalkIds: [],
               bus06Connector: null,
             };
+        if (audit && layer.surface && qs.has("overlay")) {
+          const graph = engine.traffic.graph;
+          const edges = extension.edgeIds.flatMap((id) => {
+            const edge = graph.edges.get(id);
+            return edge ? [edge] : [];
+          });
+          const junctions = extension.intersectionIds.flatMap((id) => {
+            const intersection = graph.intersections.get(id);
+            return intersection ? [intersection.center] : [];
+          });
+          surfaceOverlay = makeCitySurfaceDebug(city, layer.surface, audit, layer.rejectedUtilitySites,
+            layer.lightSpecs, qs.get("overlay") ?? "all", edges, junctions);
+          engine.outdoorRoot.add(surfaceOverlay);
+        }
         const registeredCitySignals = engine.traffic.registerCityIntersections(extension.intersectionIds);
         if (registeredCitySignals !== extension.signalizedIntersectionIds.length) {
           console.warn("[saigon] một số nút đèn thành phố không đăng ký được", registeredCitySignals, extension.signalizedIntersectionIds.length);
@@ -276,6 +314,36 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               parent: engine.outdoorRoot,
             })
           : null;
+        // The shared builder remains untouched: resolve only generated signal bases
+        // against this district's actual sidewalk and no-build road reservations.
+        if (citySignals && layer.surface) {
+          const surface = layer.surface;
+          const safeSignals: typeof citySignalSolids = [];
+          for (const [index, approach] of citySignals.approaches.entries()) {
+            const original = citySignals.poles[index];
+            const pole = citySignals.groups.get(approach.intersectionId)?.getObjectByName(`signal-${approach.edgeId}`);
+            if (!pole || !original) continue;
+            const right = rightOf(approach.heading);
+            let site: (typeof citySignalSolids)[number] | undefined;
+            for (const back of [0, 1, 2, 3, 4]) {
+              for (const out of [0, 0.45, 0.9, 1.35, 1.8]) {
+                const x = original.x + right.x * out - approach.heading.dx * back;
+                const z = original.z + right.z * out - approach.heading.dz * back;
+                const foot = { x0: x - 0.28, x1: x + 0.28, z0: z - 0.28, z1: z + 0.28 };
+                if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) continue;
+                if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) continue;
+                pole.position.x = x;
+                pole.position.z = z;
+                site = foot;
+                break;
+              }
+              if (site) break;
+            }
+            if (site) safeSignals.push(site);
+            else pole.removeFromParent();
+          }
+          citySignalSolids.splice(0, citySignalSolids.length, ...safeSignals);
+        }
         engine.citySolids.push(...citySignalSolids);
         engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
           id: `saigon-city-solid:${index}`,
@@ -316,6 +384,12 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           citySignalPoles: citySignalSolids.length,
           cityRoadEdges: extension.edgeIds.length,
           cityCrosswalks: extension.crosswalkIds.length,
+          roadSamples: audit?.samples ?? 0,
+          missingAsphalt: audit?.missing.length ?? 0,
+          blockedRoadSamples: audit?.blocked.length ?? 0,
+          rejectedUtilitySites: layer.rejectedUtilitySites.length,
+          surfaceAudit: audit,
+          cameraCheckpoints: benchmarks,
           cityPedestrians: cityPopulation?.count ?? 0,
           get cityVehicles() {
             return engine?.traffic.vehicles.filter((vehicle) => vehicle.id.startsWith("CITY_VEH_")).length ?? 0;
@@ -349,6 +423,10 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               cityMedianLengthM: diagnostics.cityMedianLengthM ?? 0,
               cityRoadEdges: diagnostics.cityRoadEdges ?? 0,
               cityCrosswalks: diagnostics.cityCrosswalks ?? 0,
+              roadSamples: diagnostics.roadSamples ?? 0,
+              missingAsphalt: diagnostics.missingAsphalt ?? 0,
+              blockedRoadSamples: diagnostics.blockedRoadSamples ?? 0,
+              rejectedUtilitySites: diagnostics.rejectedUtilitySites ?? 0,
               cityPedestrians: diagnostics.cityPedestrians ?? 0,
               cityVehicles: diagnostics.cityVehicles ?? 0,
               cityWalkers: diagnostics.cityWalkers ?? 0,
@@ -413,6 +491,11 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           };
           frameId = requestAnimationFrame(tick);
         }
+        if (checkpoint && !qs.has("t")) {
+          engine.feet.set(checkpoint.x, 0.05, checkpoint.z);
+          engine.yaw = checkpoint.yaw;
+          engine.pitch = 0.02;
+        }
         if (qs.get("t")) {
           const [x, z] = qs.get("t")!.split(",").map(Number);
           if (Number.isFinite(x) && Number.isFinite(z)) engine.feet.set(x, Number(qs.get("ty") ?? 0) || 0, z);
@@ -438,6 +521,13 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         materials.forEach((material) => material.dispose());
       });
       cityCrosswalks?.removeFromParent();
+      surfaceOverlay?.traverse((object) => {
+        const lines = object as THREE.LineSegments;
+        if (!lines.isLineSegments) return;
+        lines.geometry.dispose();
+        (lines.material as THREE.Material).dispose();
+      });
+      surfaceOverlay?.removeFromParent();
       coreAttachment?.dispose();
       const debugWindow = window as unknown as { __saigonEngine?: { engine?: OpenWorldEngine } };
       if (debugWindow.__saigonEngine?.engine === engine) delete debugWindow.__saigonEngine;
@@ -501,6 +591,12 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               <dd className="text-right">{debugStats.cityMedianSegments} · {debugStats.cityMedianLengthM.toFixed(1)} m</dd>
               <dt className="text-white/60">Cạnh nối Bus 06</dt>
               <dd className="text-right">{debugStats.bus06ConnectorEdges}</dd>
+              <dt>Asphalt samples / missing</dt>
+              <dd className="text-right">{debugStats.roadSamples} / {debugStats.missingAsphalt}</dd>
+              <dt>Blocked road samples</dt>
+              <dd className="text-right">{debugStats.blockedRoadSamples}</dd>
+              <dt>Rejected utility sites</dt>
+              <dd className="text-right">{debugStats.rejectedUtilitySites}</dd>
             </dl>
           ) : (
             <p className="text-white/70">Đang chờ engine khởi tạo…</p>

@@ -231,7 +231,7 @@ function cityTurnKind(from: { tx: number; tz: number }, to: { tx: number; tz: nu
 export function extendTrafficGraph(
   graph: SaigonRoadGraph,
   city: City,
-  options: { maxCorridors?: number; near?: { x: number; z: number }; radiusM?: number } = {},
+  options: { maxCorridors?: number; near?: { x: number; z: number }; radiusM?: number; hasAsphalt?: (x: number, z: number) => boolean } = {},
 ): CityTrafficExtension {
   const maxCorridors = options.maxCorridors === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(options.maxCorridors));
   const near = options.near ?? { x: 0, z: 0 };
@@ -260,6 +260,22 @@ export function extendTrafficGraph(
       if (inRealWorld(ax, az, 6) || inRealWorld(bx, bz, 6) || inRealWorld((ax + bx) / 2, (az + bz) / 2, 6)) return false;
       const roadClearance = c.st.widthM / 2 + REAL_WORLD_MARGIN_M;
       return REAL_WORLD_RECTS.every((r) => streetGapFromRect(c.st, c.axis, r) >= roadClearance);
+    })
+    // Only open a generated corridor to traffic when both sides of its road are
+    // actually paved. The separately handled authored approach retains its own graph.
+    .filter((c) => {
+      if (!options.hasAsphalt) return true;
+      const n = Math.max(1, Math.ceil(c.len / 3));
+      const lateral = c.st.widthM * 0.27;
+      for (let i = 0; i <= n; i += 1) {
+        const t = i / n;
+        const x = c.ax + (c.bx - c.ax) * t;
+        const z = c.az + (c.bz - c.az) * t;
+        for (const side of [-1, 1]) {
+          if (!options.hasAsphalt(x - c.tz * lateral * side, z + c.tx * lateral * side)) return false;
+        }
+      }
+      return true;
     })
     .sort((a, b) => a.dist - b.dist);
 

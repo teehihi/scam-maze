@@ -1,0 +1,222 @@
+import type { City, CityRect, CityStreet } from "./cityGen";
+import { REAL_WORLD_RECTS } from "./realWorldFootprint";
+import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
+import { DISTRICT_START } from "../testbus/openworld/simulation/q10-plan";
+
+// The walkable boundary ends at z=48, but the authored survey asphalt continues to z=99
+// (STREET_MAX in simulation/street.ts). Protect the physical surface rather than drawing over it.
+const AUTHORED_ROAD_TAIL: CityRect = { x0: -ROAD_WIDTH, x1: 0, z0: DISTRICT_START, z1: 99 };
+export const CITY_ASPHALT_TILE_METERS = ROAD_WIDTH;
+export const CITY_SURFACE_CELL_METERS = 64;
+
+export type SurfacePoint = readonly [x: number, z: number];
+type Polygon = SurfacePoint[];
+type Sample = { streetId: string; x: number; z: number };
+export interface SurfaceTile {
+  asphalt: Polygon[];
+  sidewalk: Polygon[];
+}
+
+const CELL = CITY_SURFACE_CELL_METERS;
+const EPS = 1e-7;
+const point = (x: number, z: number): SurfacePoint => [x, z];
+const cross = (a: SurfacePoint, b: SurfacePoint, c: SurfacePoint) =>
+  (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const area = (p: Polygon) => p.slice(1).reduce((sum, v, i) => sum + cross(p[0], p[i], v), 0) / 2;
+const valid = (p: Polygon) => p.length >= 3 && Math.abs(area(p)) > EPS;
+const ccw = (p: Polygon) => area(p) < 0 ? p.toReversed() : p;
+const rectPoly = ({ x0, x1, z0, z1 }: CityRect): Polygon =>
+  [point(x0, z0), point(x1, z0), point(x1, z1), point(x0, z1)];
+const cachedBounds = new WeakMap<Polygon, CityRect>();
+const bounds = (p: Polygon): CityRect => {
+  const cached = cachedBounds.get(p);
+  if (cached) return cached;
+  const r = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+  for (const [x, z] of p) {
+    r.x0 = Math.min(r.x0, x); r.x1 = Math.max(r.x1, x);
+    r.z0 = Math.min(r.z0, z); r.z1 = Math.max(r.z1, z);
+  }
+  cachedBounds.set(p, r);
+  return r;
+};
+const boundsOverlap = (a: CityRect, b: CityRect) =>
+  Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > EPS &&
+  Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > EPS;
+const contains = (polygon: Polygon, p: SurfacePoint) => polygon.every((v, i) =>
+  cross(v, polygon[(i + 1) % polygon.length], p) >= -EPS);
+const key = (x: number, z: number) => `${x}:${z}`;
+const cell = (value: number) => Math.floor(value / CELL);
+
+function halfPlane(p: Polygon, a: SurfacePoint, b: SurfacePoint, inside: boolean): Polygon {
+  const out: Polygon = [];
+  const signed = (v: SurfacePoint) => (inside ? 1 : -1) * cross(a, b, v);
+  for (let i = 0; i < p.length; i += 1) {
+    const from = p[i], to = p[(i + 1) % p.length];
+    const d0 = signed(from), d1 = signed(to);
+    const in0 = d0 >= -EPS, in1 = d1 >= -EPS;
+    if (in0) out.push(from);
+    if (in0 !== in1) {
+      const t = Math.max(0, Math.min(1, d0 / (d0 - d1)));
+      out.push(point(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t));
+    }
+  }
+  return out;
+}
+
+function intersection(p: Polygon, cutter: Polygon): Polygon {
+  return cutter.reduce((poly, a, i) => halfPlane(poly, a, cutter[(i + 1) % cutter.length], true), p);
+}
+
+/** Peel off each exterior half-plane. The returned convex pieces have disjoint interiors. */
+function difference(p: Polygon, cutter: Polygon): Polygon[] {
+  if (!boundsOverlap(bounds(p), bounds(cutter)) || !valid(intersection(p, cutter))) return [p];
+  const out: Polygon[] = [];
+  let remaining = p;
+  for (let i = 0; i < cutter.length && valid(remaining); i += 1) {
+    const a = cutter[i], b = cutter[(i + 1) % cutter.length];
+    const outside = halfPlane(remaining, a, b, false);
+    if (valid(outside)) out.push(outside);
+    remaining = halfPlane(remaining, a, b, true);
+  }
+  return out;
+}
+
+const walkWidth = (street: CityStreet) =>
+  street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
+interface Segment { street: CityStreet; a: SurfacePoint; b: SurfacePoint; ux: number; uz: number; length: number }
+const at = (s: Segment, along: number, across: number) =>
+  point(s.a[0] + s.ux * along - s.uz * across, s.a[1] + s.uz * along + s.ux * across);
+const strip = (s: Segment, lo: number, hi: number): Polygon =>
+  [at(s, -0.075, lo), at(s, s.length + 0.075, lo), at(s, s.length + 0.075, hi), at(s, -0.075, hi)];
+
+export function buildCitySurface(
+  city: Pick<City, "streets" | "water" | "core">,
+  options: {
+    protectedSolids?: readonly CityRect[];
+    authoredBounds?: readonly CityRect[];
+    coreAttached?: boolean;
+    cornerPads?: readonly CityRect[];
+  } = {},
+) {
+  const segments: Segment[] = [];
+  const authored = (options.authoredBounds ?? [...REAL_WORLD_RECTS, AUTHORED_ROAD_TAIL]).map(rectPoly);
+  const blockers = (options.protectedSolids ?? []).map(rectPoly);
+  const water = city.water.map(rectPoly);
+  const core = options.coreAttached && city.core.streetId
+    ? rectPoly({ ...city.core, z0: city.core.z - 5, z1: city.core.z + 5 })
+    : null;
+  const tiles = new Map<string, SurfaceTile>();
+  const reservations = new Map<string, Polygon[]>();
+  const blockersFor = (s: Segment) => [
+    ...authored, ...blockers, ...(s.street.klass === "bridge" ? [] : water),
+    ...(core && s.street.id === city.core.streetId ? [core] : []),
+  ];
+  const forCells = (p: Polygon, fn: (part: Polygon, tile: SurfaceTile, id: string) => void) => {
+    const r = bounds(p);
+    for (let x = cell(r.x0); x <= cell(r.x1); x += 1) {
+      for (let z = cell(r.z0); z <= cell(r.z1); z += 1) {
+        const part = intersection(p, rectPoly({ x0: x * CELL, x1: (x + 1) * CELL, z0: z * CELL, z1: (z + 1) * CELL }));
+        if (!valid(part)) continue;
+        const id = key(x, z);
+        let tile = tiles.get(id);
+        if (!tile) { tile = { asphalt: [], sidewalk: [] }; tiles.set(id, tile); }
+        fn(part, tile, id);
+      }
+    }
+  };
+  const reserve = (p: Polygon) => forCells(p, (part, _tile, id) => {
+    const list = reservations.get(id) ?? [];
+    list.push(part);
+    reservations.set(id, list);
+  });
+  const cover = (p: Polygon, type: keyof SurfaceTile, cuts: Polygon[]) =>
+    forCells(p, (part, tile) => {
+      const obstacles = type === "sidewalk" ? [...cuts, ...tile.asphalt, ...tile.sidewalk] : [...cuts, ...tile.asphalt];
+      const out = obstacles.reduce((parts, cutter) => parts.flatMap((v) => difference(v, cutter)), [part]);
+      tile[type].push(...out);
+    });
+
+  for (const street of city.streets) {
+    let previous: Segment | undefined;
+    const half = street.widthM / 2;
+    for (let i = 1; i < street.points.length; i += 1) {
+      const a = street.points[i - 1], b = street.points[i];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const length = Math.hypot(dx, dz);
+      if (length < 0.01) continue;
+      const s = { street, a, b, ux: dx / length, uz: dz / length, length };
+      segments.push(s);
+      const road = strip(s, -half, half);
+      reserve(road);
+      cover(road, "asphalt", blockersFor(s));
+      // Connect the outside shoulders at a bend using their actual endpoints.
+      if (previous) {
+        for (const side of [-1, 1]) {
+          const bend = ccw([a, at(previous, previous.length, half * side), at(s, 0, half * side)]);
+          if (valid(bend)) {
+            reserve(bend);
+            cover(bend, "asphalt", blockersFor(s));
+          }
+        }
+      }
+      previous = s;
+    }
+  }
+  for (const s of segments) {
+    const half = s.street.widthM / 2;
+    const walk = walkWidth(s.street);
+    const cuts = blockersFor(s);
+    cover(strip(s, -half - walk, -half), "sidewalk", cuts);
+    cover(strip(s, half, half + walk), "sidewalk", cuts);
+  }
+  for (const corner of options.cornerPads ?? []) {
+    cover(rectPoly(corner), "sidewalk", [...authored, ...blockers, ...water]);
+  }
+  const onSurface = (x: number, z: number, type: keyof SurfaceTile = "asphalt") => {
+    const p = point(x, z);
+    for (let ix = cell(x - EPS); ix <= cell(x + EPS); ix += 1) {
+      for (let iz = cell(z - EPS); iz <= cell(z + EPS); iz += 1) {
+        if (tiles.get(key(ix, iz))?.[type].some((polygon) => contains(polygon, p))) return true;
+      }
+    }
+    return false;
+  };
+  const onSidewalkFootprint = (r: CityRect) => [
+    [r.x0, r.z0], [r.x0, r.z1], [r.x1, r.z0], [r.x1, r.z1],
+    [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2],
+  ].every(([x, z]) => onSurface(x, z, "sidewalk"));
+  const intersectsReservation = (rect: CityRect) => {
+    const p = rectPoly(rect);
+    for (let x = cell(rect.x0); x <= cell(rect.x1); x += 1) {
+      for (let z = cell(rect.z0); z <= cell(rect.z1); z += 1) {
+        if (reservations.get(key(x, z))?.some((road) => valid(intersection(p, road)))) return true;
+      }
+    }
+    return false;
+  };
+  return {
+    tiles, reservations, segments, onSurface, onSidewalkFootprint, intersectsReservation,
+    audit() {
+      const missing: Sample[] = [];
+      const blocked: Sample[] = [];
+      let samples = 0;
+      for (const s of segments) {
+        const count = Math.ceil(s.length / 3);
+        for (let i = 0; i <= count; i += 1) {
+          for (const side of [-0.44, -0.25, 0, 0.25, 0.44]) {
+            const p = at(s, (s.length * i) / count, side * s.street.widthM);
+            if (authored.some((r) => contains(r, p)) || (core && s.street.id === city.core.streetId && contains(core, p))) continue;
+            if (s.street.klass !== "bridge" && water.some((r) => contains(r, p))) continue;
+            samples += 1;
+            const sample = { streetId: s.street.id, x: p[0], z: p[1] };
+            if (blockers.some((r) => contains(r, p))) blocked.push(sample);
+            else if (!onSurface(p[0], p[1])) missing.push(sample);
+          }
+        }
+      }
+      return { samples, missing, blocked };
+    },
+  };
+}
+
+export type CitySurface = ReturnType<typeof buildCitySurface>;
