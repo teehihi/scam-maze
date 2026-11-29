@@ -1,5 +1,6 @@
 import { CityNpcSunglasses } from "./cityNpcSunglasses";
 import { cityFlyingAnimalScale } from "./cityWildlifeScale";
+import { updateWildlifeGroupPose, wildlifeGroupSize, type GroupAnimal, type WildlifeGroupPose } from "./cityWildlifeGroups";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -12,7 +13,7 @@ import { ParkDogWalk, leashDrop, type PetPoint } from "./cityPetWalk";
 import type { CitySurface } from "./citySurface";
 import { D32_PED_CROSSING_ID } from "./roadSpec";
 
-type Animal = "cat" | "dove" | "sparrow" | "butterfly" | "ulysses-butterfly";
+type Animal = "cat" | GroupAnimal;
 const WILDLIFE_URL = `${import.meta.env.BASE_URL}assets/saigon/wildlife/`;
 const HUMAN_URL = `${import.meta.env.BASE_URL}assets/testbus/ow/models/`;
 const GROUNDED_ANIMAL_HEIGHT: Partial<Record<Animal, number>> = { cat: 0.32, sparrow: 0.14 };
@@ -25,9 +26,9 @@ interface Actor {
   model: THREE.Object3D;
   mixer: THREE.AnimationMixer;
 }
-function createActor(gltf: GLTF, label: string, height: number, software: boolean, yawOffset = 0, physicalScale?: number): Actor | null {
+function createActor(gltf: GLTF, label: string, height: number, software: boolean, yawOffset = 0, physicalScale?: number, restBounds?: THREE.Box3): Actor | null {
   const model = cloneSkinned(gltf.scene);
-  const b = new THREE.Box3().setFromObject(model, true);
+  const b = restBounds ?? new THREE.Box3().setFromObject(model, true);
   if (b.isEmpty()) return null;
   const s = physicalScale ?? height / Math.max(b.max.y - b.min.y, 0.001);
   const center = b.getCenter(new THREE.Vector3());
@@ -113,6 +114,7 @@ interface WildlifeInstance {
   actor: Actor;
   spot: WildlifeSpot;
   action?: THREE.AnimationAction;
+  member: number;
 }
 interface StrayDog {
   actor: Actor;
@@ -123,11 +125,12 @@ interface StrayDog {
   stretch: number;
 }
 
+const isParkSpot = (spot: PetPoint) => spot.x >= 182 && spot.x <= 244 && spot.z < -86.4;
+
 const spots: readonly WildlifeSpot[] = [
   {animal:"cat",x:196,z:-96.5,radius:1.4,phase:1.2},
   {animal:"cat",x:230,z:-107.4,radius:1.2,phase:7},
   {animal:"dove",x:208,z:-98.5,radius:3.1,phase:0.4},
-  {animal:"dove",x:211,z:-99.6,radius:3.4,phase:1.45},
   {animal:"dove",x:226.5,z:-101.8,radius:3.4,phase:2.2},
   {animal:"sparrow",x:206.8,z:-98.8,radius:0.8,phase:1.1},
   {animal:"sparrow",x:222.3,z:-91.3,radius:0.65,phase:2.8},
@@ -179,6 +182,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   let disposed = false;
   let time = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3();
+  const wildlifePose: WildlifeGroupPose = { x:0, z:0, y:0, yaw:0, pitch:0 };
   const scentAxis = new THREE.Vector3(1,0,0);
   const scentRotation = new THREE.Quaternion();
   const zebra = traffic.graph.crosswalks.get(`${D32_PED_CROSSING_ID}_CW_NS`);
@@ -250,17 +254,26 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
 
   for (const kind of Object.keys(ROOT_NAMES) as Animal[]) void load(WILDLIFE_URL + kind + ".glb").then((asset) => {
     if (!asset || disposed) return;
-    const placements = habitats.filter(s => s.animal === kind).filter(s => s.x >= 182 && s.x <= 244 && s.z < -86.4 ||
-      surface.onSurface(s.x,s.z,"sidewalk"));
-    for (const spot of placements) {
+    const placements = habitats.filter(s => s.animal === kind && (isParkSpot(s) || surface.onSurface(s.x,s.z,"sidewalk")));
+    const restBounds = new THREE.Box3().setFromObject(asset.scene,true);
+    for (const [groupIndex, spot] of placements.entries()) {
       const forward = kind === "cat" || kind === "sparrow" ? -Math.PI/2 : kind === "ulysses-butterfly" ? Math.PI : 0;
-      const actor = createActor(asset, `q10-wild-${ROOT_NAMES[kind]}`, GROUNDED_ANIMAL_HEIGHT[kind] ?? 0, software, forward, cityFlyingAnimalScale(kind));
-      if (!actor) continue;
       const clip = kind === "butterfly" ? asset.animations.find(c => c.name === "metarig|3") ?? asset.animations[0] : asset.animations[0];
-      const action = clip ? actor.mixer.clipAction(clip).play() : undefined;
-      if (action && clip) action.time = spot.phase % clip.duration;
-      root.add(actor.root);
-      fauna.push({actor,spot,action});
+      const size = kind === "cat" ? 1 : wildlifeGroupSize(kind, isParkSpot(spot), software);
+      for (let member = 0; member < size; member++) {
+        const actor = createActor(asset, `q10-wild-${ROOT_NAMES[kind]}`, GROUNDED_ANIMAL_HEIGHT[kind] ?? 0, software, forward, cityFlyingAnimalScale(kind), restBounds);
+        if (!actor) continue;
+        const action = clip ? actor.mixer.clipAction(clip).play() : undefined;
+        if (action && clip) {
+          action.time = (spot.phase + member*.17) % clip.duration;
+          action.setEffectiveTimeScale(1 + (member%3-1)*.045);
+        }
+        actor.root.userData.wildlifeGroup = `${kind}:${groupIndex}`;
+        actor.root.userData.wildlifeMember = member;
+        actor.root.visible = false;
+        root.add(actor.root);
+        fauna.push({actor,spot,action,member});
+      }
     }
   });
 
@@ -369,42 +382,27 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         actor.root.userData.gait = walking ? "walk" : "idle";
       }
 
-      for (const {spot,actor,action} of fauna) {
-        actor.root.visible = Math.hypot(spot.x-cameraX,spot.z-cameraZ) < (spot.animal.endsWith("butterfly") ? 32 : 75);
+      for (const {spot,actor,action,member} of fauna) {
+        const range = spot.animal.endsWith("butterfly") ? 24 : 68;
+        actor.root.visible = (spot.x-cameraX)**2+(spot.z-cameraZ)**2 < range**2;
         if (!actor.root.visible) continue;
-        const t = time + spot.phase;
-        let x=spot.x,z=spot.z,y=0,yaw=0;
-        if (spot.animal.endsWith("butterfly")) {
-          x += Math.cos(t*1.2)*spot.radius;
-          z += Math.sin(t*1.55)*spot.radius*.77;
-          y = (spot.altitude ?? .75) + .16*Math.sin(t*2.6);
-          yaw = Math.atan2(-Math.sin(t*1.2)*1.2, Math.cos(t*1.55)*1.18);
-        } else if (spot.animal === "dove") {
-          // The authored flapping clip accompanies a small landing loop, not a walk on the tarmac.
-          const turn = (t * .32) % (Math.PI*2);
-          x += Math.sin(turn)*spot.radius;
-          z += Math.cos(turn)*spot.radius*.68;
-          y = .55 + 1.05*(.5+.5*Math.sin(turn+.55));
-          yaw = Math.atan2(Math.cos(turn),-Math.sin(turn)*.68);
-        } else if (spot.animal === "sparrow") {
-          // No rig in the supplied GLB: short hops from one pecking stop to the next.
-          const beat = Math.floor(t / 1.35);
-          const s = THREE.MathUtils.clamp((t % 1.35-.88)/.27,0,1);
-          const from = beat*2.39996, to=(beat+1)*2.39996;
-          x += THREE.MathUtils.lerp(Math.cos(from),Math.cos(to),s)*spot.radius;
-          z += THREE.MathUtils.lerp(Math.sin(from),Math.sin(to),s)*spot.radius*.6;
-          y = Math.sin(s*Math.PI)*.14;
-          yaw = Math.atan2(Math.cos(to)-Math.cos(from),Math.sin(to)-Math.sin(from));
-          actor.root.rotation.x = Math.sin(t*12)*.08*(s===0?1:0);
-        } else {
+        const pose = wildlifePose;
+        if (spot.animal === "cat") {
           // This supplied feline clip is a seated head/tail loop, not a walk.
-          yaw = spot.phase * 0.97;
+          pose.x = spot.x; pose.z = spot.z; pose.y = 0;
+          pose.yaw = spot.phase*.97; pose.pitch = 0;
+        } else {
+          updateWildlifeGroupPose(spot.animal, spot, member, time, pose);
         }
-        if (spot.animal === "cat" || spot.animal === "sparrow") {
-          if (surface.onSurface(x,z,"asphalt")) { x=spot.x; z=spot.z; }
+        if (spot.animal === "sparrow" && surface.onSurface(pose.x,pose.z,"asphalt")) {
+          // Keep the hop inside the sidewalk with a smaller, individual offset near its edge.
+          pose.x = spot.x + Math.cos(member*2.094395+spot.phase)*.15;
+          pose.z = spot.z + Math.sin(member*2.094395+spot.phase)*.15;
+          if (surface.onSurface(pose.x,pose.z,"asphalt")) { pose.x=spot.x; pose.z=spot.z; }
         }
-        actor.root.position.set(x,getY({x,z})+y,z);
-        actor.root.rotation.y = yaw;
+        const ground = spot.animal === "cat" || spot.animal === "sparrow";
+        actor.root.position.set(pose.x,(ground ? getY(pose) : .15)+pose.y,pose.z);
+        actor.root.rotation.set(pose.pitch,pose.yaw,0);
         if (action) actor.mixer.update(dt);
       }
     },
