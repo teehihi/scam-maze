@@ -1,5 +1,5 @@
 import { mountParkModels } from "./cityParkModels";
-import { buildQ10PocketPark, medianPlantings } from "./cityPocketPark";
+import { buildQ10PocketPark, medianPlantings, Q10_POCKET_PARK } from "./cityPocketPark";
 import { makeCityTowerSkin } from "./cityTowerSkin";
 import { FACADE_BAND_UV, type FacadeBandKind } from "./cityFacadeBands";
 import { placeStreetProps } from "../testbus/openworld/simulation/streetPropsGlb";
@@ -831,7 +831,18 @@ const addChunked = (
     // 24 m chunks at 520 m left whole districts with asphalt over the base plane and no sidewalks.
     // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
     // sections without making visible streets disappear across the city.
-    addClippedGround(pavementParts,slabMat,"saigon-park-footpath",1.2);
+    // The generic map also lays two straight footpaths across every park parcel.
+    // Carve only this parcel out of that layer so it cannot show through the new grass.
+    const otherParkPaths = park.lawn.length ? pavementParts.flatMap((p) => {
+      const x0 = p.x-p.sx/2, x1 = p.x+p.sx/2, z0 = p.z-p.sz/2, z1 = p.z+p.sz/2;
+      const ax = Math.max(x0,Q10_POCKET_PARK.x0), bx = Math.min(x1,Q10_POCKET_PARK.x1);
+      const az = Math.max(z0,Q10_POCKET_PARK.z0), bz = Math.min(z1,Q10_POCKET_PARK.z1);
+      if (ax >= bx || az >= bz) return [p];
+      return [[x0,ax,z0,z1],[bx,x1,z0,z1],[ax,bx,z0,az],[ax,bx,bz,z1]]
+        .filter(([a,b,c,d]) => b-a > 1e-5 && d-c > 1e-5)
+        .map(([a,b,c,d]) => ({...p,x:(a+b)/2,z:(c+d)/2,sx:b-a,sz:d-c}));
+    }) : pavementParts;
+    addClippedGround(otherParkPaths,slabMat,"saigon-park-footpath",1.2);
     // Use the original TestBus Q10 fan-pattern shop apron material at its original physical
     // scale, not a terracotta tint over the square brick scan.
     const { apron, ...unusedFinishes } = districtFinishes(new THREE.TextureLoader());
