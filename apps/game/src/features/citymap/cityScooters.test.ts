@@ -3,6 +3,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as THREE from "three";
+import { NodeIO } from "@gltf-transform/core";
+import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
+import { MeshoptDecoder } from "meshoptimizer";
 import { describe, expect, it } from "vitest";
 import { cityScooterSeat, cityScooterWheels, cloneCityScooter, selectCityScooter, type CityScooterTemplate } from "./cityScooters";
 
@@ -42,6 +45,26 @@ describe("Saigon scooter traffic models", () => {
     expect(cityScooterWheels(template.chassis)[0].rotation.y).toBe(0);
     template.chassis.getObjectByName("Wheel_Rear")!.removeFromParent();
     expect(cityScooterWheels(template.chassis)).toEqual([]);
+  });
+
+  it("keeps the Vision's baked front forks off the rolling wheel", async () => {
+    const file = resolve(__dirname, "../../../public/assets/saigon/scooters/vision.glb");
+    await MeshoptDecoder.ready;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+    const doc = await io.read(file);
+    const root = doc.getRoot();
+    const front = root.listNodes().find(node => node.getName() === "Wheel_Front")!;
+    const draw = front.listChildren()[0];
+    const pos = draw.getMesh()!.listPrimitives()[0].getAttribute("POSITION")!;
+    const matrix = new THREE.Matrix4().fromArray(draw.getMatrix());
+    const vertex = new THREE.Vector3();
+    let maxRadius = 0;
+    for (let i = 0; i < pos.getCount(); i++) {
+      vertex.set(...pos.getElement(i, [0, 0, 0]) as [number, number, number]).applyMatrix4(matrix);
+      maxRadius = Math.max(maxRadius, Math.hypot(vertex.y, vertex.z));
+    }
+    expect(maxRadius).toBeGreaterThan(0.225);
+    expect(maxRadius).toBeLessThan(0.258);
   });
 
   it.each(["vario", "vision"] as const)("keeps the %s authored parts and contact landmarks in scale", (name) => {

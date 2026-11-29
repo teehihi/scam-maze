@@ -16,7 +16,7 @@ const sharp = require("sharp");
 
 const MODELS = {
   vario: { front: "part_6", rear: "part_4", length: 1.90 },
-  vision: { front: "part_9", rear: "part_11", length: 1.87 },
+  vision: { front: "part_9", rear: "part_11", length: 1.87, frontTire: { axle: [0.002, 0.1425, 0.399], halfWidth: 0.032, radius: 0.146 } },
 };
 const OUT = path.resolve(__dirname, "../public/assets/saigon/scooters");
 const MAX_BYTES = 650_000;
@@ -38,6 +38,35 @@ function rawBounds(parts) {
   return { min, max, mid: min.map((x, i) => (x + max[i]) / 2) };
 }
 
+
+// The Vision source has the tire/spokes and both suspension forks fused in its
+// front-wheel object. Keep all lateral fork faces on the chassis; only the
+// centred tire, hub and rim should rotate. Limits are measured on the source
+// scan (not on the simplified geometry), so it remains reproducible.
+function splitFrontTire(doc, sourceMesh, { axle, halfWidth, radius }) {
+  const source = sourceMesh.listPrimitives()[0];
+  const positions = source.getAttribute("POSITION").getArray();
+  const srcIndices = source.getIndices();
+  const wheel = [], fork = [];
+  const [cx, cy, cz] = axle;
+  const indices = srcIndices.getArray();
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = 3 * indices[i], b = 3 * indices[i + 1], c = 3 * indices[i + 2];
+    const x = (positions[a] + positions[b] + positions[c]) / 3;
+    const y = -(positions[a + 2] + positions[b + 2] + positions[c + 2]) / 3;
+    const z = (positions[a + 1] + positions[b + 1] + positions[c + 1]) / 3;
+    const dst = Math.abs(x - cx) <= halfWidth && Math.hypot(y - cy, z - cz) <= radius ? wheel : fork;
+    dst.push(indices[i], indices[i + 1], indices[i + 2]);
+  }
+  if (wheel.length < 1000 || fork.length < 1000) throw new Error("Unexpected Vision front tire/fork split");
+  return [wheel, fork].map((faces, i) => {
+    const primitive = source.clone().setIndices(srcIndices.clone().setArray(Uint32Array.from(faces)));
+    for (const semantic of source.listSemantics()) primitive.setAttribute(semantic, source.getAttribute(semantic).clone());
+    compactPrimitive(primitive);
+    return doc.createMesh(i === 0 ? "Vision front tire" : "Vision fixed forks").addPrimitive(primitive);
+  });
+}
+
 function preparePrimitive(prim, target, error) {
   const I = new Uint32Array(prim.getIndices().getArray());
   const P = prim.getAttribute("POSITION").getArray();
@@ -51,7 +80,7 @@ function preparePrimitive(prim, target, error) {
   // Authored PBR atlas UVs and the normals are strong preservation constraints.
   let [out] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, attrs, 5, [0.18, 0.18, 0.18, 0.28, 0.28], null, target * 3, error, ["Prune"]);
   if (out.length > target * 3.45) {
-    const [fallback] = MeshoptSimplifier.simplifySloppy(I, P, 3, null, target * 3, error * 1.0);
+    const [fallback] = MeshoptSimplifier.simplifySloppy(I, P, 3, null, target * 3, error);
     if (fallback.length > 0 && fallback.length < out.length) out = fallback;
   }
   if (out.length < 3) throw new Error("Unexpected empty simplified scooter part");
@@ -104,9 +133,9 @@ async function optimize(io, source, model, spec) {
     throw new Error("Source layout changed; check mesh part IDs and axes before exporting");
   }
   const all = parts.map((node) => node.getMesh());
-  const front = parts.find(node => node.getName() === spec.front)?.getMesh();
+  const frontSource = parts.find(node => node.getName() === spec.front)?.getMesh();
   const rear = parts.find(node => node.getName() === spec.rear)?.getMesh();
-  if (!front || !rear) throw new Error("Cannot identify both authored wheel meshes");
+  if (!frontSource || !rear) throw new Error("Cannot identify both authored wheel meshes");
   const before = all.reduce((n, m) => n + m.listPrimitives()[0].getIndices().getCount() / 3, 0);
   const b = rawBounds(all);
   const offset = [b.mid[0], b.min[1], b.mid[2]];
@@ -129,9 +158,12 @@ async function optimize(io, source, model, spec) {
   material.setMetallicRoughnessTexture(await addTexture(originMaterial.getMetallicRoughnessTexture(), 512, 80));
   const scene = doc.createScene(model);
   doc.getRoot().setDefaultScene(scene);
-  scene.addChild(buildDraw(doc, buffer, material, all.filter(m => m !== front && m !== rear), "Body", offset, scale, [0, 0, 0]));
+  const body = all.filter(m => m !== frontSource && m !== rear);
+  const [front, fork] = spec.frontTire ? splitFrontTire(input, frontSource, spec.frontTire) : [frontSource];
+  if (fork) body.push(fork);
+  scene.addChild(buildDraw(doc, buffer, material, body, "Body", offset, scale, [0, 0, 0]));
   for (const [name, wheel] of [["Wheel_Front", front], ["Wheel_Rear", rear]]) {
-    const { mid } = rawBounds([wheel]);
+    const mid = name === "Wheel_Front" && spec.frontTire ? spec.frontTire.axle : rawBounds([wheel]).mid;
     const axle = mid.map((x, i) => (x - offset[i]) * scale);
     scene.addChild(buildDraw(doc, buffer, material, [wheel], name, offset, scale, axle));
   }

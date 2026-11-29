@@ -18,7 +18,7 @@ interface ScooterLandmarks {
 // metres (+Z forward). Rider placement uses the same arm/leg IK as the main traffic.
 const LANDMARKS: Record<CityScooterName, ScooterLandmarks> = {
   vario: { saddle: [0, 0.85, -0.25], hand: [0.29, 0.99, 0.355], floorboard: [0.17, 0.28, 0.14], riderVariant: 0 },
-  vision: { saddle: [0, 0.765, -0.26], hand: [0.285, 0.93, 0.28], floorboard: [0.16, 0.27, 0.12], riderVariant: 7 },
+  vision: { saddle: [0, 0.765, -0.26], hand: [0.285, 0.93, 0.28], floorboard: [0.16, 0.27, 0.12], riderVariant: 1 },
 };
 
 export function cityScooterSeat(name: CityScooterName): SeatSpec {
