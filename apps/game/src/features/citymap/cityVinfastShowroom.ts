@@ -207,7 +207,7 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
   register({x0:deskX-1.77,x1:deskX+1.77,z0:deskZ-.48,z1:deskZ+.48});
 
   // Independent main roadside monument, proportioned above the fascia like the reference.
-  const pylonX=B.x1-1.86, pylonZ=LOT.z0+.70;
+  const pylonX=B.x1-.46, pylonZ=LOT.z0+.71;
   const pylonW=1.24, pylonH=7.53, pylonY=.50, pylonD=.45;
   const pylonBlue=color("#2a53ac",.43,.17);
   const pylonWhite=color("#edf3f7",.48,.10);
@@ -256,6 +256,46 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
   }
   register({x0:pylonX-.69,x1:pylonX+.69,z0:pylonZ-.475,z1:pylonZ+.475});
 
+  // Low granite address monument on the apron, outside the pedestrian path.
+  const plaqueX=CENTER+4.52, plaqueZ=LOT.z0+.58;
+  const plaqueDark=color("#3c454b",.82,.07), plaqueCap=color("#637076",.73,.11), soil=color("#333a2c");
+  const plaqueFace=panel(canvasMap(1024,256,(ctx,w,h)=>{
+    const pixels=ctx.createImageData(w,h);let seed=19179;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const f=(seed/4294967296-.5)*20+Math.sin(x*.008+y*.029)*4;
+      const j=(y*w+x)*4;pixels.data[j]=60+f;pixels.data[j+1]=66+f;pixels.data[j+2]=70+f;pixels.data[j+3]=255;
+    }
+    ctx.putImageData(pixels,0,0);
+    ctx.fillStyle="#e9e6dc";ctx.textAlign="center";
+    ctx.shadowColor="#171c21";ctx.shadowOffsetX=3;ctx.shadowOffsetY=5;ctx.shadowBlur=3;
+    ctx.font="bold 75px Arial";ctx.fillText("VINFAST ĐẠI LỘ 3/2",w/2,119,w-61);
+    ctx.font="600 43px Arial";ctx.fillText("TP. HỒ CHÍ MINH",w/2,192);
+  }),.06);
+  box(plaqueDark,plaqueX,.08,plaqueZ,3.67,.16,1.03);
+  box(soil,plaqueX,.166,plaqueZ,3.55,.022,.92);
+  box(plaqueDark,plaqueX,.535,plaqueZ+.087,3.08,.744,.33);
+  box(plaqueCap,plaqueX,.914,plaqueZ+.087,3.106,.048,.354);
+  vertical(plaqueFace,plaqueX,.548,plaqueZ-.082,3.0,.663,Math.PI);
+  register({x0:plaqueX-1.835,x1:plaqueX+1.835,z0:plaqueZ-.515,z1:plaqueZ+.515});
+  // Small modeled waxy leaves, kept below the text line as in the landscaped reference.
+  const hedge=["#48662b","#607e37","#718a43","#3c572b"].map(c=>new T.MeshStandardMaterial({color:c,side:T.DoubleSide,roughness:.88}));
+  let randomSeed=779131;
+  function rnd(){randomSeed=(Math.imul(randomSeed,1664525)+1013904223)>>>0;return randomSeed/4294967296;}
+  for(let i=0;i<322;i++){
+    const x=(rnd()-.5)*3.47, side=Math.abs(x)>1.44;
+    const z=side?(rnd()-.52)*.86:-.38+rnd()*.19;
+    const crest=.227+.091*Math.sin(x*8.1)**2+(side?.15:0);
+    const y=.19+crest*rnd()**.48;
+    const shape=new T.BufferGeometry(), w=.032+rnd()*.041,l=.050+rnd()*.05;
+    shape.setAttribute("position",new T.Float32BufferAttribute([
+      -w,0,0, 0,.016,0, 0,0,-l, 0,.016,0, w,0,0, 0,0,-l,
+      -w,0,0, 0,0,l, 0,.016,0, 0,.016,0, 0,0,l, w,0,0,
+    ],3));
+    shape.computeVertexNormals();
+    add(shape,hedge[Math.floor(rnd()*hedge.length)],plaqueX+x,y,plaqueZ+z,-.71+rnd()*1.36,rnd()*Math.PI*2);
+  }
+
   const contacts=texture(canvasMap(64,64,(p,w,h)=>{
     const g=p.createRadialGradient(w/2,h/2,8,w/2,h/2,32);
     g.addColorStop(0,"rgba(12,19,26,.65)");g.addColorStop(.56,"rgba(12,19,26,.38)");g.addColorStop(1,"rgba(12,19,26,0)");
@@ -279,6 +319,7 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
     o.castShadow=!software&&(material===roof||material===backwall);
     if(material===glass||material===paleGlass)o.name="vinfast-glazing";
     if(material===pylonBlue)o.name="vinfast-monument-blue-shell";
+    if(material===plaqueFace)o.name="vinfast-roadside-address";
     body.add(o);
   }
   const lighting=new T.Group();lighting.name="vinfast-interior-lighting";root.add(lighting);
