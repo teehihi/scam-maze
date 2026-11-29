@@ -5,6 +5,7 @@ import type { ParkModel } from "./cityPocketPark";
 
 const MODEL_HEIGHT: Record<ParkModel["kind"], number> = {
   "park-bench": 0.92, "concrete-planter": 0.88, "heliconia-clump": 0.95, "street-lamp": 3.5,
+  "playground-slide-tower": 2.68, "playground-two-seat-swing": 2.32, "tree-fern": 2.85, "bamboo-clump": 4.5,
 };
 
 /** Real local GLBs. Missing models never show a primitive stand-in. */
@@ -13,6 +14,7 @@ export async function mountParkModels(
   models: readonly ParkModel[],
   software: boolean,
   lampEmitters: THREE.MeshStandardMaterial[],
+  onMounted?: (placement: ParkModel) => void,
 ): Promise<void> {
   if (!models.length) return;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -42,13 +44,15 @@ export async function mountParkModels(
         node.receiveShadow = !software;
       });
       model.add(scene);
-      for (const { x, y, z, yaw, scale = 1 } of models.filter((p) => p.kind === kind)) {
+      for (const placement of models.filter((p) => p.kind === kind)) {
+        const {x, y, z, yaw, scale = 1} = placement;
         const instance = model.clone(true);
         instance.name = `q10-park-${kind}`;
         instance.position.set(x, y, z);
         instance.rotation.y = yaw;
         instance.scale.setScalar(scale);
         root.add(instance);
+        onMounted?.(placement);
       }
     } catch (error) {
       console.warn(`[saigon] Could not load park model ${kind}`, error);

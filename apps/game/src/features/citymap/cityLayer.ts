@@ -58,6 +58,7 @@ export interface CityLayerOptions {
   /** Existing OpenWorldEngine/core building footprints; city road surfaces must stop before these solids. */
   protectedSolidRects?: readonly CityRect[];
   coreAttached?: boolean;
+  onParkPropMounted?: (footprint: CityRect) => void;
 }
 
 export interface CityLayer {
@@ -103,6 +104,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
   const parkSolids: CityRect[] = [];
+  let parkLampsMounted = false;
   const parkLampEmitters: THREE.MeshStandardMaterial[] = [];
   let parkLawnMaterial: THREE.MeshStandardMaterial | null = null;
   let parkPoolMaterial: THREE.MeshBasicMaterial | null = null;
@@ -758,17 +760,19 @@ const addChunked = (
         chunks++;
       };
       layParkPolygons(park.beds, 0.063, bedSoil, "saigon-q10-pocket-park-beds", 3.4);
+      const playRubber = new THREE.MeshStandardMaterial({map:parkTexture,color:"#ae6456",roughness:1});
+      layParkPolygons(park.playSurface, 0.071, playRubber, "saigon-q10-play-surface", 1.1);
       layParkPolygons(park.edging, 0.078, curvedEdging, "saigon-q10-pocket-park-edge", 2);
       layParkPolygons(park.paths, 0.09, gardenStone, "saigon-q10-pocket-park-paths", 1.15);
       // Fine silhouettes at walking distance break up the flat texture without carpeting paths
       // or requiring a full vegetation pass. One shared clump geometry, instanced on the lawn.
       const blades = new THREE.BufferGeometry();
       const verts: number[] = [];
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 12; i++) {
         const a = i * 2.39996, dx = Math.cos(a), dz = Math.sin(a);
         const x = dx * 0.075, z = dz * 0.075;
-        const h = 0.030 + (i % 5) * 0.009;
-        verts.push(x - dz * 0.013, 0, z + dx * 0.013, x + dz * 0.013, 0, z - dx * 0.013,
+        const h = 0.016 + (i % 7) * 0.005;
+        verts.push(x - dz * 0.008, 0, z + dx * 0.008, x + dz * 0.008, 0, z - dx * 0.008,
           x + dx * 0.029, h, z + dz * 0.029);
       }
       blades.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
@@ -781,13 +785,13 @@ const addChunked = (
         }
         return inPoly;
       };
-      const exclusions = [...park.edging, ...park.beds];
-      const grassColors = ["#648047", "#73894b", "#5b7640", "#698246"];
+      const exclusions = [...park.edging, ...park.beds, ...park.playSurface];
+      const grassColors = ["#71814a", "#818e52", "#667b46", "#78854d"];
       const tufts: Part[] = [];
       let seed = 38231;
       const jitter = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
       const lawnRect = park.lawn[0];
-      for (let i = 0; i < (SOFT_GL ? 1800 : 3200); i++) {
+      for (let i = 0; i < (SOFT_GL ? 2200 : 4000); i++) {
         const x = lawnRect.x + (jitter() - 0.5) * (lawnRect.sx - 0.4);
         const z = lawnRect.z + (jitter() - 0.5) * (lawnRect.sz - 0.4);
         if (surface.onSurface(x,z,"asphalt") || surface.onSurface(x,z,"sidewalk") ||
@@ -796,12 +800,15 @@ const addChunked = (
         tufts.push({x,y:0.053,z,sx:k,sy:k,sz:k,ry:jitter()*Math.PI,color:grassColors[i % grassColors.length]});
       }
       addDistanceChunks(blades, tufts, 48, {
-        materials: new THREE.MeshLambertMaterial({side:THREE.DoubleSide}), castShadow:false, receiveShadow:!SOFT_GL,
+        materials: new THREE.MeshLambertMaterial({side:THREE.DoubleSide,emissive:"#303823",emissiveIntensity:0.26}), castShadow:false, receiveShadow:!SOFT_GL,
       });
       const parkModels = new THREE.Group();
       parkModels.name = "saigon-q10-park-models";
       root.add(parkModels);
-      void mountParkModels(parkModels, park.models, SOFT_GL, parkLampEmitters);
+      void mountParkModels(parkModels, park.models, SOFT_GL, parkLampEmitters, ({ kind, collider }) => {
+        if (kind === "street-lamp") parkLampsMounted = true;
+        if (collider) opts.onParkPropMounted?.(collider);
+      });
       const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const lightTexture = parkGroundFalloff();
       parkContactMaterial = new THREE.MeshBasicMaterial({
@@ -1104,9 +1111,9 @@ const addChunked = (
       const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
-      for (const light of parkLights) light.intensity = lampLit * (26 + wetness * 7);
+      for (const light of parkLights) light.intensity = parkLampsMounted ? lampLit * (26 + wetness * 7) : 0;
       for (const lens of parkLampEmitters) lens.emissiveIntensity = lampLit * 1.7;
-      if (parkPoolMaterial) parkPoolMaterial.opacity = lampLit * (SOFT_GL ? 0.29 : 0.11);
+      if (parkPoolMaterial) parkPoolMaterial.opacity = parkLampsMounted ? lampLit * (SOFT_GL ? 0.29 : 0.11) : 0;
       if (parkLawnMaterial) parkLawnMaterial.emissiveIntensity = 0.04 + lampLit * 0.09;
       if (parkContactMaterial) parkContactMaterial.opacity = (SOFT_GL ? 0.58 : 0.34) * (1 - lampLit * 0.55);
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;

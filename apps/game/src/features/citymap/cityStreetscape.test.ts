@@ -49,6 +49,12 @@ describe("Saigon street details use the live surface", () => {
     expect(entries.some(([x]) => x > 236)).toBe(true);
     expect(park.paths.some((poly) => poly.length > 12)).toBe(true);
     expect(park.beds).toHaveLength(5);
+    for (const kind of ["playground-slide-tower", "playground-two-seat-swing", "tree-fern", "bamboo-clump"] as const) {
+      const models = park.models.filter((model) => model.kind === kind);
+      expect(models.length, kind).toBeGreaterThan(0);
+      expect(models.every(({ collider }) => collider && !surface.intersectsReservation(collider)), kind).toBe(true);
+    }
+    expect(park.playSurface).toHaveLength(1);
     const plantings = medianPlantings(mesh.medians.slice(0, 5), false);
     expect(plantings.length).toBeGreaterThan(10);
     expect(plantings.every((p) => p.scale < 0.15 && mesh.medianSolids.some((r) =>

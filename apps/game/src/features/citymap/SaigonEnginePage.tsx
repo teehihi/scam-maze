@@ -184,6 +184,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               parent: engine.outdoorRoot,
               protectedSolidRects,
               coreAttached: coreEnabled,
+              onParkPropMounted: (footprint) => { if (!cancelled) engine?.citySolids.push(footprint); },
             })
           : {
               surface: null,
