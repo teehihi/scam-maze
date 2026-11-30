@@ -303,6 +303,7 @@ export function useStreetVoice(
 /** Street prompt, cinematic district arrival banner, ambient/bump whispers, and cinema Story NPC dialogue while outside. */
 export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudProps) {
   const { t } = useTranslation("chapter1");
+  const { t: streetText } = useTranslation("worlds");
   const language = useGameLocale();
   const locale: GameLocale = language === "vi" ? "vi" : "en";
   useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice);
@@ -314,7 +315,7 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
       {/* Smooth GTA/RDR2-style location arrival banner (auto-fades cleanly after ~3.8s) */}
       <DistrictArrivalBanner
         zone={state.zone}
-        district={state.district ?? null}
+        district={state.district === streetText("testbus.world.district.d10ToD1") ? null : state.district}
         weather={state.weather ?? null}
         hidden={Boolean(state.storyDialogue)}
       />

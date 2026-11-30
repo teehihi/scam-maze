@@ -1,4 +1,4 @@
-import { CITY_STRAY_ACTOR, getCityStrayPose } from "./cityStrayControl";
+import { CITY_STRAY_ACTOR, getCityStrayPose, stepCityStrayBark } from "./cityStrayControl";
 import { CityNpcSunglasses } from "./cityNpcSunglasses";
 import { cityFlyingAnimalScale, cityPetScale } from "./cityWildlifeScale";
 import { updateWildlifeGroupPose, wildlifeGroupSize, type GroupAnimal, type WildlifeGroupPose } from "./cityWildlifeGroups";
@@ -118,9 +118,17 @@ interface WildlifeInstance {
   member: number;
   animationElapsed: number;
 }
+const STRAY_JAW_BONE = "BN_Chin_01_49";
+// The imported dog faces +X; negative rotation about its jaw's local Z lowers the chin.
+const STRAY_JAW_OPEN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 9);
+const strayJawClip = new THREE.AnimationClip("stray-bark-jaw", 1, [
+  new THREE.QuaternionKeyframeTrack(`${STRAY_JAW_BONE}.quaternion`, [0], STRAY_JAW_OPEN.toArray()),
+], THREE.AdditiveAnimationBlendMode);
+
 interface StrayDog {
   actor: Actor;
   action: THREE.AnimationAction;
+  jaw?: THREE.AnimationAction;
   spot: PetPoint;
   phase: number;
   radius: number;
@@ -303,10 +311,13 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       if (!actor) continue;
       const action = actor.mixer.clipAction(walk).play();
       action.time = spot.phase % walk.duration;
+      const jaw = actor.model.getObjectByName(STRAY_JAW_BONE) instanceof THREE.Bone
+        ? actor.mixer.clipAction(strayJawClip).setEffectiveWeight(0).play() : undefined;
+      if (jaw) jaw.paused = true; // The bark envelope drives weight, not the leg cycle.
       actor.root.userData.model = "stray-dog.glb";
       actor.root.userData.shoulderMeters = spot.shoulder;
       root.add(actor.root);
-      strays.push({actor, action, spot, phase:spot.phase, radius:spot.radius, stretch:spot.stretch});
+      strays.push({actor, action, jaw, spot, phase:spot.phase, radius:spot.radius, stretch:spot.stretch});
     }
   });
 
@@ -371,10 +382,12 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         p.leash.update(a,b);
       }
 
-      for (const {actor, action, spot, phase, radius, stretch} of strays) {
+      for (const {actor, action, jaw, spot, phase, radius, stretch} of strays) {
+        const openAmount = stepCityStrayBark(actor.root, dt);
         const override = getCityStrayPose(actor.root);
         actor.root.visible = Math.hypot((override?.x ?? spot.x)-cameraX,(override?.z ?? spot.z)-cameraZ) < 82;
         if (!actor.root.visible) continue;
+        jaw?.setEffectiveWeight(openAmount);
         if (override) {
           actor.root.position.set(override.x, getY(override), override.z);
           actor.root.rotation.y = override.yaw;

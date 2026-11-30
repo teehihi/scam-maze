@@ -1,6 +1,6 @@
 import type { Object3D } from "three";
 import type { OpenWorldEngine } from "../../../testbus/openworld/world/OpenWorldEngine";
-import { CITY_STRAY_ACTOR, setCityStrayPose } from "../../../citymap/cityStrayControl";
+import { CITY_STRAY_ACTOR, setCityStrayBark, setCityStrayPose } from "../../../citymap/cityStrayControl";
 import { DogEncounter, type DogEncounterHost, type DogPoint } from "./dogEncounter";
 
 const SFX_PATH = "/assets/saigon/encounters/";
@@ -29,8 +29,21 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
   let muted = false;
   let wasPaused = false;
   const isPaused = () => host.isPaused?.() === true;
-  const encounter = new DogEncounter(host, { bark: () => play(bark, muted), cash: () => play(cash, muted) });
   const dogs = new Map<string, Object3D>();
+  let barkingActor: Object3D | undefined;
+  const clearBarkPose = () => {
+    if (barkingActor) setCityStrayBark(barkingActor, false);
+    barkingActor = undefined;
+  };
+  const encounter = new DogEncounter(host, {
+    bark: (id) => {
+      clearBarkPose();
+      barkingActor = dogs.get(id);
+      if (barkingActor) setCityStrayBark(barkingActor, true);
+      play(bark, muted);
+    },
+    cash: () => play(cash, muted),
+  });
   let wildlifeRoot: Object3D | undefined;
   let repeatFind = 0;
   let controlled: Object3D | undefined;
@@ -56,7 +69,7 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
     },
     update(dt: number, outdoors: boolean) {
       if (isPaused()) {
-        if (!wasPaused) { bark.pause(); cash.pause(); }
+        if (!wasPaused) { bark.pause(); cash.pause(); clearBarkPose(); }
         wasPaused = true;
         return; // Keep the pursuit and marker where they were; this isn't an indoor exit.
       }
@@ -79,7 +92,10 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
       if (controlled && controlled !== next) setCityStrayPose(controlled, null);
       if (next && posed) setCityStrayPose(next, posed.pose);
       controlled = next;
-      if (wasChasing && !encounter.hud.marker) bark.pause();
+      if (!groundedStreet || (wasChasing && !encounter.hud.marker)) {
+        if (barkingActor) bark.pause();
+        clearBarkPose();
+      }
     },
     interact() { return !isPaused() && encounter.interact(); },
     setMuted(value: boolean) {
@@ -88,6 +104,7 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
     },
     dispose() {
       if (controlled) setCityStrayPose(controlled, null);
+      clearBarkPose();
       dogs.clear();
       bark.pause(); cash.pause();
       bark.removeAttribute("src"); cash.removeAttribute("src");

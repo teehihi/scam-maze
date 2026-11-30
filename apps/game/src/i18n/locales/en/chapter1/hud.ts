@@ -205,9 +205,9 @@ const hud = {
   },
   dogEncounter: {
     provoke: "Provoke the stray dog",
-    sideChallenge: "Side challenge",
+    missionTitle: "You Can Run, But So Can the Dog",
     warning: "The stray dog is chasing you!",
-    escapeHint: "Hold Shift to sprint out of its reach.",
+    escapeHint: "You picked a fight with the wrong dog. Run for it!",
     escaped: "You got away. +{{amount}} VND",
     bitten: "The dog caught you. −{{amount}} VND",
   },

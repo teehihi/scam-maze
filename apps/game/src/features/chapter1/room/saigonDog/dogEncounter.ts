@@ -77,13 +77,13 @@ export class DogEncounter {
   private result: DogEncounterHud["result"] = null;
   private resultSeconds = 0;
   private paid = false;
-  private readonly bark: () => void;
+  private readonly bark: (dogId: string) => void;
   private readonly cash: () => void;
   private readonly random: () => number;
 
   private readonly host: DogEncounterHost;
 
-  constructor(host: DogEncounterHost, effects: { bark(): void; cash(): void; random?: () => number }) {
+  constructor(host: DogEncounterHost, effects: { bark(dogId: string): void; cash(): void; random?: () => number }) {
     this.host = host;
     this.bark = effects.bark;
     this.cash = effects.cash;
@@ -112,7 +112,7 @@ export class DogEncounter {
       pose: { ...origin, yaw: Math.atan2(player.x - origin.x, player.z - origin.z), gait: "run" },
     };
     this.approach = null;
-    this.bark();
+    this.bark(this.chasing.dog.id);
     return true;
   }
 
@@ -154,7 +154,7 @@ export class DogEncounter {
       // A blocked path must not leave an infinite barking NPC or fabricate a reward.
       if (chase.stuck > 4) { this.returning = chase; this.chasing = null; return; }
       if (chase.elapsed >= chase.nextBarkAt) {
-        this.bark();
+        this.bark(chase.dog.id);
         chase.nextBarkAt += BARK_PERIOD;
       }
       return;
@@ -171,7 +171,7 @@ export class DogEncounter {
       if (!frame.interactable) continue;
       if (range <= BARK_RANGE && !this.barked.has(dog.id) && clearPath(dog.position, frame.player, frame.blocked)) {
         this.barked.add(dog.id);
-        this.bark();
+        this.bark(dog.id);
       }
       if (range <= closest && clearPath(dog.position, frame.player, frame.blocked)) {
         this.approach = dog;

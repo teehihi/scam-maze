@@ -198,9 +198,9 @@ const hud: LocaleShape<typeof en> = {
   },
   dogEncounter: {
     provoke: "Chọc chó hoang",
-    sideChallenge: "Thử thách phụ",
+    missionTitle: "Chạy trời không khỏi chó",
     warning: "Chó hoang đang đuổi theo bạn!",
-    escapeHint: "Giữ Shift để chạy xa khỏi nó.",
+    escapeHint: "Lỡ đắc tội rồi, nhanh chân thoát khỏi nó!",
     escaped: "Bạn đã thoát. +{{amount}} đồng",
     bitten: "Bạn bị chó cắn. −{{amount}} đồng",
   },

@@ -2,7 +2,7 @@ import { Group, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountGameplayDogEncounter, routeOutsideDogInteraction } from "./mountDogEncounter";
 import type { OpenWorldEngine } from "../../../testbus/openworld/world/OpenWorldEngine";
-import { CITY_STRAY_ACTOR, getCityStrayPose } from "../../../citymap/cityStrayControl";
+import { CITY_STRAY_ACTOR, getCityStrayPose, stepCityStrayBark } from "../../../citymap/cityStrayControl";
 
 class Playback {
   static played: string[] = [];
@@ -62,6 +62,33 @@ describe("chapter outside-world dog mount", () => {
     expect(Playback.played.filter(url => url.endsWith("escape-cash.mp3"))).toHaveLength(1);
     dog.dispose();
     expect(getCityStrayPose(stray)).toBeUndefined();
+  });
+
+  it("opens only the barking stray's jaw for the clip, repeats on pursuit, and clears on pause", () => {
+    const { engine, stray, dog, setPaused } = fixture();
+    const other = new Group();
+    other.name = CITY_STRAY_ACTOR;
+    other.position.set(230, 0, -90);
+    stray.parent?.add(other);
+    dog.update(.05, true);
+    expect(stepCityStrayBark(other, .05)).toBe(0);
+    expect(stepCityStrayBark(stray, .05)).toBeGreaterThan(.9);
+    expect(stepCityStrayBark(stray, .25)).toBe(0);
+    dog.update(.05, true);
+    expect(stepCityStrayBark(stray, .05)).toBe(0);
+    expect(dog.interact()).toBe(true);
+    expect(stepCityStrayBark(stray, .05)).toBeGreaterThan(.9);
+    for (let i = 0; i < 9; i++) {
+      engine.feet.x += .7;
+      stepCityStrayBark(stray, .1);
+      dog.update(.1, true);
+    }
+    expect(Playback.played).toHaveLength(3);
+    expect(stepCityStrayBark(stray, .05)).toBeGreaterThan(.9);
+    setPaused(true);
+    dog.update(.05, true);
+    expect(stepCityStrayBark(stray, .05)).toBe(0);
+    dog.dispose();
   });
 
   it("blocks E synchronously and freezes pursuit, audio, and settlement until resume", () => {

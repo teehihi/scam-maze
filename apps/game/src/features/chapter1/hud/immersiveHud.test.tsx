@@ -12,6 +12,7 @@ import { CinemaNpcHud } from "../../testbus/openworld/CinemaNpcHud";
 import { DistrictArrivalBanner, parseStreetPrompt, StreetActionPrompt } from "../../testbus/openworld/StreetHudElements";
 import { ResumePrompt } from "./ResumePrompt";
 import { OutsideHud } from "../room/useOutsideWorld";
+import { applyLocale, i18n } from "../../../i18n";
 
 describe("AAA Immersive UI/UX Overhaul", () => {
   const saved = { w: window.innerWidth, h: window.innerHeight };
@@ -114,6 +115,24 @@ describe("AAA Immersive UI/UX Overhaul", () => {
       />,
     );
     expect(screen.queryByTestId("street-action-prompt")).toBeNull();
+  });
+
+  it.each(["en", "vi"] as const)("keeps the street name but hides the Q.10 to Q.1 connection label (%s)", (locale) => {
+    const previous = i18n.language === "vi" ? "vi" : "en";
+    applyLocale(locale);
+    try {
+      const zone = i18n.t("testbus.world.zone.hamNghi", { ns: "worlds" });
+      const district = i18n.t("testbus.world.district.d10ToD1", { ns: "worlds" });
+      render(<OutsideHud state={{
+        ready: true, outdoors: true, prompt: null, zone, district,
+        weather: "drizzle", storyDialogue: null, ambientBark: null,
+      }} />);
+      const banner = screen.getByTestId("district-arrival-banner");
+      expect(banner.textContent).toBe(zone);
+      expect(screen.queryByText(district)).toBeNull();
+    } finally {
+      applyLocale(previous);
+    }
   });
 
   it("renders StreetActionPrompt standalone cleanly", () => {

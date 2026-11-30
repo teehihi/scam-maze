@@ -1683,7 +1683,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                 >
                   <h2 className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.24em] text-[#d7bfd9]">
                     <span aria-hidden="true" className={`h-1.5 w-1.5 rotate-45 ${outsideDog.result?.outcome === "escaped" ? "bg-emerald-400" : "bg-red-400"}`} />
-                    {text("dogEncounter.sideChallenge")}
+                    {text("dogEncounter.missionTitle")}
                   </h2>
                   <p className="mt-1.5 text-lg font-semibold uppercase leading-tight text-[#fff7eb]">
                     {outsideDog.marker ? text("dogEncounter.warning") : text(outsideDog.result?.outcome === "escaped" ? "dogEncounter.escaped" : "dogEncounter.bitten", {

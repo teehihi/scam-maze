@@ -146,7 +146,13 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     const tracker = within(screen.getByTestId("objective-tracker-slot"));
     const storyStep = tracker.getByTestId("task-current");
     expect(storyStep.closest("[hidden]")).not.toBeNull();
-    expect(tracker.getByTestId("saigon-dog-notice").getAttribute("data-phase")).toBe(phase);
+    const notice = tracker.getByTestId("saigon-dog-notice");
+    expect(notice.getAttribute("data-phase")).toBe(phase);
+    expect(notice.textContent).toContain("You Can Run, But So Can the Dog");
+    if (phase === "chasing") {
+      expect(notice.textContent).toContain("You picked a fight with the wrong dog. Run for it!");
+      expect(notice.textContent).not.toContain("Hold Shift");
+    }
     expect(screen.getAllByTestId("saigon-dog-notice")).toHaveLength(1);
     rig.updateHud({ outdoors: true, outsideDog: null });
     expect(screen.queryByTestId("saigon-dog-notice")).toBeNull();
