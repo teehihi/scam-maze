@@ -6,6 +6,9 @@ import { protectBitexcoJunction } from "./bitexcoJunction";
 import { installSaigonDaySky } from "./saigonDaySky";
 import { generateCity } from "./cityGen";
 import { mountCityExtraLots } from "./cityExtraLots";
+import { mountCityResidence } from "./cityResidence";
+import { warmResidenceSecurity } from "./cityResidenceGate";
+import { mountApartmentClearance } from "./cityApartmentClearanceVisual";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { mountVinfastShowroom } from "./cityVinfastShowroom";
 import { mountVinfastStaff } from "./cityVinfastStaff";
@@ -59,11 +62,14 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     // The base world can still use a renderer that does not expose diagnostics.
   }
 
+  if(options.city!==false) void warmResidenceSecurity();
   const root = new THREE.Group();
   root.name = "saigon-city-expansion";
   engine.outdoorRoot.add(root);
   const previousBounds = engine.cityBounds;
   const previousSolids = engine.citySolids;
+  const previousStructure = engine.cityStructure;
+  let residence: ReturnType<typeof mountCityResidence> | undefined;
   const legacySkyline = engine.scene.getObjectByName("hcmc-skyline-horizon");
   const skylineParent = legacySkyline?.parent;
   let restoreDaySky: (() => void) | undefined;
@@ -95,6 +101,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     riderHelmets?.dispose();
     vinfast?.dispose();
     vinfastStaff?.dispose();
+    residence?.dispose();
     // Wildlife wraps traffic.step after city traffic adapters; unwind in reverse order.
     restoreLeashCollisions?.();
     wildlife?.dispose();
@@ -107,6 +114,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     root.clear();
     engine.cityBounds = previousBounds;
     engine.citySolids = previousSolids;
+    engine.cityStructure = previousStructure;
     if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
     restoreDaySky?.();
   }
@@ -125,7 +133,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     ]
       .filter((solid) => solid.x1 - solid.x0 >= 3.5 && solid.z1 - solid.z0 >= 3.5)
       .map(({ x0, x1, z0, z1 }) => ({ x0, x1, z0, z1 }));
-    const city = generateCity(undefined, { realWorld: true, protectedSolidRects: mapSolidRects });
+    const city = generateCity(undefined, { realWorld: true, protectedSolidRects: mapSolidRects, apartmentClearance: true });
     const coreEnabled = Boolean(city.core.streetId && options.attachCore !== false);
     // Share map colliders with road rendering too, plus the attached core houses from their
     // canonical lot plan. CityGen separately reserves the full core footprint for its anchor pass.
@@ -202,6 +210,11 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       }
       showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid);
       mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
+      if (city.apartmentClearance) {
+        mountApartmentClearance(root, city.apartmentClearance, software, registerLotSolid, false);
+        residence = mountCityResidence(root,city.apartmentClearance.parcel,software,registerLotSolid);
+        engine.cityStructure = residence.hooks;
+      }
     }
     const cityBuildingSolidCount = cityEnabled ? city.buildings.filter((b) => !b.walkable).length : 0;
     engine.renderer.shadowMap.needsUpdate = true;
@@ -430,6 +443,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const { x, z } = engine.camera.position;
         const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
         layer.update(x, z, nightFactor, wetness);
+        residence?.update(dt,nightFactor,engine.camera.position);
         cityPopulation?.update(dt, x, z);
         petrolimex?.update(nightFactor, x, z, dt);
         showroom?.update(x, z);

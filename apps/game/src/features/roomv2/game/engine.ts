@@ -47,7 +47,7 @@ export interface OutsideView {
   /** Move the exterior controller to the validated standing checkpoint. */
   restoreCheckpoint?(pose: PlacedPlayerPose): PlayerFeet | null;
   /** Player outside: moves with the room's keys and look; returns the camera position and whether they are back in. */
-  stepPlay(dt: number, input: OutsideLens & { keys: ReadonlySet<string>; yaw: number; pitch: number; door: number }): { position: THREE.Vector3; inRoom: boolean; moved: number; rideCamera?: { yaw: number; pitch: number } };
+  stepPlay(dt: number, input: OutsideLens & { keys: ReadonlySet<string>; yaw: number; pitch: number; door: number }): { position: THREE.Vector3; inRoom: boolean; moved: number; rideCamera?: { yaw: number; pitch: number }; lookOverride?: { yaw: number; pitch: number } };
   /** E outside (bus, ...). */
   interact(): void;
   /** F outside: confirm (seated on the bus, the ride starts). */
@@ -909,7 +909,7 @@ export class Engine implements RoomStoryCommands {
     if (!this.ui.started) return;
     if (this.outdoors) {
       // Outside: E works the room door when it is aimed at, otherwise the street (bus, ...).
-      if (e.code === 'KeyE') { if (this.hovered === 'door') this.interact(); else this.outside?.interact(); }
+      if (e.code === 'KeyE' && !e.repeat) { if (this.hovered === 'door') this.interact(); else this.outside?.interact(); }
       if (e.code === 'KeyF' && !e.repeat) this.outside?.confirm?.();
       return;
     }
@@ -1927,7 +1927,8 @@ export class Engine implements RoomStoryCommands {
         this.updateCamera(dt);
       } else {
         this.camera.position.copy(res.position);
-        if (res.rideCamera) { this.yaw = res.rideCamera.yaw; this.pitch = res.rideCamera.pitch; }
+        const look = res.rideCamera ?? res.lookOverride;
+        if (look) { this.yaw = look.yaw; this.pitch = look.pitch; }
         this.camera.quaternion.setFromEuler(_walkE.set(this.pitch, this.yaw, 0, 'YXZ'));
         const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
         this.walkSpeed = dt > 0 ? res.moved / dt : 0;

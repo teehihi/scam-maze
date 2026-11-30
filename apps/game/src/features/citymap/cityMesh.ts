@@ -1,3 +1,5 @@
+import { songXanhStreetLightWeight } from "./citySongXanhNight";
+import { isSouthSkylineTower, southTowerParts } from "./citySouthSkyline";
 import { q10FacadeBands, type FacadeBandKind } from "./cityFacadeBands";
 // Dựng hình khối 3D cho bản đồ Sài Gòn sinh tự động — dùng CHUNG cho trang xem trong game
 // (`CityPage`) và cho công cụ kiểm toán offline.
@@ -76,6 +78,7 @@ export interface CityMesh {
   medianSolids: Array<{ x0: number; x1: number; z0: number; z1: number }>;
   /** Lăng trụ tám cạnh (bán kính 1, cao 1, đáy ở y=0): thân tháp vát góc. */
   prisms: Part[];
+  southSkyline: ReturnType<typeof southTowerParts>;
   /** Lăng trụ tam giác, sống nóc dọc trục x (rộng 1, sâu 1, cao 1): mái ngói. */
   gables: Part[];
   /** Thân cây (trụ), tán cây (nón). */
@@ -263,6 +266,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   buildSolidBuildingIndex(city.buildings);
   const boxes: Part[] = [];
   const prisms: Part[] = [];
+  const southSkyline:CityMesh["southSkyline"]={walls:[],windows:[],roofs:[],trims:[]};
   const gables: Part[] = [];
   const trunks: Part[] = [];
   const canopies: Part[] = [];
@@ -806,6 +810,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     const klass = byDistrict.get(b.district)?.klass ?? "residential";
     const cx = (b.x0 + b.x1) / 2;
     const cz = (b.z0 + b.z1) / 2;
+    const sxLight=city.apartmentClearance?songXanhStreetLightWeight(cx,cz):0;
     const corridorGap = Math.abs(cz - D32_EAST_CENTER_Z);
     const localQ10Front = !b.anchor && b.x0 >= D32_EAST_ROAD_END_X && cx < 312 && corridorGap < 78;
     const palette = localQ10Front ? ["#bcb3a0","#b6bbb0","#aeb5bd","#c9bba8","#a2a6a4"] : WALL[klass] ?? WALL.residential;
@@ -914,7 +919,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const glassFront = /^(cafe|food|shop|hotel|bank|phone|office|laundry|net)$/.test(b.kind);
           const habitable = /^(boarding|room)$/.test(b.kind) || b.on === "hem";
           const doorH = Math.min(2.72, facadeH * 0.59);
-          const active = glassFront && hash01(b.x0 + b.z1 * 2 + k * 29) > 0.42;
+          const active = glassFront && hash01(b.x0 + b.z1 * 2 + k * 29) > 0.42-sxLight*.16;
           if (habitable) {
             decal(0.17, doorH, 0.09, 0.025, Math.min(1.1, segLen * 0.38), "#39504d", along - segLen * 0.19);
             decal(0.85, doorH * 0.48, 0.09, 0.025, segLen * 0.35, "#475150", along + segLen * 0.2);
@@ -979,7 +984,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const frameDepth = 0.075;
           const frameOffset = 0.035;
           decal(y, wh + 0.2, frameDepth, frameOffset, ww + 0.18, "#c9c0b0", along);
-          const lit = hash01(b.x0 * 7.71 + b.z0 * 1.3 + floor * 27 + bay) > 0.82;
+          const lit = hash01(b.x0 * 7.71 + b.z0 * 1.3 + floor * 27 + bay) > 0.82-sxLight*.22;
           decal(y + 0.015, wh, 0.045, frameOffset + frameDepth * 0.65, ww,
             lit ? "#9c815d" : "#35434b", along, lit);
         }
@@ -1070,6 +1075,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       box({ x: cx, y: 0, z: cz, sx: w, sy: podH, sz: d, color: base });
       streetFront(podH);
       addCornerFront(podH);
+      if (!b.anchor && isSouthSkylineTower(b)) {
+        const parts=southTowerParts(b,podH,h,mixHex(base,"#dad6cb",.36));
+        for(const kind of Object.keys(parts) as Array<keyof typeof parts>)
+          for(const part of parts[kind]) push(southSkyline[kind],part);
+        towers += 1;
+        continue;
+      }
       const shaftTop = podH + (h - podH) * (wide ? 0.62 : 0.8);
       const s1 = inset(b, wide ? 0.05 : 0.025);
       push(prisms, {
@@ -1774,7 +1786,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,

@@ -29,6 +29,20 @@ describe("Chapter 1 street pose", () => {
     expect(world.enterPlay).toHaveBeenCalledWith(expect.any(Vector3), -1.77, .32);
   });
 
+  it("moves a pre-clearance checkpoint to the nearest unblocked side and preserves other saves", () => {
+    const { world, adapter } = fixture();
+    const lot = { x0: 130, x1: 260, z0: 15, z1: 152 };
+    world.citySolids.push({ x0:128.4, x1:129.5, z0:79, z1:81 });
+    const inside = makePlayerPlacement({x:135,y:.16,z:80}, "saigon", .68, -.24);
+    expect(restoreStreetFeet(adapter,inside,lot)).toBe(world.feet);
+    expect(world.feet.x).toBeLessThan(lot.x0);
+    expect(world.feet.z).not.toBe(80);
+    expect(world.enterPlay).toHaveBeenLastCalledWith(expect.any(Vector3), .68, -.24);
+    const outside = makePlayerPlacement({x:123,y:.16,z:80}, "saigon", .68, -.24);
+    expect(restoreStreetFeet(adapter,outside,lot)).toBe(world.feet);
+    expect(world.feet.toArray()).toEqual(outside.position);
+  });
+
   it("rejects an authored solid, expansion solid, unknown placement, closed doorway or floating height", () => {
     const { adapter } = fixture();
     for (const point of [
@@ -36,6 +50,28 @@ describe("Chapter 1 street pose", () => {
       { x: 23.2, y: 3.2, z: -14.64 }, { x: 0, y: 120, z: 0 },
     ]) expect(validateStreetFeet(adapter, point)).toBe(false);
     expect(validateStreetFeet(adapter, { x: 23.2, y: 3.2, z: -14.2 })).toBe(true);
+  });
+
+  it("restores the same orientation and exact apartment floor, but never persists a moving lift", () => {
+    const { world, adapter }=fixture();
+    const tests=[.16,36.14,73.34,76.44];
+    adapter.cityStructure={
+      floorAt:()=>undefined, resolve:()=>undefined, step:()=>undefined, prompt:()=>undefined,
+      interact:()=>false,
+      checkpoint(x,y,z) {
+        if(x<136||x>170||z<34||z>70) return undefined;
+        return tests.includes(y);
+      },
+    };
+    const original={x:161.27,z:63.36};
+    for(const y of [36.14,73.34]){
+      const pose=makePlayerPlacement({...original,y},"saigon",.96,-.21);
+      expect(restoreStreetFeet(adapter,pose,{x0:129,x1:260,z0:15,z1:154})).toBe(world.feet);
+      expect(world.feet.toArray()).toEqual(pose.position);
+      expect(world.enterPlay).toHaveBeenLastCalledWith(expect.any(Vector3),.96,-.21);
+    }
+    world.feet.set(153,49.8,51.0);
+    expect(checkpointStreetFeet(adapter,false)).toBeUndefined();
   });
 
   it("captures neither the bus, Super Cub nor bench while retaining on-foot positions", () => {

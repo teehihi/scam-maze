@@ -14,6 +14,7 @@
 //  5. ĐO BẰNG RASTER. Diện tích đi được, số vùng liền mạch, độ phủ POI đều đếm trên lưới 1 m dựng
 //     từ chính hình học này — không cộng đại số các hình chữ nhật (lần đầu cộng ra 72% mái trên
 //     khung 47% đi được, vô nghĩa).
+import { planApartmentClearance, type CityApartmentClearance } from "./cityApartmentClearance";
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
 import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M } from "./roadSpec.ts";
 import { connectRoadNetwork } from "./cityRoadNetwork.ts";
@@ -245,6 +246,7 @@ export interface City {
     streetId?: string;
     streetName: string;
   };
+  apartmentClearance?: CityApartmentClearance;
   walk: CityWalkGrid;
   metrics: CityMetrics;
 }
@@ -429,6 +431,7 @@ export interface CityGenOptions {
   realWorld?: boolean;
   /** Actual non-walkable solids from the hand-built runtime; procedural structures must not cover them. */
   protectedSolidRects?: readonly CityRect[];
+  apartmentClearance?: boolean;
 }
 
 export function generateCity(seedOverride?: string, options: CityGenOptions = {}): City {
@@ -500,7 +503,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   }
 
   // --- 2. Lưới đường: mỗi tile một lưới, có đại lộ cắm vào làm chuẩn -----------------------------
-  const streets: CityStreet[] = [];
+  let streets: CityStreet[] = [];
   const streetByKey = new Map<string, CityStreet>();
   // --- mặt nạ lòng đường -------------------------------------------------------------------
   // Lô nhà rải từ một tuyến có thể sâu 20–30 m và tràn sang tuyến bên cạnh: kết quả là 117/142
@@ -880,9 +883,9 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   // một dải chết (đo được 48% mặt tiền trống, có đoạn 1,1 km không nhà). Giờ thứ tự ngược lại:
   // dựng khối trước (chỉ hình học), rồi rải lô dọc TỪNG BÊN của TỪNG TUYẾN ĐƯỜNG, rồi mới lấp
   // ruột khối bằng hẻm và sân. Mặt phố liền là hệ quả của cách dựng, không phải của may mắn.
-  const blocks: CityBlock[] = [];
-  const buildings: CityBuilding[] = [];
-  const pois: CityPoi[] = [];
+  let blocks: CityBlock[] = [];
+  let buildings: CityBuilding[] = [];
+  let pois: CityPoi[] = [];
   const usedNames = new Set<string>();
   let buildSeq = 0;
   let poiSeq = 0;
@@ -1913,7 +1916,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   }
 
   // --- 6. Vật thể vỉa hè + sân chung -----------------------------------------------------------
-  const props: CityProp[] = [];
+  let props: CityProp[] = [];
   const buildingGrid = buildRectIndex(buildings, 24);
   const waterGrid = buildRectIndex(water, 24);
   // Ground-contact footprint radius; tree canopies and lamp arms may overhang but their bases must stay off asphalt.
@@ -2184,6 +2187,12 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
 
+  const clearanceModel = { buildings, streets, pois, props, blocks };
+  const apartmentClearance = realWorldOn && options.apartmentClearance
+    ? planApartmentClearance(clearanceModel, [...protectedSolidRects, ...coreReservations, ...water], rectIntersectsStreetAsphalt)
+    : undefined;
+  ({ buildings, streets, pois, props, blocks } = clearanceModel);
+
   // --- 7. Đo bằng raster -----------------------------------------------------------------------
   const walk = rasterize({ frame, water, buildings, decks });
   // Bất biến cuối: điểm POI phải đứng được theo CẢ HAI cách đo — hình học chính xác (không nằm trong
@@ -2267,6 +2276,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     districts,
     water,
     anchors,
+    apartmentClearance,
     blocks,
     buildings,
     streets,
