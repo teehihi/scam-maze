@@ -98,6 +98,7 @@ export const PERSISTENT_FLAG_IDS = [
   "parcelAtCounter",
   /** Alex paid the unofficial driver outside a tracked ride service. */
   "ridePaidOffPlatform",
+  "superCubPhysicalDrop",
   /** The unofficial ride consumed enough time to affect the appointment. */
   "rideLostTime",
   /** Alex reached the Chợ Lớn market office after travelling. */
@@ -110,6 +111,8 @@ export const PERSISTENT_FLAG_IDS = [
   "interviewMissed",
   /** Cô Ba agreed to reschedule after Alex arrived too late. */
   "interviewRescheduled",
+  "interviewRescheduleWillDecline",
+  "interviewCanceled",
   /** Alex saved the interview findings as thesis evidence. */
   "interviewEvidenceSaved",
   /** Alex saved the ride offer and route details as evidence. */
@@ -193,12 +196,15 @@ export const CHAPTER_1_INITIAL_STATE: ChapterInitialState = {
     parcelFeePaid: false,
     parcelAtCounter: false,
     ridePaidOffPlatform: false,
+    superCubPhysicalDrop: false,
     rideLostTime: false,
     interviewArrived: false,
     interviewStarted: false,
     interviewCompleted: false,
     interviewMissed: false,
     interviewRescheduled: false,
+    interviewRescheduleWillDecline: false,
+    interviewCanceled: false,
     interviewEvidenceSaved: false,
     rideEvidenceSaved: false,
     driverContactShared: false,

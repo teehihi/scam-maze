@@ -27,6 +27,9 @@ export const MISSION_02_CONFIG = {
   interviewEndMinute: minutesFromStart(3, 12, 30),
   /** Wednesday 14:00: the mission fails if the morning never resolved. */
   missionDeadlineMinute: minutesFromStart(3, 14, 0),
+  latestRescheduleMinute: minutesFromStart(3, 13, 58),
+  rescheduleResponseMinutes: 2,
+  rescheduleRefusalPercent: 25,
   /** The fare of the tracked Bus 06 trip, paid at the validator. */
   busFareVnd: 7_000,
   /** The fare the unregistered driver asks for in cash. */
@@ -120,6 +123,23 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
     from: "Minh (thesis group)",
     body: "Chapter 3 finally looks solid! Don't forget our final District 5 interview at 11:30 tomorrow — Cô Ba hates waiting. Ask her how small shopkeepers spot fake transfer receipts: that is what Section 3.3 still needs.",
     arrives: { when: [MINH_DECLINED] },
+    actions: [
+      {
+        id: "acknowledge",
+        label: "Confirm you got the reminder",
+        once: true,
+        transcript: [{ speaker: "alex", text: "Got it. I'll ask her about the receipts and take notes for Section 3.3." }],
+      },
+      {
+        id: "ask-entrance",
+        label: "Ask which entrance to use",
+        once: true,
+        transcript: [
+          { speaker: "alex", text: "Which entrance should I use to meet Cô Ba?" },
+          { speaker: "other", text: "Use the market office's main entrance, not the alley." },
+        ],
+      },
+    ],
   },
   {
     id: "file.m02-section-3-3",
@@ -141,6 +161,16 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
       "The last thesis interview: how small shopkeepers check a transfer before handing over goods. The appointment is for 11:30; the meeting point is the market office's main entrance.",
     startsAtMinute: MISSION_02_CONFIG.interviewStartMinute,
     endsAtMinute: MISSION_02_CONFIG.interviewEndMinute,
+  },
+  {
+    id: "cal.m02-interview-updated",
+    app: "calendar",
+    title: "Rescheduled interview with Cô Ba",
+    detail: "District 5 · Chợ Lớn market office",
+    body: "Confirmed in Messages. Go to the main entrance before 2 pm.",
+    arrives: { when: [persistent("interviewRescheduled")] },
+    startsWhenDelivered: true,
+    endsAtMinute: MISSION_02_CONFIG.missionDeadlineMinute,
   },
   {
     id: "map.bus06-stop",
@@ -296,6 +326,29 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
         moveTo: "district5",
         effects: [{ kind: "setPersistent", flag: "interviewArrived", value: true }],
       },
+    ],
+  },
+  {
+    id: "msg.coba-reschedule",
+    app: "messages",
+    devices: ["phone"],
+    title: "Cô Ba",
+    from: "Cô Ba",
+    body: "This is Cô Ba from the market office.",
+    arrives: { when: [persistent("interviewMissed"), persistent("interviewCompleted", false)] },
+    actions: [{
+      id: "request",
+      label: "Send message",
+      requires: [persistent("interviewMissed"), persistent("interviewStarted", false), persistent("interviewCompleted", false), persistent("interviewCanceled", false)],
+      once: true,
+      transcript: [{
+        speaker: "alex",
+        text: "Hi Cô Ba, I'm sorry I missed our appointment. Could we meet a little later today if you're free?",
+      }],
+    }],
+    incomingReplies: [
+      { eventId: "m02.coba-reschedule-accepted", text: "Alright, I can still make time today. Come to the main entrance of the market office before 2 pm." },
+      { eventId: "m02.coba-reschedule-declined", text: "Sorry, I can't fit you in again today. Let's cancel the interview." },
     ],
   },
   {
@@ -467,7 +520,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
     detail: "60,000 VND · paid to the driver",
     body:
       "The driver is beside the shelter with his Super Cub. The fare is paid in cash, and no trip record is created.",
-    arrives: { when: [persistent("driverContactShared")] },
+    arrives: { when: [done("map.bus06-stop", "ask-driver")] },
     actions: [
       {
         id: "take-ride",
@@ -521,11 +574,34 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
   },
 ];
 
+const rescheduleReply = (declines: boolean): GameEventDef => ({
+  id: declines ? "m02.coba-reschedule-declined" : "m02.coba-reschedule-accepted",
+  title: declines ? "Cô Ba canceled the interview" : "Cô Ba confirmed a new appointment",
+  body: "Read Cô Ba's reply in Messages.",
+  channel: "message",
+  autoResolve: true,
+  optional: false,
+  trigger: {
+    afterAction: { itemId: "msg.coba-reschedule", actionId: "request", minutes: MISSION_02_CONFIG.rescheduleResponseMinutes },
+    when: [persistent("interviewMissed"), persistent("interviewRescheduleWillDecline", declines), persistent("interviewCanceled", false), persistent("interviewCompleted", false)],
+  },
+  onFire: declines
+    ? [{ kind: "setPersistent", flag: "interviewCanceled", value: true }, { kind: "failMission", missionId: "m02.the-ride" }]
+    : [
+        { kind: "setPersistent", flag: "interviewMissed", value: false },
+        { kind: "setPersistent", flag: "interviewRescheduled", value: true },
+        { kind: "deliverItem", itemId: "cal.m02-interview-updated" },
+      ],
+  responses: [],
+});
+
 export const MISSION_02_EVENTS: GameEventDef[] = [
+  rescheduleReply(false),
+  rescheduleReply(true),
   {
     id: "m02.interview-window-closed",
     title: "The interview window has closed",
-    body: "It is 12:30. Cô Ba's appointment was for 11:30 and the market office is closed to interviews for the day.",
+    body: "It is 12:30. The original appointment window has closed. Message Cô Ba if you want to ask for another time.",
     channel: "notification",
     autoResolve: true,
     optional: false,
@@ -590,15 +666,6 @@ export const MISSION_02_EVENTS: GameEventDef[] = [
 // --- Task steps (guidance only; they read state and never change it) -----------------------------
 const step = (def: MissionStepDef): MissionStepDef => def;
 
-const READ_OFFER = step({
-  id: "read-offer",
-  label: "Read the offer from the driver at the stop",
-  target: "phone",
-  app: "messages",
-  visibleWhen: [{ kind: "itemArrived", itemId: "msg.m02-driver-offer" }],
-  doneWhen: [{ kind: "itemOpened", itemId: "msg.m02-driver-offer" }],
-  optional: true,
-});
 const CHECK_ROUTE = step({
   id: "check-route",
   label: "Check the Bus 06 fare and where it stops",
@@ -635,6 +702,24 @@ export const MISSION_02_MISSIONS: MissionDef[] = [
     onFail: [{ kind: "setPersistent", flag: "interviewMissed", value: true }],
     paths: [
       {
+        id: "reschedule-replied",
+        when: [persistent("interviewRescheduled")],
+        objective: "Cô Ba can meet again. Go to the market office before 2 pm.",
+        steps: [ARRIVE],
+      },
+      {
+        id: "reschedule-pending",
+        when: [done("msg.coba-reschedule", "request"), persistent("interviewMissed")],
+        objective: "Wait for Cô Ba's reply in Messages. The interview is not rescheduled yet.",
+        steps: [{ id: "wait", label: "Wait for Cô Ba's reply", target: "phone", app: "messages" }],
+      },
+      {
+        id: "reschedule-needed",
+        when: [persistent("interviewMissed")],
+        objective: "You missed the interview. Open Messages on your phone and ask Cô Ba if she can still meet.",
+        steps: [{ id: "request", label: "Message Cô Ba to ask for another time", target: "phone", app: "messages" }],
+      },
+      {
         id: "verified",
         when: [persistent("rideVerifiedIndependently")],
         objective:
@@ -645,15 +730,15 @@ export const MISSION_02_MISSIONS: MissionDef[] = [
         id: "off-platform",
         when: [persistent("ridePaidOffPlatform")],
         objective:
-          "The ride ended away from the meeting point. Get to the main entrance before the window closes and keep the fare record.",
-        steps: [READ_OFFER, ARRIVE],
+          "The ride ended away from the meeting point. Get to the main entrance before the window closes.",
+        steps: [ARRIVE],
       },
       {
         id: "default",
         when: [],
         objective:
           "Reach Cô Ba's appointment in District 5 by 12:30. Compare the Bus 06 fare with the ride offered at the stop, and confirm the meeting point through the number in your notes.",
-        steps: [READ_OFFER, CHECK_ROUTE, CONFIRM, ARRIVE],
+        steps: [CHECK_ROUTE, CONFIRM, ARRIVE],
       },
     ],
   },

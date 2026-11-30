@@ -521,6 +521,15 @@ export const MISSION_01_DEVICE_ITEMS: DeviceItemDef[] = [
     title: "Minh",
     from: "Minh (thesis group)",
     body: "Did you finish the methods part? Send it to me when you can.",
+    actions: [{
+      id: "reply-methods",
+      label: "Reply about the methods section",
+      once: true,
+      transcript: [
+        { speaker: "alex", text: "I'll send it over once I've checked the methods section." },
+        { speaker: "other", text: "Sounds good. I'll read it when it comes through." },
+      ],
+    }],
   },
   {
     id: "mail.supervisor",

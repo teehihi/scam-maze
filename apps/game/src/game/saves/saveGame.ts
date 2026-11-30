@@ -1,6 +1,9 @@
 import type { SceneId } from "@scammaze/shared-types";
 import { isCoreAction } from "../narrative/reducer";
 import type { CoreAction } from "../narrative/types";
+import { PLAYER_PLACEMENT_VERSION, type PlayerPlacement } from "./playerPlacement";
+
+export { PLAYER_PLACEMENT_VERSION, type PlayerPlacement } from "./playerPlacement";
 
 /**
  * Local saved-game access, kept behind a small interface so the storage technology can change
@@ -37,10 +40,11 @@ export const START_CHECKPOINT_ID = "start";
 
 const KNOWN_SCENE_IDS: readonly SceneId[] = ["main-menu", "intro-prologue", "apartment", "street"];
 
-/** Position and yaw. Room chapter saves store `null` (the room has no saved pose). */
+/** V3 keeps historical untagged poses readable; only a tagged pose is usable by the room. */
 export interface SavedPlayerPose {
   position: [number, number, number];
   yaw: number;
+  placement?: PlayerPlacement;
 }
 
 export interface ChapterProgressV3 {
@@ -102,7 +106,15 @@ function parsePlayerPose(raw: unknown): SavedPlayerPose | null | undefined {
   if (typeof x !== "number" || typeof y !== "number" || typeof z !== "number") return undefined;
   if (typeof raw.yaw !== "number") return undefined;
   // Finite checks belong to `restoreProgress`.
-  return { position: [x, y, z], yaw: raw.yaw };
+  const pose: SavedPlayerPose = { position: [x, y, z], yaw: raw.yaw };
+  const placement = raw.placement;
+  if (isRecord(placement) && placement.version === PLAYER_PLACEMENT_VERSION &&
+      (placement.space === "room-607" || placement.space === "saigon") &&
+      typeof placement.pitch === "number" && Number.isFinite(placement.pitch) && Math.abs(placement.pitch) <= 1.45) {
+    pose.placement = { version: PLAYER_PLACEMENT_VERSION, space: placement.space, pitch: placement.pitch };
+  }
+  // An unknown coordinate version/invalid placement must not stop action-log recovery.
+  return pose;
 }
 
 /**

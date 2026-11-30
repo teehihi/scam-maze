@@ -1,5 +1,5 @@
 // Small controls that every phone screen shares: the close button and the home indicator.
-import React from "react";
+import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { PHONE_COLORS } from "./phoneTheme";
@@ -30,16 +30,32 @@ export const PhoneCloseButton: React.FC<{ onClose: () => void }> = ({ onClose })
   );
 };
 
-/** The bar at the bottom of an app. Pressing it returns to the home screen. */
-export const PhoneHomeIndicator: React.FC<{ onHome: () => void }> = ({ onHome }) => {
+/** Drag the home indicator upward. Other apps still support clicking, and keyboard activation works everywhere. */
+export const PhoneHomeIndicator: React.FC<{ onHome: () => void; swipeOnly?: boolean }> = ({ onHome, swipeOnly = false }) => {
   const { t } = useTranslation("chapter1");
+  const start = useRef<{ id: number; x: number; y: number } | null>(null);
   return (
     <button
       type="button"
-      onClick={onHome}
+      onClick={(event) => { if (!swipeOnly || event.detail === 0) onHome(); }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || start.current !== null) return;
+        start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      }}
+      onPointerUp={(event) => {
+        const down = start.current;
+        if (down === null || down.id !== event.pointerId) return;
+        start.current = null;
+        const up = down.y - event.clientY;
+        if (up >= 26 && up > Math.abs(event.clientX - down.x)) onHome();
+      }}
+      onLostPointerCapture={() => { start.current = null; }}
+      onPointerCancel={() => { start.current = null; }}
       aria-label={t("phone.nav.home")}
       data-testid="phone-home-indicator"
-      className={`group flex h-7 w-full shrink-0 items-center justify-center cursor-pointer ${FOCUS}`}
+      data-touch
+      className={`group flex h-7 touch-none select-none w-full shrink-0 items-center justify-center cursor-pointer ${FOCUS}`}
       style={{ background: "rgba(0,0,0,0.28)" }}
     >
       <span

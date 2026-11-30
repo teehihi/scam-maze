@@ -1,7 +1,7 @@
 // Chapter progress encode and restore for save format version 3.
 // Pure TypeScript: no React, Three.js, R3F, Drei, Rapier, Zustand or Dexie imports.
 // See .kiro/specs/chapter-01-double-deception/design.md, "Save format v3", and
-// Requirements 17.1 to 17.5. The Room chapter has no saved pose: new saves hold `null`.
+// Requirements 17.1 to 17.5. World placement is validated by the room and Saigon runtime after replay.
 //
 // A save stores only the accepted Core_Actions. Restore replays them through the chapter core
 // from the initial Chapter_State, so a save is valid exactly when the core accepts every action.
@@ -45,7 +45,7 @@ function isFinitePose(pose: SavedPlayerPose): boolean {
  * action list would replay to a different state, so it is never written.
  *
  * A non-finite pose is stored as `null` (the chapter spawn point) so the encoder never writes a
- * save that restore would reject. The Room chapter passes `null`; a finite pose is stored unchanged.
+ * save that restore would reject. Finite poses preserve their coordinate version and look angles.
  */
 export function encodeProgress(
   state: ChapterState,
@@ -91,7 +91,11 @@ export function restoreProgress(
   if (pose !== null && !isFinitePose(pose)) {
     return { ok: false, reason: RESTORE_REASONS.invalidPose };
   }
-  const restoredPose = pose === null ? null : { position: [...pose.position] as SavedPlayerPose["position"], yaw: pose.yaw };
+  const restoredPose: SavedPlayerPose | null = pose === null ? null : {
+    position: [...pose.position],
+    yaw: pose.yaw,
+    ...(pose.placement ? { placement: { ...pose.placement } } : {}),
+  };
 
   let state = createInitialState(scenario);
   let accepted = 0;

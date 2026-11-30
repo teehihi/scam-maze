@@ -21,6 +21,8 @@ import { pickHoverId, laptopInteractRoute, inspectDurationSec } from './storyInt
 import { AssetLoadError } from '../../../game/loading/loadingErrors';
 import { formatClock, setGameElapsedSeconds } from '../../../game/clock/gameClock';
 import { DOOR_OPEN_AT_S, entranceFrame, HANDOFF } from './entranceShot';
+import { footprintMissesBox, isPlacedPlayerPose, makePlayerPlacement, type PlacedPlayerPose, type PlayerFeet } from '../../../game/saves/playerPlacement';
+import type { SavedPlayerPose } from '../../../game/saves/saveGame';
 import { isRoomPropId, type RoomOptions, type RoomStoryCommands, type TaskMarker } from './outside';
 
 export type Caption = { text: string; voice?: boolean; id: number };
@@ -40,8 +42,12 @@ export interface OutsideView {
   stepView(dt: number, pose: OutsideLens & { position: THREE.Vector3; quaternion: THREE.Quaternion; yaw: number; pitch: number; door: number; window: number; backdrop: boolean; portal?: OutsidePortal | null; windowInView?: boolean }): void;
   /** The player stepped through the doorway; `eye` is the room camera position. */
   enterPlay(eye: THREE.Vector3, yaw: number, pitch: number): void;
+  /** Feet while standing in the world; undefined while seated, riding, or not on safe ground. */
+  checkpointFeet?(): PlayerFeet | undefined;
+  /** Move the exterior controller to the validated standing checkpoint. */
+  restoreCheckpoint?(pose: PlacedPlayerPose): PlayerFeet | null;
   /** Player outside: moves with the room's keys and look; returns the camera position and whether they are back in. */
-  stepPlay(dt: number, input: OutsideLens & { keys: ReadonlySet<string>; yaw: number; pitch: number; door: number }): { position: THREE.Vector3; inRoom: boolean; moved: number };
+  stepPlay(dt: number, input: OutsideLens & { keys: ReadonlySet<string>; yaw: number; pitch: number; door: number }): { position: THREE.Vector3; inRoom: boolean; moved: number; rideCamera?: { yaw: number; pitch: number } };
   /** E outside (bus, ...). */
   interact(): void;
   /** F outside: confirm (seated on the bus, the ride starts). */
@@ -237,6 +243,10 @@ export class Engine implements RoomStoryCommands {
   keys = new Set<string>();
   bobPhase = 0;
   lastStepSign = 1;
+
+  private checkpointSampleAt = 0;
+  private checkpointPose: SavedPlayerPose | null = null;
+  private checkpointRestorePending = false;
 
   // state
   t = 0;
@@ -500,8 +510,66 @@ export class Engine implements RoomStoryCommands {
     this.emit();
   }
 
+  /** Remember the accepted standing state even if Quit lands during a seat or ride animation. */
+  getCheckpointPose(): SavedPlayerPose | null {
+    if (this.disposed || this.checkpointRestorePending) return this.checkpointPose;
+    if (this.outdoors) {
+      const feet = this.outside?.checkpointFeet?.();
+      if (feet) this.checkpointPose = makePlayerPlacement(feet, 'saigon', this.yaw, this.pitch);
+    } else if (!this.entrance && !this.exiting && this.seat === 'none' &&
+               this.roomCheckpointClear(this.pos.x, this.pos.z)) {
+      // Inspect animations move the camera, not pos/yaw/pitch. Save the standing controls, never the camera.
+      this.checkpointPose = makePlayerPlacement({ x: this.pos.x, y: 0, z: this.pos.z }, 'room-607', this.yaw, this.pitch);
+    }
+    return this.checkpointPose;
+  }
+
+  /** Start loading a saved pose. A street pose waits for the real world rather than using the room preview. */
+  holdStreetCheckpoint(pose: PlacedPlayerPose) {
+    this.checkpointRestorePending = true;
+    this.checkpointPose = pose;
+  }
+
+  finishCheckpointRestore(pose: SavedPlayerPose | null | undefined): boolean {
+    this.checkpointRestorePending = false;
+    this.checkpointPose = null;
+    if (!isPlacedPlayerPose(pose) || this.disposed) return false;
+    const [x, y, z] = pose.position;
+    if (pose.placement.space === 'room-607') {
+      if (y !== 0 || !this.roomCheckpointClear(x, z)) return false;
+      this.pos.set(x, STAND.y, z);
+    } else {
+      const feet = this.outside?.restoreCheckpoint?.(pose);
+      if (!feet) return false;
+      this.outdoors = true;
+      this.outDoorOpen = false;
+      this.outDoorT = 0;
+    }
+    this.keys.clear();
+    this.vel.set(0, 0, 0);
+    this.bobPhase = 0; this.walkSpeed = 0; this.running = false;
+    this.yaw = pose.yaw;
+    this.pitch = pose.placement.pitch;
+    this.hovered = null;
+    this.ui.prompt = null; this.ui.anchor = null; this.ui.focus = false;
+    if (!this.outdoors) this.updateCamera(0);
+    this.getCheckpointPose();
+    return true;
+  }
+
+  private roomCheckpointClear(x: number, z: number) {
+    const r = .24;
+    if (x < ROOM.x0 + r - 1e-6 || x > ROOM.x1 - r + 1e-6 ||
+        z < ROOM.z0 + r - 1e-6 || z > ROOM.z1 - r + 1e-6) return false;
+    for (const [x0, x1, z0, z1] of this.apt.colliders) {
+      if (!footprintMissesBox(x, z, r, x0, x1, z0, z1)) return false;
+    }
+    return true;
+  }
+
   /** Plugs a live outside world into the window (replaces the built-in city). */
   setOutside(view: OutsideView | null) {
+    if (!view && this.outdoors && this.opts.story) this.getCheckpointPose();
     this.outside = view;
     view?.setMuted?.(this.audio.muted);
     this.audio.onMutedChange = (muted) => this.outside?.setMuted?.(muted);
@@ -1797,6 +1865,7 @@ export class Engine implements RoomStoryCommands {
         this.updateCamera(dt);
       } else {
         this.camera.position.copy(res.position);
+        if (res.rideCamera) { this.yaw = res.rideCamera.yaw; this.pitch = res.rideCamera.pitch; }
         this.camera.quaternion.setFromEuler(_walkE.set(this.pitch, this.yaw, 0, 'YXZ'));
         const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
         this.walkSpeed = dt > 0 ? res.moved / dt : 0;
@@ -1821,6 +1890,10 @@ export class Engine implements RoomStoryCommands {
         this.updateSeat(rawDt > 0.05 ? 0.05 : dt);
         this.updateCamera(dt);
       }
+    }
+    if (this.opts.story && tNow >= this.checkpointSampleAt) {
+      this.checkpointSampleAt = tNow + .25;
+      this.getCheckpointPose();
     }
     this.updateScreenWatch();
     this.updateTaskMarker();
@@ -1956,6 +2029,7 @@ export class Engine implements RoomStoryCommands {
   }
   dispose() {
     if (this.disposed) return;
+    if (this.opts.story) this.getCheckpointPose();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.timeouts.forEach(clearTimeout);

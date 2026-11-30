@@ -1,181 +1,193 @@
-// One conversation: bubbles for the other side and for Alex, a time under each, a typing moment
-// before the other side answers, and the replies Alex can send now as buttons.
-// A reply is a game action: pressing it records Alex's line and the answer in the game state, costs
-// the time the action costs and can change what happens next. Free typing is not offered, because
-// the game cannot judge arbitrary text; the replies are the written options of the scenario.
-// Only lines that already happened are shown. The answer to a reply stays hidden until it is sent.
-import React, { useEffect, useRef } from "react";
-import { ArrowLeft } from "lucide-react";
+// Replies are chosen in the game HUD. The phone briefly shows the selected text being composed,
+// then reveals the sent bubble. The game records the choice immediately.
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ChoicePill } from "../../../../components/ui/ChoicePill";
+import { useReducedMotion } from "../../../../components/ui/useReducedMotion";
+import { ArrowUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DeviceActionView, DeviceItemView } from "../../../../game/narrative/device";
 import { useGameLocale } from "../../../../i18n/useGameLocale";
-import { avatarColor } from "../../room/desktop/desktopTheme";
 import { actionLabel, type Tx } from "../../device/deviceFormat";
+import { messageOfferPage } from "../../room/desktop/browser/sites";
+import { useDesktopNav } from "../../room/desktop/desktopNav";
+import { avatarColor } from "../../room/desktop/desktopTheme";
 import { LineListen } from "../../device/LineListen";
-import { UI } from "../../theme";
-import { PHONE_COLORS, phoneThemeFor, tileBackground } from "../phoneTheme";
+import { MessageHeader } from "./MessageChrome";
 import { clockLabel, otherActions, replyActions, threadBubbles, weekdayOf } from "./chatModel";
 import { useTypingReveal } from "./useTypingReveal";
 
+// Calls retain their original avatar and are not restyled with Messages.
+export function ChatAvatar({ name, size }: { name: string; size: number }) {
+  return <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-full font-bold text-white"
+    style={{ width: size, height: size, background: avatarColor(name), fontSize: Math.round(size * 0.45) }}>
+    {name.trim().charAt(0).toUpperCase()}
+  </span>;
+}
+
 const WEEKDAY_KEYS = [
-  "hud.status.weekday.1",
-  "hud.status.weekday.2",
-  "hud.status.weekday.3",
-  "hud.status.weekday.4",
-  "hud.status.weekday.5",
-  "hud.status.weekday.6",
-  "hud.status.weekday.7",
+  "hud.status.weekday.1", "hud.status.weekday.2", "hud.status.weekday.3", "hud.status.weekday.4",
+  "hud.status.weekday.5", "hud.status.weekday.6", "hud.status.weekday.7",
 ] as const;
 
 export interface ChatThreadProps {
   item: DeviceItemView;
   onBack: () => void;
   onUseItem: (itemId: string, actionId: string) => void;
+  closeControl?: ReactNode;
+  replyHost?: HTMLDivElement | null;
 }
 
-/** Round avatar with the first letter of the name. The color depends on the name only: it never says who can be trusted. */
-export const ChatAvatar: React.FC<{ name: string; size: number }> = ({ name, size }) => (
-  <span
-    aria-hidden="true"
-    className="flex shrink-0 items-center justify-center rounded-full font-bold text-white"
-    style={{ width: size, height: size, background: avatarColor(name), fontSize: Math.round(size * 0.45) }}
-  >
-    {name.trim().charAt(0).toUpperCase()}
-  </span>
-);
+const startsTimeGroup = (minute: number, previous?: number) =>
+  previous === undefined || weekdayOf(minute) !== weekdayOf(previous) || minute - previous >= 5;
 
-const TypingDots: React.FC<{ label: string }> = ({ label }) => (
-  <div className="flex justify-start" data-testid="chat-typing" role="status" aria-label={label}>
-    <span className="flex items-center gap-1 rounded-2xl rounded-bl-md border px-3 py-2.5" style={{ background: "rgba(255,255,255,0.08)", borderColor: PHONE_COLORS.glassBorder }}>
-      {[0, 1, 2].map((index) => (
-        <span
-          key={index}
-          aria-hidden="true"
-          className="block h-1.5 w-1.5 rounded-full bg-[#a9bccb] motion-safe:animate-pulse"
-          style={{ animationDelay: `${index * 160}ms` }}
-        />
-      ))}
-    </span>
-  </div>
-);
-
-export const ChatThread: React.FC<ChatThreadProps> = ({ item, onBack, onUseItem }) => {
+export function ChatThread({ item, onBack, onUseItem, closeControl, replyHost }: ChatThreadProps) {
   const { t: translate } = useTranslation("chapter1");
   const t = translate as unknown as Tx;
   const locale = useGameLocale();
-  const theme = phoneThemeFor("messages");
-  const { shown, typing } = useTypingReveal(item.conversation);
+  const nav = useDesktopNav();
+  const reducedMotion = useReducedMotion();
+  const [draft, setDraft] = useState<{ text: string; before: number } | null>(null);
+  const draftInFlight = useRef(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const lines = draft ? item.conversation.slice(0, draft.before) : item.conversation;
+  const { shown, typing } = useTypingReveal(lines);
   const bubbles = threadBubbles(item, shown);
   const settled = shown >= item.conversation.length;
-  const replies = settled ? replyActions(item) : [];
-  const others = otherActions(item);
-  const endRef = useRef<HTMLDivElement>(null);
+  const replies = settled && !draft ? replyActions(item) : [];
+  const showComposer = draft !== null || item.actions.some((action) => action.speaks) || item.conversation.some((line) => line.speaker === "alex");
+  const highlighted = replies.some((action) => action.id === selected && action.available) ? selected : replies.find((action) => action.available)?.id;
+  const offer = messageOfferPage(item.id);
+  const address = offer ? new URL(offer.url).hostname : null;
+  const linkAction = item.actions.find((action) => action.id === "open-link");
+  // Only turn the exact, authored address at the end of this opening message into a control.
+  // No arbitrary text or URL can trigger navigation, and there is no external href.
+  const linkStart = address && item.body.endsWith(address) ? item.body.length - address.length : -1;
+  const inlineLink = offer && address && linkAction && nav && linkStart > 0 && /\s/.test(item.body.charAt(linkStart - 1))
+    ? { offer, address, action: linkAction, nav, start: linkStart }
+    : null;
+  const others = settled ? otherActions(item).filter((action) => inlineLink === null || action.id !== inlineLink.action.id) : [];
+  const history = useRef<HTMLDivElement>(null);
+  // On first open, keep the start of a long incoming message in view.
+  const follow = useRef(item.conversation.length > 0);
+
+  useLayoutEffect(() => {
+    const list = history.current;
+    if (follow.current && list) list.scrollTop = list.scrollHeight;
+  }, [bubbles.length, typing, replies.length, others.length]);
+
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: "end" });
-  }, [bubbles.length, typing]);
+    if (!draft) return;
+    const timer = window.setTimeout(() => {
+      draftInFlight.current = false;
+      setDraft(null);
+    }, 620);
+    return () => window.clearTimeout(timer);
+  }, [draft]);
 
-  const sendButton = (action: DeviceActionView, reply: boolean) => (
-    <li key={action.id} className="space-y-1">
-      <button
-        type="button"
-        className={reply ? "flex w-full items-center rounded-2xl border px-3 py-2 text-left text-sm font-medium leading-snug motion-safe:transition-colors cursor-pointer hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8fe0e8] disabled:cursor-not-allowed disabled:opacity-50" : UI.buttonSecondary}
-        style={reply ? { background: "rgba(56,189,248,0.12)", borderColor: "rgba(56,189,248,0.5)", color: PHONE_COLORS.text } : undefined}
-        disabled={!action.available}
-        aria-describedby={action.blocked === null ? undefined : `blocked-${item.id}-${action.id}`}
-        data-testid={`device-action-${item.id}-${action.id}`}
-        onClick={() => onUseItem(item.id, action.id)}
-      >
-        <span className="min-w-0 break-words">{actionLabel(t, locale, action)}</span>
-      </button>
-      {action.blocked !== null && (
-        <p id={`blocked-${item.id}-${action.id}`} className="px-1 text-[12px] leading-snug" style={{ color: PHONE_COLORS.textMuted }}>
-          {t(`device.blocked.${action.blocked}`)}
-        </p>
-      )}
-    </li>
-  );
+  const useAction = (action: DeviceActionView) => {
+    if (!action.available || draftInFlight.current) return;
+    follow.current = true;
+    if (action.draftText && !reducedMotion) {
+      draftInFlight.current = true;
+      setDraft({ text: action.draftText, before: item.conversation.length });
+    }
+    onUseItem(item.id, action.id);
+  };
 
-  let lastDay = -1;
+  const blockedReason = (action: DeviceActionView) => action.blocked === null ? null : {
+    id: `blocked-${item.id}-${action.id}`,
+    text: t(`device.blocked.${action.blocked}`),
+  };
+
   return (
-    <article className="flex min-h-0 flex-1 flex-col gap-2" data-testid={`device-item-${item.id}`} aria-label={t("phone.chat.threadLabel", { name: item.title })}>
-      <div className="flex shrink-0 items-center gap-2">
-        <button type="button" className={UI.buttonSecondary} onClick={onBack}>
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>{t("device.back")}</span>
-        </button>
-        <ChatAvatar name={item.title} size={32} />
-        <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-1 break-words text-sm font-bold leading-tight" style={{ color: PHONE_COLORS.text }}>
-            {item.title}
-          </h3>
-          {item.from !== null && item.from !== item.title && (
-            <p className="line-clamp-2 break-words text-[12px] leading-snug" style={{ color: PHONE_COLORS.textMuted }}>
-              {item.from}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5" data-testid="conversation-history" role="log" aria-live="polite">
-        {bubbles.map((bubble) => {
-          const day = weekdayOf(bubble.atMinute);
-          const divider = day !== lastDay;
-          lastDay = day;
+    <article className="messages-thread" data-testid={`device-item-${item.id}`} aria-label={t("phone.chat.threadLabel", { name: item.title })}>
+      <MessageHeader name={item.title} backLabel={t("device.back")} onBack={onBack} closeControl={closeControl} />
+      <div ref={history} className="messages-history" data-testid="conversation-history" role="log" aria-live="polite"
+        onScroll={({ currentTarget }) => { follow.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 40; }}>
+        {bubbles.map((bubble, index) => {
+          const previous = bubbles[index - 1];
+          const next = bubbles[index + 1];
+          const divider = startsTimeGroup(bubble.atMinute, previous?.atMinute);
+          const joined = !divider && previous?.side === bubble.side;
+          const tail = !next || next.side !== bubble.side || startsTimeGroup(next.atMinute, bubble.atMinute);
           return (
-            <React.Fragment key={bubble.key}>
-              {divider && (
-                <p className="py-1 text-center text-[12px] font-semibold" style={{ color: PHONE_COLORS.textMuted }}>
-                  {t(WEEKDAY_KEYS[day - 1])}
-                </p>
-              )}
-              <div
-                className={`flex flex-col ${bubble.side === "out" ? "items-end" : "items-start"}`}
+            <Fragment key={bubble.key}>
+              {divider && <p className="messages-time" data-testid="chat-time-group">
+                {t(WEEKDAY_KEYS[weekdayOf(bubble.atMinute) - 1])} <span aria-hidden="true">·</span> {clockLabel(bubble.atMinute)}
+              </p>}
+              <div className="messages-line" data-joined={joined || undefined}
                 data-testid={bubble.lineKey === null ? "chat-opening" : `conversation-line-${bubble.lineKey}`}
-                data-speaker={bubble.side === "out" ? "alex" : "other"}
-              >
-                <div
-                  className={`max-w-[88%] rounded-2xl border px-3 py-2 text-sm leading-snug ${bubble.side === "out" ? "rounded-br-md" : "rounded-bl-md"}`}
-                  style={
-                    bubble.side === "out"
-                      ? { background: tileBackground(theme), borderColor: "transparent", color: "#ffffff" }
-                      : { background: "rgba(255,255,255,0.08)", borderColor: PHONE_COLORS.glassBorder, color: PHONE_COLORS.text }
-                  }
-                >
-                  {/* Plain text only: a web address in a message is never a link. */}
-                  <p className="whitespace-pre-line break-words">{bubble.text}</p>
+                data-speaker={bubble.side === "out" ? "alex" : "other"}>
+                <span className="sr-only">{bubble.side === "out" ? t("phone.chat.you") : item.title} · {clockLabel(bubble.atMinute)}</span>
+                <div className="messages-bubble" data-tail={tail || undefined}>
+                  <p>{bubble.lineKey === null && inlineLink ? <>
+                    {bubble.text.slice(0, inlineLink.start)}
+                    <button type="button" className="messages-inline-link" data-testid="chat-inline-link"
+                      disabled={!inlineLink.action.available && inlineLink.action.blocked !== "done"}
+                      onClick={() => {
+                        if (inlineLink.action.available) onUseItem(item.id, inlineLink.action.id);
+                        inlineLink.nav.openBrowser({ url: inlineLink.offer.url });
+                      }}>
+                      {inlineLink.address}
+                    </button>
+                  </> : bubble.text}</p>
                 </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1 px-1 text-[12px]" style={{ color: PHONE_COLORS.textMuted }}>
-                  <span>{bubble.side === "out" ? t("phone.chat.you") : item.title}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{clockLabel(bubble.atMinute)}</span>
-                  {bubble.lineKey !== null && <LineListen lineKey={bubble.lineKey} text={bubble.text} voiceId={bubble.voiceId} />}
-                </div>
+                {bubble.lineKey !== null && <div className="messages-listen">
+                  <LineListen lineKey={bubble.lineKey} text={bubble.text} voiceId={bubble.voiceId} />
+                </div>}
               </div>
-            </React.Fragment>
+            </Fragment>
           );
         })}
-        {typing && <TypingDots label={t("phone.chat.typing", { name: item.title })} />}
-        <div ref={endRef} />
+        {typing && <div className="messages-line" role="status" data-testid="chat-typing" aria-label={t("phone.chat.typing", { name: item.title })}>
+          <span aria-hidden="true" className="messages-bubble messages-typing" data-tail="true">
+            {[0, 1, 2].map((index) => <i key={index} className="motion-safe:animate-pulse" style={{ animationDelay: `${index * 160}ms` }} />)}
+          </span>
+        </div>}
       </div>
-      <div className="shrink-0 space-y-2 border-t pt-2" style={{ borderColor: PHONE_COLORS.glassBorder }} data-testid="chat-replies">
-        {replies.length > 0 && (
-          <section aria-label={t("phone.chat.replyHeading")} className="space-y-1.5">
-            <p className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: PHONE_COLORS.textMuted }}>
-              {t("phone.chat.replyHeading")}
-            </p>
-            <ul className="space-y-1.5">{replies.map((action) => sendButton(action, true))}</ul>
-          </section>
-        )}
-        {others.length > 0 && settled && (
-          <section aria-label={t("phone.chat.actionsHeading")} className="space-y-1.5">
-            <ul className="space-y-1.5">{others.map((action) => sendButton(action, false))}</ul>
-          </section>
-        )}
-        {replies.length === 0 && others.length === 0 && settled && (
-          <p className="text-[12px] leading-snug" style={{ color: PHONE_COLORS.textMuted }} data-testid="chat-no-reply">
-            {t("phone.chat.noReply")}
-          </p>
-        )}
-      </div>
+      {showComposer && (
+        <div className="messages-composer-strip" aria-hidden="true" data-testid="chat-composer">
+          <div className="messages-composer" data-filling={draft ? "true" : undefined}>
+            {draft ? <>
+              <span data-testid="chat-outgoing-draft" className="messages-draft">{draft.text}</span>
+              <span className="messages-send"><ArrowUp size={16} strokeWidth={2.6} /></span>
+            </> : (
+              <span className="messages-composer-placeholder" data-testid="chat-composer-placeholder">
+                <span className="messages-composer-caret" data-blink={!reducedMotion || undefined} />
+                {t("phone.chat.composerPlaceholder")}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+      {others.length > 0 && !draft && <footer className="messages-footer">
+        <ul aria-label={t("phone.chat.actionsHeading")}>{others.map((action) => {
+          const reason = blockedReason(action);
+          return <li key={action.id}>
+            <button type="button" className="messages-choice" disabled={!action.available} aria-describedby={reason?.id}
+              data-testid={`device-action-${item.id}-${action.id}`} onClick={() => useAction(action)}>
+              {actionLabel(t, locale, action)}
+            </button>
+            {reason && <p id={reason.id} className="messages-blocked">{reason.text}</p>}
+          </li>;
+        })}</ul>
+      </footer>}
+      {replyHost && replies.length > 0 && createPortal(
+        <ul className="messages-game-replies" aria-label={t("phone.chat.replyHeading")} data-testid="chat-game-replies">
+          {replies.map((action) => {
+            const reason = blockedReason(action);
+            return <li key={action.id}>
+              <ChoicePill selected={highlighted === action.id} disabled={!action.available}
+                describedBy={reason?.id} testId={`device-action-${item.id}-${action.id}`}
+                onPointerEnter={() => setSelected(action.id)} onFocus={() => setSelected(action.id)}
+                onClick={() => useAction(action)}>
+                {action.draftText ?? actionLabel(t, locale, action)}
+              </ChoicePill>
+              {reason && <p id={reason.id} className="messages-blocked">{reason.text}</p>}
+            </li>;
+          })}
+        </ul>, replyHost)}
     </article>
   );
-};
+}

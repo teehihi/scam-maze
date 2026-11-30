@@ -203,7 +203,7 @@ const hud = {
       objectiveCompleted: "Objective complete: {{objective}}",
     },
   },
-  busRide: { fastForward: "Fast-forward the ride" },
+  busRide: { fastForward: "Fast-forward the ride", superCubBoard: "Ride with the driver · 60,000₫", superCubTalk: "Talk to the driver" },
   dogEncounter: {
     provoke: "Provoke the stray dog",
     missionTitle: "You Can Run, But So Can the Dog",

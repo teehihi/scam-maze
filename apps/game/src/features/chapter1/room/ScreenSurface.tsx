@@ -12,6 +12,8 @@ export interface ScreenSurfaceProps {
   /** Classes of the full-screen wrapper in panel mode (the original backdrop). */
   panelWrapperClassName: string;
   children: React.ReactNode;
+  /** Viewport overlay, outside the transformed screen. */
+  overlay?: React.ReactNode;
 }
 
 /** Corner radius in logical pixels, matched to the bezel of each model. */
@@ -21,7 +23,7 @@ const GLASS =
   "linear-gradient(115deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0) 32%), " +
   "radial-gradient(ellipse at center, rgba(0,0,0,0) 62%, rgba(0,0,0,0.28) 100%)";
 
-export const ScreenSurface: React.FC<ScreenSurfaceProps> = ({ layout, device, panelWrapperClassName, children }) => {
+export const ScreenSurface: React.FC<ScreenSurfaceProps> = ({ layout, device, panelWrapperClassName, children, overlay }) => {
   const surface = layout.mode === "surface";
   // One fixed element structure in both modes, so switching mode never remounts the dialog (focus and
   // local state stay). Panel mode: the wrapper is the original backdrop and the middle element has no box.
@@ -58,5 +60,6 @@ export const ScreenSurface: React.FC<ScreenSurfaceProps> = ({ layout, device, pa
           <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: GLASS, borderRadius: "inherit" }} />
         )}
       </div>
+      {overlay}
     </div>
   );};

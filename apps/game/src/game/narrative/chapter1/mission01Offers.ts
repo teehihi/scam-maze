@@ -97,7 +97,7 @@ const EASY_MONEY_ITEMS: DeviceItemDef[] = [
     id: "msg.easy-money",
     app: "messages",
     title: "Linh",
-    from: "Linh (student, another faculty)",
+    from: "Linh",
     body:
       "Hi Alex! I found an online job. You rate short product pages, about 5 minutes each, and the money shows in the app right away. " +
       "I got my first reward today. Try it, it is easy money for a student: quickpay-tasks.vn",

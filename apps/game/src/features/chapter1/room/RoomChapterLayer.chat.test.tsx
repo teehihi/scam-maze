@@ -109,20 +109,36 @@ describe("Messages: Linh and EASY MONEY as a conversation", () => {
     fireEvent.click(within(phone).getByTestId("device-row-msg.easy-money"));
     // No free text: the replies are the written options, and there is no text field.
     expect(phone.querySelectorAll("input, textarea")).toHaveLength(0);
-    expect(within(phone).getByTestId("device-action-msg.easy-money-ask-linh").textContent).toContain("Ask Linh how she was paid");
-    expect(within(phone).getByTestId("device-action-msg.easy-money-decline")).toBeTruthy();
-    expect(within(phone).getByTestId("device-action-msg.easy-money-open-link").textContent).toContain("Open the job page");
+    expect(within(phone).queryByTestId("chat-reply-toggle")).toBeNull();
+    expect(within(phone).queryByTestId("chat-outgoing-draft")).toBeNull();
+    expect(within(phone).getByTestId("chat-composer-placeholder").textContent).toBe("Text Message · SMS");
+    expect(phone.querySelector(".messages-contact")?.textContent).toBe("Linh");
+    const choices = screen.getByTestId("chat-game-replies");
+    expect(phone.contains(choices)).toBe(false);
+    expect(choices.querySelectorAll("button")).toHaveLength(2);
+    const ask = within(choices).getByRole("button", { name: "Nice! How did you get paid? Did you have to pay anything?" });
+    expect(within(phone).getByTestId("conversation-history").textContent).not.toContain("Nice! How did you get paid?");
+    const inline = within(phone).getByTestId("chat-inline-link");
+    expect(inline.textContent).toBe("quickpay-tasks.vn");
+    expect(inline.closest("[data-testid=conversation-history]")).not.toBeNull();
+    expect(inline.hasAttribute("href")).toBe(false);
+    expect(within(phone).queryByTestId("device-action-msg.easy-money-open-link")).toBeNull();
     // The answer of a reply that was not sent is not on screen.
     expect(phone.textContent).not.toContain("deposit of 300,000");
     const before = rig.store().getState();
     const timeBefore = before.resources.timeMinutes;
     const evidenceBefore = before.resources.evidence;
-    fireEvent.click(within(phone).getByTestId("device-action-msg.easy-money-ask-linh"));
-    // Alex's line is shown at once, on his side; the answer follows after a typing moment.
-    const mine = within(phone).getByTestId("conversation-line-msg.easy-money/ask-linh/0");
+    fireEvent.click(ask);
+    expect(within(phone).getByTestId("chat-outgoing-draft").textContent).toContain("How did you get paid?");
+    expect(within(phone).queryByTestId("chat-composer-placeholder")).toBeNull();
+    expect(within(phone).queryByTestId("conversation-line-msg.easy-money/ask-linh/0")).toBeNull();
+    expect(screen.queryByTestId("chat-game-replies")).toBeNull();
+    const mine = await within(phone).findByTestId("conversation-line-msg.easy-money/ask-linh/0", {}, TIMEOUT);
+    expect(within(phone).queryByTestId("chat-outgoing-draft")).toBeNull();
+    expect(within(phone).getByTestId("chat-composer-placeholder")).toBeTruthy();
     expect(mine.getAttribute("data-speaker")).toBe("alex");
     expect(mine.textContent).toContain("How did you get paid?");
-    expect(within(phone).getByTestId("chat-typing")).toBeTruthy();
+    await within(phone).findByTestId("chat-typing", {}, TIMEOUT);
     expect(within(phone).queryByTestId("conversation-line-msg.easy-money/ask-linh/1")).toBeNull();
     // The game state changed with the reply, not with opening the chat.
     const after = rig.store().getState();
@@ -133,14 +149,15 @@ describe("Messages: Linh and EASY MONEY as a conversation", () => {
     expect(answer.textContent).toContain("deposit of 300,000");
     expect(within(phone).queryByTestId("chat-typing")).toBeNull();
     // A reply that was sent is not offered again; the other one still is.
-    expect(within(phone).queryByTestId("device-action-msg.easy-money-ask-linh")).toBeNull();
-    fireEvent.click(await within(phone).findByTestId("device-action-msg.easy-money-decline", {}, TIMEOUT));
+    expect(screen.queryByTestId("device-action-msg.easy-money-ask-linh")).toBeNull();
+    fireEvent.click(await screen.findByTestId("device-action-msg.easy-money-decline", {}, TIMEOUT));
     await within(phone).findByTestId("conversation-line-msg.easy-money/decline/1", {}, TIMEOUT);
     // Both replies were sent; only the page action is left.
-    expect(within(phone).queryByTestId("device-action-msg.easy-money-decline")).toBeNull();
-    expect(within(phone).getByTestId("device-action-msg.easy-money-open-link")).toBeTruthy();
-    // Every bubble has a time from the game clock.
-    expect(within(phone).getAllByText(/^\d{2}:\d{2}$/).length).toBeGreaterThanOrEqual(5);
+    expect(screen.queryByTestId("device-action-msg.easy-money-decline")).toBeNull();
+    expect(within(phone).getByTestId("chat-inline-link")).toBeTruthy();
+    // Nearby bubbles share a visible timestamp; assistive tech still gets the clock per line.
+    expect(within(phone).getAllByTestId("chat-time-group")).toHaveLength(1);
+    expect(mine.querySelector(".sr-only")?.textContent).toMatch(/You · \d{2}:\d{2}/);
   }, 30_000);
 
   it("keeps the conversation when you leave the chat and come back", async () => {
@@ -150,7 +167,7 @@ describe("Messages: Linh and EASY MONEY as a conversation", () => {
     const phone = openPhone(rig);
     fireEvent.click(within(phone).getByRole("button", { name: /Messages/ }));
     fireEvent.click(within(phone).getByTestId("device-row-msg.easy-money"));
-    fireEvent.click(within(phone).getByTestId("device-action-msg.easy-money-ask-linh"));
+    fireEvent.click(screen.getByTestId("device-action-msg.easy-money-ask-linh"));
     await within(phone).findByTestId("conversation-line-msg.easy-money/ask-linh/1", {}, TIMEOUT);
     fireEvent.click(within(phone).getByTestId("phone-home-indicator"));
     fireEvent.click(within(phone).getByRole("button", { name: /Messages/ }));
@@ -160,6 +177,28 @@ describe("Messages: Linh and EASY MONEY as a conversation", () => {
     fireEvent.click(within(phone).getByRole("button", { name: "Back" }));
     expect(within(phone).getByTestId("device-row-msg.easy-money").textContent).toContain("deposit of 300,000");
   }, 30_000);
+
+  it("leaves the inbox only on an upward home gesture or accessible activation", () => {
+    applyLocale("en");
+    const rig = mountLayer();
+    advance(rig, 150);
+    const phone = openPhone(rig);
+    const ui = within(phone);
+    fireEvent.click(ui.getByRole("button", { name: /Messages/ }));
+    expect(ui.queryByRole("button", { name: /back/i })).toBeNull();
+    const indicator = ui.getByTestId("phone-home-indicator");
+    fireEvent.click(indicator, { detail: 1 });
+    expect(ui.getByTestId("device-row-msg.easy-money")).toBeTruthy();
+    fireEvent.pointerDown(indicator, { pointerId: 1, button: 0, clientX: 100, clientY: 300 });
+    fireEvent.pointerUp(indicator, { pointerId: 1, clientX: 150, clientY: 292 });
+    expect(ui.getByTestId("device-row-msg.easy-money")).toBeTruthy();
+    fireEvent.pointerDown(indicator, { pointerId: 1, button: 0, clientX: 100, clientY: 300 });
+    fireEvent.pointerUp(indicator, { pointerId: 1, clientX: 102, clientY: 245 });
+    expect(ui.queryByTestId("phone-screen-messages")).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: /Messages/ }));
+    fireEvent.click(ui.getByTestId("phone-home-indicator"), { detail: 0 });
+    expect(ui.queryByTestId("phone-screen-messages")).toBeNull();
+  });
 
   it("opens the chat from its notification on the lock screen", () => {
     applyLocale("en");
@@ -179,7 +218,7 @@ describe("Messages: Linh and EASY MONEY as a conversation", () => {
     const phone = openPhone(rig);
     fireEvent.click(within(phone).getByRole("button", { name: /Messages/ }));
     fireEvent.click(within(phone).getByTestId("device-row-msg.easy-money"));
-    fireEvent.click(within(phone).getByTestId("device-action-msg.easy-money-ask-linh"));
+    fireEvent.click(screen.getByTestId("device-action-msg.easy-money-ask-linh"));
     await within(phone).findByTestId("conversation-line-msg.easy-money/ask-linh/1", {}, TIMEOUT);
     const live = rig.store().getState();
     const progress = encodeProgress(live, null, "checkpoint");
@@ -199,6 +238,30 @@ describe("Messages: Linh and EASY MONEY as a conversation", () => {
   }, 30_000);
 });
 
+describe("Messages: Minh and the thesis", () => {
+  it("sends the one prewritten reply in Vietnamese, then shows Minh's answer", async () => {
+    applyLocale("vi");
+    const rig = mountLayer();
+    act(() => rig.bridge.onProp("phone", "inspect-ready"));
+    const phone = screen.getByRole("dialog", { name: "Điện thoại" });
+    const ui = within(phone);
+    fireEvent.click(ui.getByTestId("phone-unlock"));
+    fireEvent.click(ui.getByRole("button", { name: /Tin nhắn/i }));
+    fireEvent.click(ui.getByTestId("device-row-msg.minh"));
+    const reply = "Để mình rà lại phần phương pháp rồi gửi bạn nha.";
+    expect(ui.getByTestId("chat-composer-placeholder").textContent).toBe("Tin nhắn văn bản · SMS");
+    expect(phone.querySelector(".messages-contact")?.textContent).toBe("Minh");
+    const option = screen.getByRole("button", { name: reply });
+    expect(ui.queryByTestId("chat-outgoing-draft")).toBeNull();
+    expect(ui.getByTestId("conversation-history").textContent).not.toContain(reply);
+    fireEvent.click(option);
+    expect(rig.store().getState().device.items["msg.minh"].done).toEqual(["reply-methods"]);
+    expect((await ui.findByTestId("conversation-line-msg.minh/reply-methods/0", {}, TIMEOUT)).textContent).toContain(reply);
+    await ui.findByText("Ừ, bạn gửi qua rồi mình coi nha.", {}, TIMEOUT);
+    expect(screen.queryByRole("button", { name: reply })).toBeNull();
+  }, 15_000);
+});
+
 describe("Messages: Hung and THE GOLDEN PLATFORM as a conversation", () => {
   it("shows Hung's message, lets Alex ask or refuse, and reads the answer after the reply", async () => {
     applyLocale("en");
@@ -212,10 +275,11 @@ describe("Messages: Hung and THE GOLDEN PLATFORM as a conversation", () => {
     expect(cues(rig)).toContain("investment");
     expect(within(phone).getByTestId("chat-opening").textContent).toContain("Golden Platform");
     expect(phone.textContent).not.toContain("the manager is my relative");
-    fireEvent.click(within(phone).getByTestId("device-action-msg.golden-friend-ask-hung"));
+    expect(screen.getByTestId("chat-game-replies").querySelectorAll("button")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Is the platform licensed? Where does the profit come from?" }));
     const answer = await within(phone).findByTestId("conversation-line-msg.golden-friend/ask-hung/1", {}, TIMEOUT);
     expect(answer.textContent).toContain("the manager is my relative");
-    fireEvent.click(await within(phone).findByTestId("device-action-msg.golden-friend-decline", {}, TIMEOUT));
+    fireEvent.click(await screen.findByTestId("device-action-msg.golden-friend-decline", {}, TIMEOUT));
     await within(phone).findByTestId("conversation-line-msg.golden-friend/decline/1", {}, TIMEOUT);
     expect(rig.store().getState().device.items["msg.golden-friend"].done).toEqual(["ask-hung", "decline"]);
   }, 30_000);
@@ -353,5 +417,33 @@ describe("Calls: contacts, keypad and real calls", () => {
     fireEvent.click(within(phone).getByTestId("contact-call-contact.bank"));
     expect(within(phone).getByTestId("call-screen")).toBeTruthy();
     expect(phone.textContent).not.toMatch(/Northgate/i);
+  });
+});
+
+
+describe("Messages: Cô Ba's late appointment", () => {
+  it("requires opening the phone thread and sending before Cô Ba can reply", async () => {
+    applyLocale("en");
+    const rig = mountLayer();
+    const { MISSION_02_CONFIG: m2 } = await import("../../../game/narrative/chapter1/mission02");
+    play(rig, [{ type: "COMPLETE_THESIS_TASK", taskId: "draft.final" }]);
+    const start = ACTIVE_SCENARIO.initial!.resources.timeMinutes;
+    advance(rig, m2.interviewEndMinute + 1 - (start - rig.store().getState().resources.timeMinutes));
+    const phone = openPhone(rig);
+    fireEvent.click(within(phone).getByRole("button", { name: /Messages/ }));
+    fireEvent.click(within(phone).getByTestId("device-row-msg.coba-reschedule"));
+    expect(within(phone).queryByTestId("chat-outgoing-draft")).toBeNull();
+    expect(within(phone).getByTestId("conversation-history").textContent).not.toContain("sorry I missed our appointment");
+    const send = screen.getByRole("button", { name: /sorry I missed our appointment/i });
+    expect(phone.contains(send)).toBe(false);
+    const roll = vi.spyOn(Math, "random").mockReturnValueOnce(.9);
+    fireEvent.click(send);
+    roll.mockRestore();
+    expect(rig.store().getState().persistent.interviewRescheduled).toBe(false);
+    expect(within(phone).getByText(/sorry I missed our appointment/i)).toBeTruthy();
+    expect(within(phone).queryByText(/Come to the main entrance/i)).toBeNull();
+    advance(rig, m2.rescheduleResponseMinutes);
+    expect(rig.store().getState().persistent.interviewRescheduled).toBe(true);
+    await within(phone).findByText(/Come to the main entrance/i, {}, TIMEOUT);
   });
 });

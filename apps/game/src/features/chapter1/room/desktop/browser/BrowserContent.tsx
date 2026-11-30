@@ -5,10 +5,11 @@
 // on the phone). Nothing here fetches an address or contacts a real site.
 import React, { useEffect } from "react";
 import type { DeviceActionView, DeviceItemView, DeviceView } from "../../../../../game/narrative/device";
+import { DeviceApp } from "../../../device/DeviceApp";
 import { hostOf, isWebPageItem } from "../mailModel";
 import { currentUrl, type BrowserAction, type BrowserState, type BrowserTab } from "./browserState";
 import { ErrorPage, HistoryPage, NewTabPage, StaticSitePage } from "./BrowserPages";
-import { resolveRoute } from "./sites";
+import { messageOfferItem, resolveRoute } from "./sites";
 import { canonicalPageUrl } from "./sites";
 import { canonicalAddress } from "./urls";
 import { ClearanceSite } from "./ueh/ClearanceSite";
@@ -74,6 +75,19 @@ export interface BrowserPageProps {
   onUseItem: (itemId: string, actionId: string) => void;
 }
 
+function MessageOfferSite({ item, view, onOpenItem, onUseItem }: Pick<BrowserPageProps, "view" | "onOpenItem" | "onUseItem"> & { item: DeviceItemView }) {
+  const { id, read } = item;
+  useEffect(() => {
+    if (!read) onOpenItem(id);
+  }, [id, read, onOpenItem]);
+  return (
+    <div className="min-h-full bg-[#12121a] p-3" data-testid="browser-message-offer">
+      <DeviceApp app={item.app} view={view} selectedId={id} onSelect={() => undefined}
+        hideItemBack onOpenItem={onOpenItem} onUseItem={onUseItem} />
+    </div>
+  );
+}
+
 /** The page of the active tab: the page of the story, a plain page, New Tab, History or an error. */
 export const BrowserPage: React.FC<BrowserPageProps> = ({ state, tab, dispatch, view, facts, navigate, onOpenItem, onUseItem }) => {
   const route = resolveRoute(currentUrl(tab));
@@ -106,6 +120,13 @@ export const BrowserPage: React.FC<BrowserPageProps> = ({ state, tab, dispatch, 
     }
     if (page.kind === "parcel") {
       return <ParcelSite url={page.url} view={view} onOpenItem={onOpenItem} onUseItem={onUseItem} />;
+    }
+    if (page.kind === "message-offer") {
+      const offer = messageOfferItem(page.id);
+      const item = offer && view.apps[offer.itemApp].find((entry) => entry.id === offer.itemId);
+      if (item) return <MessageOfferSite item={item} view={view} onOpenItem={onOpenItem} onUseItem={onUseItem} />;
+      return <ErrorPage route={{ type: "error", reason: "unreachable", url: page.url }}
+        onRetry={() => dispatch({ type: "reload" })} onHome={() => dispatch({ type: "home" })} />;
     }
     return <StaticSitePage page={page} />;
   }

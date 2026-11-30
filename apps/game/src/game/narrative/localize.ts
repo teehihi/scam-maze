@@ -259,6 +259,11 @@ function walkScenario(scenario: ScenarioDefinition, text: TextVisitor): Scenario
             ...(item.from !== undefined ? { from: text(`device/${item.id}/from`, item.from) } : {}),
             ...(item.detail !== undefined ? { detail: text(`device/${item.id}/detail`, item.detail) } : {}),
             body: text(`device/${item.id}/body`, item.body),
+            ...(item.incomingReplies === undefined ? {} : {
+              incomingReplies: item.incomingReplies.map((reply) => ({
+                ...reply, text: text(`device/${item.id}/incoming/${reply.eventId}`, reply.text),
+              })),
+            }),
             ...(item.actions !== undefined
               ? {
                   actions: item.actions.map((action) => ({

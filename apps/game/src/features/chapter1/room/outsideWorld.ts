@@ -8,7 +8,11 @@
  */
 import { installChapterBusRide, type ChapterBusRideHost } from "./chapterBusRide";
 import { mountChapterBusStopDisplays } from "./chapterBusStopDisplay";
+import { mountChapterSuperCub } from "./chapterSuperCub";
+import type { RoomStoryBridge } from "./roomStoryBridge";
 import { bindChapterTrafficClock } from "./chapterTrafficClock";
+import type { PlacedPlayerPose } from "../../../game/saves/playerPlacement";
+import { i18n } from "../../../i18n";
 import type { ChapterTimeline } from "../world/chapterTimeline";
 import { mountGameplayDogEncounter } from "./saigonDog/mountDogEncounter";
 import type { DogEncounterHost, DogEncounterHud } from "./saigonDog/dogEncounter";
@@ -19,12 +23,17 @@ import type { TransitHost, TransitEvent } from "../../testbus/openworld/simulati
 import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import type { mountSaigonCity } from "../../citymap/mountSaigonCity";
 
+const EMPTY_KEYS: ReadonlySet<string> = new Set();
+
 export interface OutsideWorldHooks {
   /** HUD data (about 8 times a second). `outdoors` is true while the player is out of the room. */
   onSnapshot: (snap: OpenWorldSnapshot, outdoors: boolean, dog?: DogEncounterHud, canFastForwardRide?: boolean) => void;
   /** Only Chapter 1 supplies its wallet; no dog challenge in the standalone preview. */
   dogEncounterHost?: DogEncounterHost;
   timeline?: ChapterTimeline;
+  resumePose?: PlacedPlayerPose;
+  signal?: AbortSignal;
+  cubBridge?: RoomStoryBridge;
   /** Bus 06 events from the route controller, for the chapter store. */
   onTransit?: (event: TransitEvent) => void;
   transitHost?: Pick<TransitHost, "chapterSeconds" | "wallet"> & ChapterBusRideHost;
@@ -37,6 +46,8 @@ export interface OutsideWorldHooks {
 export interface OutsideWorldHandle {
   readonly world: OpenWorldEngine;
   dispose(): void;
+  selectStoryReply?(index: number): void;
+  closeStoryDialogue?(): void;
 }
 
 /** The door stays locked while the chapter runs; `?opendoor` (testing) opens it from the start. */
@@ -53,15 +64,24 @@ export function doorForcedOpen(): boolean {
 export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHooks): Promise<OutsideWorldHandle | null> {
   const container = room.renderer.domElement.parentElement;
   if (!container) return null;
-  const { OpenWorldEngine: World } = await import("../../testbus/openworld/world/OpenWorldEngine");
+  const [{ OpenWorldEngine: World }, { checkpointStreetFeet, restoreStreetFeet }] = await Promise.all([
+    import("../../testbus/openworld/world/OpenWorldEngine"),
+    import("./chapterStreetCheckpoint"),
+  ]);
   let world: OpenWorldEngine;
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
   let ride: ReturnType<typeof installChapterBusRide> = null;
+  let cub: ReturnType<typeof mountChapterSuperCub> | null = null;
   try {
     await loadStreetFurniture();
+    if (room.disposed || hooks.signal?.aborted) return null;
     world = new World(container, (snap) => {
       const canFastForwardRide = snap.onBus && ride?.canFastForward() === true;
-      hooks.onSnapshot(snap, room.outdoors, dog?.hud, canFastForwardRide);
+      const prompt = cub?.mayTalk() && !cub.dialogue ? `[E] ${i18n.t("busRide.superCubTalk", { ns: "chapter1" })}` : cub?.mayBoard() && !snap.storyDialogue ? `[E] ${i18n.t("busRide.superCubBoard", { ns: "chapter1" })}` : snap.prompt;
+      const dialogue = cub?.dialogue;
+      const snapshot = dialogue ? { ...snap, prompt: null, storyDialogue: dialogue } :
+        cub?.active ? { ...snap, prompt: null } : prompt === snap.prompt ? snap : { ...snap, prompt };
+      hooks.onSnapshot(snapshot, room.outdoors, dog?.hud, canFastForwardRide);
     }, {
       renderer: room.renderer,
       viewTarget: room.cityRT,
@@ -101,6 +121,9 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       world.callBus = () => false;
     }
   }
+  if (hooks.cubBridge) {
+    cub = mountChapterSuperCub(world, hooks.cubBridge.superCubHost);
+  }
   const stopBoards = ride ? mountChapterBusStopDisplays(world.outdoorRoot, () => ride!.getStopArrivals()) : null;
   const unbindTrafficClock = hooks.timeline ? bindChapterTrafficClock(world.traffic, hooks.timeline) : undefined;
   const activeDelta = (dt: number) => hooks.timeline && (!hooks.timeline.isRunning() || document.hidden) ? 0 : dt;
@@ -127,18 +150,25 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       if (delta > 0 || hooks.dogEncounterHost?.isPaused?.()) dog?.update(delta, false);
     },
     enterPlay: (eye, yaw, pitch) => world.enterPlay(eye, yaw, pitch),
+    checkpointFeet: () => checkpointStreetFeet(world, cub?.active === true),
+    restoreCheckpoint: (pose) => restoreStreetFeet(world, pose),
     stepPlay: (dt, input) => {
       const delta = activeDelta(dt);
-      const out = world.stepPlay(delta, input);
+      const mounted = cub?.step(delta, input.yaw, input.pitch);
+      const talkYaw = cub?.updateDialogue(delta, mounted?.yaw ?? input.yaw);
+      const camera = mounted ?? (talkYaw != null ? { yaw: talkYaw, pitch: input.pitch * Math.exp(-delta * 6) } : null);
+      const out = world.stepPlay(delta, camera ? { ...input, yaw: camera.yaw, pitch: camera.pitch, keys: EMPTY_KEYS } : input);
       stopBoards?.update();
       if (delta > 0) updateCity(delta);
       if (delta > 0 || hooks.dogEncounterHost?.isPaused?.()) dog?.update(delta, !out.inRoom);
-      return out;
+      return camera ? { ...out, moved: 0, rideCamera: { yaw: camera.yaw, pitch: camera.pitch } } : out;
     },
     interact: () => {
+      if (cub && (cub.active || cub.talk() || (!world.storyNpcs.getActiveDialogue() && cub.start()))) return;
       if (world.hudPrompt !== null || !dog?.interact()) world.interact();
     },
     confirm: () => {
+      if (cub?.active) return;
       if (ride?.canFastForward()) { ride.fastForward(); return; }
       if (!hooks.transitHost || (!document.hidden && hooks.transitHost.ridePlayable())) world.confirmRide();
     },
@@ -153,14 +183,15 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   });
   // Attach the original room/street bridge first. The city can load after the
   // room is interactive, and a slow/failed city asset never blocks the chapter.
-  void import("../../citymap/mountSaigonCity").then(({ mountSaigonCity: mount }) => {
-    if (disposed) return;
+  const cityReady = import("../../citymap/mountSaigonCity").then(({ mountSaigonCity: mount }) => {
+    if (disposed || room.disposed || hooks.signal?.aborted) return;
     const attachCity = () => {
-      if (disposed) return;
+      if (disposed || room.disposed || hooks.signal?.aborted) return;
       try { city = mount(world); }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
     };
-    if (typeof window.requestIdleCallback === "function") {
+    if (hooks.resumePose) attachCity(); // Restore only once both the terrain and its colliders exist.
+    else if (typeof window.requestIdleCallback === "function") {
       const id = window.requestIdleCallback(attachCity, { timeout: 1500 });
       cancelCityMount = () => window.cancelIdleCallback(id);
     } else {
@@ -170,15 +201,28 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   }).catch((error: unknown) => {
     if (!disposed) console.error("Saigon expansion failed to load, keeping the original street:", error);
   });
+  if (hooks.resumePose) {
+    await cityReady;
+    if (!room.disposed && !hooks.signal?.aborted) room.finishCheckpointRestore(hooks.resumePose);
+  }
   return {
     world,
+    selectStoryReply(index) {
+      if (cub?.dialogue) cub.chooseReply(index);
+      else world.selectStoryReply(index);
+    },
+    closeStoryDialogue() {
+      if (cub?.dialogue) cub.closeDialogue();
+      else world.closeStoryDialogue();
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
       cancelCityMount?.();
-      room.setOutside(null);
+      if (!room.disposed) room.setOutside(null);
       dog?.dispose();
       city?.dispose();
+      cub?.dispose();
       stopBoards?.dispose();
       unbindTrafficClock?.();
       if (debugWindow.__outsideWorld === world) delete debugWindow.__outsideWorld;

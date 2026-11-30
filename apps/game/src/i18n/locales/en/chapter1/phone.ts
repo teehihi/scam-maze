@@ -100,10 +100,11 @@ const phone = {
       label: "Phone status",
     },
     chat: {
-      listHeading: "Chats",
+      listHeading: "Messages",
       empty: "No conversations yet.",
       you: "You",
       typing: "{{name}} is typing",
+      composerPlaceholder: "Text Message · SMS",
       replyHeading: "Reply",
       actionsHeading: "Other actions",
       noReply: "There is nothing to reply to right now.",

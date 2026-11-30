@@ -1169,62 +1169,18 @@ export function resolveStoryNpcDialogue(
           ],
         };
       }
-      if (f.interviewMissed) {
+      if (f.interviewMissed || f.interviewCanceled) {
+        const line = f.interviewCanceled
+          ? { en: "We had to cancel today's interview. I can't fit in another one before the market closes.", vi: "Bữa nay cô hủy lịch phỏng vấn rồi cháu. Tới lúc chợ đóng cửa cô không còn giờ trống nữa." }
+          : { en: "I had to open the stall. Message me first, and I'll tell you if I can make time later.", vi: "Cô phải mở sạp rồi. Cháu nhắn cô trước nha, để cô coi lát nữa còn sắp xếp được không." };
         return {
-          npcId,
-          speaker: npc.name,
-          role: npc.role,
-          missionBadge: "M02 · MISSED APPOINTMENT",
-          openingVoiceId: "m02.coba.late.opening",
-          mood: "calm",
-          ambientBark: {
-            en: "Alex? The 11:30 slot has passed. Are you still coming today?",
-            vi: "Alex hả cháu? Giờ hẹn 11:30 qua rồi. Hôm nay cháu còn tới không?",
-          },
-          lines: [
-            {
-              en: "I waited until half past twelve, then I had to open the stall. We can still talk if you came all this way.",
-              vi: "Cô đợi tới 12 giờ rưỡi rồi phải mở sạp. Cháu đi cả quãng đường tới đây thì mình vẫn nói chuyện được.",
-            },
-          ],
-          replies: [
-            {
-              id: "coba_late_reschedule",
-              voiceId: "m02.coba.late.reschedule",
-              labelVoiceId: "m02.coba.late.reschedule.alex",
-              tone: "inquire",
-              label: { en: "Could we do it now, at the entrance?", vi: "Mình làm luôn bây giờ ở cửa chính được không cô?" },
-              response: {
-                en: "Yes — sit with me for a few minutes. It is better than another trip across the city.",
-                vi: "Được — cháu ngồi với cô vài phút. Còn hơn phải đi thêm một chuyến qua cả thành phố.",
-              },
-              nextMood: "supportive",
-            },
-            {
-              id: "coba_late_thanks",
-              voiceId: "m02.coba.late.thanks",
-              labelVoiceId: "m02.coba.late.thanks.alex",
-              tone: "support",
-              label: { en: "I am sorry I kept you waiting.", vi: "Cháu xin lỗi vì để cô phải đợi." },
-              response: {
-                en: "Traffic is traffic. What matters is that you tell me what you need for the chapter.",
-                vi: "Kẹt xe thì kẹt xe thôi. Quan trọng là cháu nói cô cần gì cho bài.",
-              },
-              nextMood: "supportive",
-            },
-            {
-              id: "coba_late_leave",
-              voiceId: "m02.coba.late.leave",
-              labelVoiceId: "m02.coba.late.leave.alex",
-              tone: "leave",
-              label: { en: "I should not keep you from the stall.", vi: "Cháu không giữ cô khỏi việc bán hàng nữa." },
-              response: {
-                en: "Then call me before you come next time. I will keep a slot for you.",
-                vi: "Vậy lần sau cháu gọi trước khi tới. Cô sẽ giữ giờ cho cháu.",
-              },
-              nextMood: "calm",
-            },
-          ],
+          npcId, speaker: npc.name, role: npc.role, missionBadge: "M02 · MISSED APPOINTMENT",
+          mood: "calm", ambientBark: line, lines: [line],
+          replies: [{
+            id: "coba_acknowledge_missed", tone: "leave", nextMood: "calm",
+            label: f.interviewCanceled ? { en: "I understand.", vi: "Dạ, cháu hiểu rồi." } : { en: "I'll send you a message.", vi: "Dạ, để cháu nhắn cô." },
+            response: f.interviewCanceled ? { en: "Thank you for understanding.", vi: "Cảm ơn cháu thông cảm nha." } : { en: "Okay, I'll check when I have a moment.", vi: "Ừ, lát rảnh cô coi nha cháu." },
+          }],
         };
       }
       // Not arrived yet (or the player walked up early): she is at the entrance, but the interview

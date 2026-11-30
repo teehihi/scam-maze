@@ -1,3 +1,5 @@
+import { SuperCubStopHud } from "./SuperCubStopHud";
+import { isSuperCubStopDialogue } from "./chapterSuperCubDialogue";
 import { useEffect, useRef, useState } from "react";
 import type { ChapterTimeline } from "../world/chapterTimeline";
 import type { Engine as RoomEngine } from "../../roomv2/game/engine";
@@ -26,6 +28,8 @@ export interface OutsideWorldState {
   /** The street's action prompt while outside ("[E] Lên xe buýt ..."). */
   prompt: string | null;
   canFastForwardRide?: boolean;
+  /** The exterior resume finished (success or safe apartment fallback). */
+  resumeSettled?: boolean;
   /** Where the player is while outside. */
   zone: string | null;
   /** District subtitle while outside (e.g. "Quận 10, TP.HCM"). */
@@ -75,6 +79,8 @@ export function useOutsideWorld(
   transitHost?: OutsideWorldHooks["transitHost"],
   dogEncounterHost?: OutsideWorldHooks["dogEncounterHost"],
   timeline?: ChapterTimeline,
+  cubBridge?: import("./roomStoryBridge").RoomStoryBridge,
+  resumePose?: OutsideWorldHooks["resumePose"],
 ): OutsideWorldState {
   const [state, setState] = useState<OutsideWorldState>(IDLE);
   const handleRef = useRef<OutsideWorldHandle | null>(null);
@@ -105,9 +111,21 @@ export function useOutsideWorld(
   ]);
 
   useEffect(() => {
-    if (!engine || !enabled || import.meta.env.MODE === "test" || typeof engine.setOutside !== "function") return;
+    if (!engine || !enabled) return;
+    if (import.meta.env.MODE === "test" || typeof engine.setOutside !== "function") {
+      if (resumePose) {
+        engine.finishCheckpointRestore?.(null);
+        setState((prev) => ({ ...prev, resumeSettled: true }));
+      }
+      return;
+    }
     let handle: OutsideWorldHandle | null = null;
-    let cancelled = false;
+    const scope = new AbortController();
+    const finishMissingWorld = () => {
+      if (!resumePose || scope.signal.aborted || engine.disposed) return;
+      engine.finishCheckpointRestore(null);
+      setState((prev) => ({ ...prev, resumeSettled: true }));
+    };
     const timer = window.setTimeout(() => {
       void attachOutsideWorld(engine, {
         onSnapshot: (snap, outdoors, dog, canFastForwardRide) => {
@@ -163,37 +181,40 @@ export function useOutsideWorld(
         },
         transitHost: transitHostRef.current,
         dogEncounterHost: dogEncounterHostRef.current,
+        cubBridge,
         timeline,
+        resumePose,
+        signal: scope.signal,
         onTransit: (event) => transitRef.current?.(event),
         onStoryReply: (npcId, replyId) => storyReplyRef.current?.(npcId, replyId) ?? undefined,
         onStoryStart: (npcId) => storyStartRef.current?.(npcId) ?? undefined,
       })
         .then((h) => {
-          if (!h) return;
-          if (cancelled) h.dispose();
+          if (!h) { finishMissingWorld(); return; }
+          if (scope.signal.aborted) h.dispose();
           else {
             handle = h;
             handleRef.current = h;
             if (latestCtxRef.current) h.world.setStoryContext(latestCtxRef.current);
-            setState((prev) => (prev.ready ? prev : { ...prev, ready: true }));
+            setState((prev) => prev.ready && !resumePose ? prev : { ...prev, ready: true, resumeSettled: true });
           }
         })
-        .catch((error) => console.error("Outside world failed to load:", error));
-    }, 1200);
+        .catch((error) => { console.error("Outside world failed to load:", error); finishMissingWorld(); });
+    }, resumePose ? 0 : 1200);
     return () => {
-      cancelled = true;
+      scope.abort();
       window.clearTimeout(timer);
       handle?.dispose();
       handleRef.current = null;
       setState(IDLE);
     };
-  }, [engine, enabled, timeline]);
+  }, [engine, enabled, timeline, cubBridge, resumePose]);
 
   const selectStoryReply = (index: number) => {
-    handleRef.current?.world.selectStoryReply(index);
+    handleRef.current?.selectStoryReply?.(index);
   };
   const closeStoryDialogue = () => {
-    handleRef.current?.world.closeStoryDialogue();
+    handleRef.current?.closeStoryDialogue?.();
   };
 
   const isClosing = Boolean(state.storyDialogue?.closing);
@@ -203,16 +224,16 @@ export function useOutsideWorld(
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === "Digit1") {
-        handleRef.current?.world.selectStoryReply(0);
+        handleRef.current?.selectStoryReply?.(0);
       } else if (e.code === "Digit2") {
-        handleRef.current?.world.selectStoryReply(1);
+        handleRef.current?.selectStoryReply?.(1);
       } else if (e.code === "Digit3") {
-        handleRef.current?.world.selectStoryReply(2);
+        handleRef.current?.selectStoryReply?.(2);
       } else if (e.code === "Escape") {
-        handleRef.current?.world.closeStoryDialogue();
+        handleRef.current?.closeStoryDialogue?.();
       } else if (e.code === "KeyE" && isClosing) {
         e.preventDefault();
-        handleRef.current?.world.closeStoryDialogue();
+        handleRef.current?.closeStoryDialogue?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -332,14 +353,16 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
       {prompt && !state.storyDialogue && !suppressPrompt && <StreetActionPrompt prompt={prompt} />}
 
       {/* Cinema dialogue, player-line echo, speaking cadence, and pedestrian bump whispers */}
-      <CinemaNpcHud
+      {isSuperCubStopDialogue(state.storyDialogue) ? (
+        <SuperCubStopHud language={locale} dialogue={state.storyDialogue} onSelectReply={state.selectStoryReply} onClose={state.closeStoryDialogue} />
+      ) : <CinemaNpcHud
         language={language === "vi" ? "vi" : "en"}
         dialogue={state.storyDialogue}
         ambientBark={state.ambientBark}
         crowdReaction={state.crowdReaction ?? null}
         onSelectReply={state.selectStoryReply}
         onCloseDialogue={state.closeStoryDialogue}
-      />
+      />}
     </div>
   );
 }

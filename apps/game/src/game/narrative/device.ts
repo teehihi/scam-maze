@@ -8,6 +8,7 @@
 // advance events and missions, and replay from a save. The views carry facts and costs only: they
 // never label an item or an action as safe, unsafe, good or bad.
 import { isOwnerApprovedHost } from "./approvedDomains";
+import { MISSION_02_CONFIG } from "./chapter1/mission02";
 import { evaluateConditions } from "./conditions";
 import { cashForDeviceAction } from "./saigonDogLedger";
 import { simulatedClock, CHAPTER_DURATION_MINUTES } from "./resources";
@@ -90,6 +91,7 @@ export interface DeviceActionView {
   placesCall: boolean;
   /** True when doing the action adds lines to the conversation (a reply in a chat or a turn of a call). */
   speaks: boolean;
+  draftText?: string;
 }
 
 export interface DeviceItemView {
@@ -175,7 +177,8 @@ function emptyRecord<T>(make: () => T): Record<DeviceAppId, T> {
   return record;
 }
 
-function actionView(state: ChapterState, scenario: ScenarioDefinition, itemId: string, itemState: DeviceItemState, action: DeviceItemActionDef): DeviceActionView {
+function actionView(state: ChapterState, scenario: ScenarioDefinition, item: DeviceItemDef, itemState: DeviceItemState, action: DeviceItemActionDef): DeviceActionView {
+  const itemId = item.id;
   const cashCost = action.cashCost ?? 0;
   const timeCost = action.timeCostMinutes ?? 0;
   let blocked: ActionBlock | null = null;
@@ -184,6 +187,8 @@ function actionView(state: ChapterState, scenario: ScenarioDefinition, itemId: s
   else if (cashCost > 0 && action.allowDebt !== true && cashForDeviceAction(state, itemId, action.id) < cashCost) blocked = "cash";
   else if (timeCost > 0 && state.resources.timeMinutes <= 0) blocked = "time";
   else if (action.callId !== undefined && (state.call.current !== null || state.conversation !== null)) blocked = "call";
+  // Preview only the player’s outgoing line, never the other side’s answer.
+  const draftText = item.app === "messages" ? action.transcript?.find((line) => line.speaker === "alex")?.text : undefined;
   return {
     id: action.id,
     label: action.label,
@@ -193,6 +198,7 @@ function actionView(state: ChapterState, scenario: ScenarioDefinition, itemId: s
     blocked,
     placesCall: action.callId !== undefined,
     speaks: action.transcript !== undefined && action.transcript.length > 0,
+    ...(draftText === undefined ? {} : { draftText }),
   };
 }
 
@@ -203,7 +209,7 @@ function figuresView(state: ChapterState, scenario: ScenarioDefinition, item: De
   return block.rows.map((row) => ({ kind: row.kind, amountVnd: row.kind === "real" ? state.resources.cash : (row.amountVnd ?? 0) }));
 }
 
-function conversationView(item: DeviceItemDef, itemState: DeviceItemState): ConversationLineView[] {
+function conversationView(item: DeviceItemDef, itemState: DeviceItemState, state: ChapterState): ConversationLineView[] {
   const lines: ConversationLineView[] = [];
   for (const actionId of itemState.done) {
     const action = (item.actions ?? []).find((candidate) => candidate.id === actionId);
@@ -219,8 +225,14 @@ function conversationView(item: DeviceItemDef, itemState: DeviceItemState): Conv
       }),
     );
   }
-  return lines;
+  for (const reply of item.incomingReplies ?? []) {
+    const event = state.world.events[reply.eventId];
+    if (event) lines.push({ key: `${item.id}/incoming/${reply.eventId}`, speaker: "other", text: reply.text, atMinute: event.firedAtMinute });
+  }
+  return lines.sort((a, b) => a.atMinute - b.atMinute);
 }
+
+const LEGACY_PHYSICAL_INTERVIEW_ACTIONS = new Set(["reschedule", "decline-reschedule", "reschedule-and-start", "start-rescheduled"]);
 
 function itemView(state: ChapterState, scenario: ScenarioDefinition, item: DeviceItemDef, itemState: DeviceItemState): DeviceItemView {
   return {
@@ -234,13 +246,20 @@ function itemView(state: ChapterState, scenario: ScenarioDefinition, item: Devic
     arrivedAtMinute: itemState.arrivedAtMinute,
     read: itemState.read,
     tracksUnread: UNREAD_APPS.includes(item.app),
-    startsAtMinute: item.startsAtMinute ?? null,
+    startsAtMinute: item.startsWhenDelivered ? itemState.arrivedAtMinute : item.startsAtMinute ?? null,
     endsAtMinute: item.endsAtMinute ?? null,
     amount: item.amount ?? null,
     actions: (item.actions ?? [])
-      .filter((action) => evaluateConditions(action.visibleWhen, state, scenario))
-      .map((action) => actionView(state, scenario, item.id, itemState, action)),
-    conversation: conversationView(item, itemState),
+      .filter((action) => {
+        if (item.id === "map.bus06-stop" && action.id === "ask-driver") return false;
+        if (item.id === "interview.coba" && LEGACY_PHYSICAL_INTERVIEW_ACTIONS.has(action.id)) return false;
+        if (item.id === "msg.coba-reschedule" && action.id === "request" &&
+            (itemState.done.includes("request") || state.world.missions["m02.the-ride"]?.status !== "open" ||
+             elapsedMinutes(state, scenario) >= MISSION_02_CONFIG.latestRescheduleMinute)) return false;
+        return evaluateConditions(action.visibleWhen, state, scenario);
+      })
+      .map((action) => actionView(state, scenario, item, itemState, action)),
+    conversation: conversationView(item, itemState, state),
     figures: figuresView(state, scenario, item),
   };
 }
@@ -266,11 +285,16 @@ export function selectDeviceView(state: ChapterState, scenario: ScenarioDefiniti
   return value;
 }
 
+// Internal scenario/replay entries, never receipts or a text message for a cash ride.
+const PHYSICAL_RIDE_ITEMS = new Set(["ride.off-platform", "ride.wrong-stop", "msg.m02-driver-offer", "contact.driver"]);
+export const isStreetRideRecord = (itemId: string): boolean => PHYSICAL_RIDE_ITEMS.has(itemId);
+
 function computeDeviceView(state: ChapterState, scenario: ScenarioDefinition, device: DeviceKind): DeviceView {
   const apps = emptyRecord<DeviceItemView[]>(() => []);
   const unread = emptyRecord(() => 0);
   for (const item of scenario.deviceItems ?? []) {
-    if (!itemDevices(item).includes(device)) continue;
+    if (isStreetRideRecord(item.id) || !itemDevices(item).includes(device)) continue;
+    if (item.id === "cal.m02-interview" && (state.persistent.interviewRescheduled || state.persistent.interviewCanceled)) continue;
     if (!Object.hasOwn(state.device.items, item.id)) continue;
     const view = itemView(state, scenario, item, state.device.items[item.id]);
     apps[item.app].push(view);
@@ -293,7 +317,7 @@ function computeDeviceView(state: ChapterState, scenario: ScenarioDefinition, de
     available: DEVICE_APP_IDS.filter((app) => apps[app].length > 0),
     bank: {
       balance: state.resources.cash,
-      ledger: [...state.device.ledger]
+      ledger: state.device.ledger.filter((entry) => entry.itemId == null || !isStreetRideRecord(entry.itemId))
         .reverse()
         .map((entry): LedgerEntryView => ({
           seq: entry.seq,
@@ -386,7 +410,7 @@ export function validateDeviceContent(scenario: ScenarioDefinition): string[] {
     if (item.arrives !== undefined && item.arrives.atMinute === undefined && item.arrives.afterAction === undefined && (item.arrives.when === undefined || item.arrives.when.length === 0)) {
       problems.push(`${where} arrives with no time and no condition.`);
     }
-    if (item.app === "calendar" && item.startsAtMinute === undefined) problems.push(`${where} is a calendar item with no start time.`);
+    if (item.app === "calendar" && item.startsAtMinute === undefined && !item.startsWhenDelivered) problems.push(`${where} is a calendar item with no start time.`);
     if (item.startsAtMinute !== undefined && item.endsAtMinute !== undefined && item.endsAtMinute < item.startsAtMinute) {
       problems.push(`${where} ends before it starts.`);
     }
