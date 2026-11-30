@@ -2,6 +2,9 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { streetClips } from "../testbus/openworld/simulation/streetClips";
+import { mountFuelAttendant, STATION_ATTENDANT_ASSET } from "./cityFuelAttendants";
+import { fuelServiceAt } from "./cityFuelService";
+import { mountVisionFuelSeat } from "./cityVisionFuelSeat";
 import { cityActorContactShadows } from "./cityActorContact";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { activeFuelPistol, ACTIVE_FUEL_PUMP, findFuelFiller, fuelFillerParts, fuelHosePath, fuelPumpOutlet, makeFuelHose, makeFuelPistol, openFuelFlap, fuelPoseFromTransform, stowedFuelPistol } from "./cityFuelNozzle";
@@ -9,14 +12,14 @@ import { fitCityStandingHelmet } from "./cityRiderHelmets";
 import { addCrew, findSeat, wheelSpinSigns, type CrewMember } from "../testbus/openworld/simulation/vehicleCrew";
 import type { VehicleAgent, VehicleVisualRig } from "../testbus/openworld/traffic/types";
 import { CityResidentMotion } from "./cityResidentMotion";
-import { beginFuelBoarding, CAR_BOARD_END, CAR_BOARD_START, CAR_DOOR_START, CAR_ROLL_START, CAR_TO_DOOR, CAR_TO_NOZZLE, FUEL_STOW_END, FUEL_STOW_START, fuelSmooth, poseFuelBoarding, reachForFuelPistol, sampleFuelWalk, PCX_TO_FILLER, SCOOTER_TO_SADDLE, VISION_TO_PUMP, VISION_TO_SADDLE, type BoardingBlend } from "./cityFuelBoarding";
+import { beginFuelBoarding, CAR_TO_DOOR, CAR_TO_NOZZLE, fuelSmooth, poseFuelBoarding, reachForFuelPistol, sampleFuelWalk, PCX_TO_FILLER, SCOOTER_TO_SADDLE, type BoardingBlend } from "./cityFuelBoarding";
 import { enterFuelTraffic, fuelDepartureBlocked, fuelMergeGap, fuelMovingSolid, planFuelDeparture, type FuelDepartureHost, type FuelDeparturePlan, type FuelVehicle } from "./cityFuelDeparture";
 import type { CityRect } from "./cityGen";
 import { cityVehicleYawCorrection } from "./cityTraffic";
-import { mountStationPcx, PCX_ASSET_YAW, PCX_BOARD_END, PCX_BOARD_START, PCX_FUEL_STOP, PCX_NOZZLE_DOCKED, PCX_ROLL_START, PCX_PUMP, STATION_PCX_ASSET } from "./cityPcxStation";
+import { mountStationPcx, PCX_ASSET_YAW, PCX_PUMP, STATION_PCX_ASSET } from "./cityPcxStation";
 
 import { mountVisionFuelGesture, STATION_VISION_ASSET, visionArrival, visionFuelSeat } from "./cityVisionStation";
-import { fuelMeterDeciliters, fuelVisitComplete } from "./cityFuelQuantities";
+import { fuelMeterDeciliters } from "./cityFuelQuantities";
 
 type VehicleBay = { x: number; z: number; width: number; length: number; height: number };
 
@@ -43,7 +46,7 @@ export function fuelBayRect(bay: VehicleBay): CityRect {
 }
 
 export function pechonimexFuelLiters(elapsed: number): number {
-  return fuelMeterDeciliters("corolla",Math.max(0,elapsed-1.9))/10;
+  return fuelMeterDeciliters("corolla",fuelServiceAt("corolla",elapsed).pumped)/10;
 }
 
 type Customer = {
@@ -56,7 +59,7 @@ type ForecourtVehicle = {
   agent:VehicleAgent|null; identity:FuelVehicle|"vision"; bay:VehicleBay;
 };
 type Gun = {
-  item:T.Group; hose:T.Mesh; initial:ReturnType<typeof activeFuelPistol>;
+  item:T.Group; hose:T.Mesh; handle:T.Vector3; last:number; grip:T.Vector3; initial:ReturnType<typeof activeFuelPistol>;
   flap:ReturnType<typeof openFuelFlap>; cap:T.Mesh; ring:T.Mesh; outlet:T.Vector3;
 };
 
@@ -71,14 +74,19 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
   const customers:Partial<Record<FuelVehicle,Customer>>={};
   const vehicles:Partial<Record<FuelVehicle,ForecourtVehicle>>={};
   let gun:Gun|null=null;
-  let pcx:ReturnType<typeof mountStationPcx>=null,pcxStowed=false;
+  let pcx:ReturnType<typeof mountStationPcx>=null;
+  let visionSaddle:ReturnType<typeof mountVisionFuelSeat>=null;
+  let attendantSource:T.Object3D|null=null;
+  const staff:Partial<Record<FuelVehicle,NonNullable<ReturnType<typeof mountFuelAttendant>>>>={};
   let vision:ForecourtVehicle|null=null,visionCallClock=0,visionRequested=false;
   let visionPath:T.CurvePath<T.Vector3>|null=null,visionProgress=0,visionParked=0,visionElapsed=0;
   let visionActor:Customer|null=null,visionGesture:ReturnType<typeof mountVisionFuelGesture>|null=null;
   let pcxElapsed=0;
   let pcxStandingRetired=false;
-  let started=false,disposed=false,filling=false,elapsed=0;
-  let ceremony=0, scooterCeremony=0, readyWalk=false;
+  let started=false,disposed=false,elapsed=0;
+  let carPumping=0,pcxPumping=0;
+  let carFlapSecured=false;
+  let visionServiceTime=0;
   const worldOrigin=station.position;
   const floor=.012;
   function createFuelDisplay(x:number,z:number,name:string) {
@@ -109,6 +117,17 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
   const carDisplay=createFuelDisplay(ACTIVE_PUMP_X,ACTIVE_PUMP_Z,"pechonimex-corolla-meter");
   const scooterDisplay=createFuelDisplay(PCX_PUMP.x,PCX_PUMP.z,"pechonimex-scooter-meter");
   let loadedVisionCrew=false;
+  async function loadAttendants() {
+    const {scene}=await loader.loadAsync(base+"assets/"+STATION_ATTENDANT_ASSET);
+    if(disposed){disposeScene(scene);return;}
+    attendantSource=scene;
+    for(const side of ["car","scooter"] as const){
+      const worker=mountFuelAttendant(scene,group,side,software);
+      if(!worker)continue;
+      contact.attach(worker.actor,.59,.68);
+      staff[side]=worker;
+    }
+  }
   async function loadCustomer(key: keyof typeof PECHONIMEX_CUSTOMERS, isVision=false) {
     const p = PECHONIMEX_CUSTOMERS[key];
     const { scene, animations } = await loader.loadAsync(base+"assets/testbus/ow/models/"+p.rig+".glb");
@@ -197,7 +216,10 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
     const door=key==="car"?scene.getObjectByName("door_FL")??null:null;
     const unit:ForecourtVehicle={rig,crew:null,seatModel:null,door,doorYaw:door?.rotation.y??0,
       solid,release:typeof release==="function"?release:()=>undefined,plan:null,progress:0,phase:"standing",speed:0,agent:null,identity:isVision?"vision":key,bay};
-    if(isVision){wrapper.visible=false;vision=unit;}else vehicles[key]=unit;
+    if(isVision){
+      visionSaddle=mountVisionFuelSeat(scene,chassis);
+      wrapper.visible=false;vision=unit;
+    }else vehicles[key]=unit;
     void loadCustomer(key,isVision).catch(error => { if (!disposed) console.warn("[saigon] fuel station customer unavailable", key, error); });
     if(departure) {
       const seat=key==="car"?findSeat(chassis,scene,"car"):isVision?visionFuelSeat():pcx?.seat;
@@ -221,9 +243,10 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
     const pose=activeFuelPistol(filler);
     const nozzle=new T.Group();
     nozzle.name="pechonimex-active-fuel-pistol";
-    nozzle.applyMatrix4(pose.matrix);
-    nozzle.userData.spoutTip=pose.tip.toArray();
-    nozzle.userData.hoseSocket=pose.hoseEnd.toArray();
+    const dock=stowedFuelPistol(ACTIVE_PUMP_X,ACTIVE_PUMP_Z,ACTIVE_PUMP_SIDE);
+    nozzle.applyMatrix4(dock.matrix);
+    nozzle.userData.spoutTip=dock.tip.toArray();
+    nozzle.userData.hoseSocket=dock.hoseEnd.toArray();
     nozzle.userData.filler=filler.contact.toArray();
     const parts=makeFuelPistol();
     const rubber=new T.MeshStandardMaterial({color:"#202325",roughness:.78});
@@ -232,17 +255,21 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
     nozzle.add(new T.Mesh(parts.red,painted),new T.Mesh(parts.steel,steel),new T.Mesh(parts.black,rubber));
     const {seat,rim}=fuelFillerParts(filler.contact,filler.normal);
     const outlet=fuelPumpOutlet(ACTIVE_PUMP_X,ACTIVE_PUMP_Z,ACTIVE_PUMP_SIDE);
-    const hosePath=fuelHosePath(outlet,pose,new T.Vector3(ACTIVE_PUMP_SIDE,0,0),true);
+    const hosePath=fuelHosePath(outlet,dock,new T.Vector3(ACTIVE_PUMP_SIDE,0,0),false);
     const hose=new T.Mesh(makeFuelHose(hosePath,software),rubber);
     hose.name="pechonimex-active-fuel-hose";
     hose.userData.start=hosePath[0].toArray();
     hose.userData.end=hosePath.at(-1)!.toArray();
     const fuelFlap=openFuelFlap(filler,group,rubber);
-    if(fuelFlap) group.add(fuelFlap.pocket,fuelFlap.door);
+    if(fuelFlap) {
+      fuelFlap.door.rotation.y=0;
+      fuelFlap.pocket.visible=false;
+      group.add(fuelFlap.pocket,fuelFlap.door);
+    }
     const cap=new T.Mesh(seat,rubber), ring=new T.Mesh(rim,steel);
+    cap.visible=ring.visible=false;
     group.add(nozzle,hose,cap,ring);
-    gun={item:nozzle,hose,initial:pose,flap:fuelFlap,cap,ring,outlet};
-    filling = true;
+    gun={item:nozzle,hose,initial:pose,flap:fuelFlap,cap,ring,outlet,handle:filler.contact.clone().add(new T.Vector3(.014,.025,.06)),last:-1,grip:dock.grip};
     carDisplay.show();
   }
 
@@ -265,33 +292,44 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
     if(patch)patch.visible=t<.26;
   }
 
-  function stow(part:Gun,customer:Customer,unit:ForecourtVehicle,time:number,dt:number) {
-    const t=T.MathUtils.clamp((time-FUEL_STOW_START)/(FUEL_STOW_END-FUEL_STOW_START),0,1);
+  function setCarNozzle(part:Gun, fraction:number) {
+    if(fraction===part.last)return part.grip;
+    part.last=fraction;
+    const t=1-fraction;
     const from=new T.Vector3(),q1=new T.Quaternion(),discard=new T.Vector3();
     const to=from.clone(),q2=q1.clone();
     const dock=stowedFuelPistol(ACTIVE_PUMP_X,ACTIVE_PUMP_Z,ACTIVE_PUMP_SIDE);
     part.initial.matrix.decompose(from,q1,discard);dock.matrix.decompose(to,q2,discard);
-    const off=new T.Vector3(.104,.034,-.008);
-    const grab= Math.min(1,t/.22);
-    const u=fuelSmooth((t-.22)/.78);
-    const p=from.addScaledVector(off,fuelSmooth(grab)).lerp(to,u);
+    const grab= fuelSmooth(t/.22), u=fuelSmooth((t-.22)/.78);
+    const a=new T.Vector3(1,0,0).applyQuaternion(q1);
+    const p=from.addScaledVector(a,.12*grab).lerp(to,u);
     p.z+=.105*Math.sin(u*Math.PI);
-    const q=q1.slerp(q2,u);
-    const pose=fuelPoseFromTransform(p,q);
+    const q=q1.slerp(q2,u), pose=fuelPoseFromTransform(p,q);
     part.item.position.copy(p);part.item.quaternion.copy(q);
-    part.item.userData.stowed=t>=1;
+    part.item.userData.stowed=fraction===0;
+    part.item.userData.spoutTip=pose.tip.toArray();
+    part.item.userData.hoseSocket=pose.hoseEnd.toArray();
     const line=fuelHosePath(part.outlet,pose,new T.Vector3(ACTIVE_PUMP_SIDE,0,0),t<.70);
     part.hose.geometry.dispose();part.hose.geometry=makeFuelHose(line,software);
     part.hose.userData.end=pose.hoseEnd.toArray();
-    const close=fuelSmooth((t-.42)/.37);
-    if(part.flap)part.flap.door.rotation.y=1.44*(1-close);
-    if (close>=1) {
-      if(part.flap){part.flap.pocket.visible=false;unit.rig.chassis.attach(part.flap.door);part.flap=null;}
-      part.cap.visible=part.ring.visible=false;
+    return part.grip=pose.grip;
+  }
+
+  function setCarCap(part:Gun, fraction:number) {
+    if(part.flap) {
+      part.flap.door.rotation.y=1.44*fraction;
+      part.flap.door.userData.openBy=fraction>0?"customer":null;
+      part.flap.pocket.visible=fraction>.12;
     }
-    customer.motion.update(dt,0);
-    customer.actor.rotation.y=Math.atan2(pose.grip.x-customer.actor.position.x,pose.grip.z-customer.actor.position.z);
-    reachForFuelPistol(customer.model,group.localToWorld(pose.grip),Math.sin(Math.PI*T.MathUtils.clamp((t+.23)/1.23,0,1)));
+    part.cap.visible=part.ring.visible=fraction>.25;
+  }
+
+  function customerLidReach(customer:Customer, target:T.Vector3, time:number, service:ReturnType<typeof fuelServiceAt>,step:number) {
+    const opening=time>=service.walk&&time<=service.open;
+    const closing=time>=service.docked&&time<=service.closed;
+    const phase=opening?(time-service.walk)/(service.open-service.walk):closing?(time-service.docked)/(service.closed-service.docked):0;
+    if(opening||closing) faceAndReach(customer,target,.94*Math.sin(Math.PI*phase),step);
+    else customer.motion.update(step,0);
   }
 
   function rollout(kind:FuelVehicle,unit:ForecourtVehicle,dt:number) {
@@ -341,43 +379,61 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
   }
 
   function tickCar(step:number,distance:number) {
-    const car=customers.car, carUnit=vehicles.car;
-    if(!car)return;
-    if(!departure||!carUnit?.crew||!carUnit.door||!gun||!readyWalk){
-      if(distance<54)car.motion.update(step,0);
+    const car=customers.car, unit=vehicles.car, worker=staff.car;
+    if(!worker||!car||!unit?.crew||!unit.door||!gun||!departure||unit.phase==="traffic"||(elapsed===0&&distance>54)) {
+      worker?.pose(distance>70?0:step);
       return;
     }
-    if(ceremony<.01&&distance>47)return;
-    ceremony+=step;
-    if(ceremony<FUEL_STOW_START)walk(car,CAR_TO_NOZZLE,ceremony/FUEL_STOW_START,step);
-    else if(ceremony<=FUEL_STOW_END+step&&gun.item.userData.stowed!==true)stow(gun,car,carUnit,ceremony,step);
-    else if(ceremony<CAR_BOARD_START)walk(car,CAR_TO_DOOR,(ceremony-FUEL_STOW_END)/(CAR_DOOR_START-FUEL_STOW_END),step);
-    if(ceremony>=CAR_DOOR_START&&ceremony<=CAR_ROLL_START+step) {
-      const open=fuelSmooth((ceremony-CAR_DOOR_START)/.60)*(1-fuelSmooth((ceremony-CAR_BOARD_END)/.65));
-      carUnit.door.rotation.y=carUnit.doorYaw-1.05*open;
+    elapsed+=step;
+    const t=fuelServiceAt("corolla",elapsed);
+    carPumping=t.pumped;
+    if(elapsed<t.walk) walk(car,CAR_TO_NOZZLE,elapsed/t.walk,step);
+    if(elapsed<t.closed) {
+      if(elapsed>=t.walk) customerLidReach(car,gun.handle,elapsed,t,step);
+      setCarCap(gun,t.lid);
+      const grip=setCarNozzle(gun,t.pistol);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"corolla":undefined);
+      return;
     }
-    if(ceremony>=CAR_BOARD_START&&!carUnit.rig.root.userData.boarded)board(car,carUnit,(ceremony-CAR_BOARD_START)/(CAR_BOARD_END-CAR_BOARD_START));
-    if(ceremony>=CAR_ROLL_START)rollout("car",carUnit,step);
+    worker.pose(step);
+    if(!carFlapSecured){
+      setCarNozzle(gun,0);setCarCap(gun,0);
+      if(gun.flap) unit.rig.chassis.attach(gun.flap.door);
+      carFlapSecured=true;
+    }
+    const after=elapsed-t.closed;
+    if(after<1.25) walk(car,CAR_TO_DOOR,after/1.25,step);
+    if(after>=1.25&&after<=4) {
+      const open=fuelSmooth((after-1.25)/.60)*(1-fuelSmooth((after-3.24)/.65));
+      unit.door.rotation.y=unit.doorYaw-1.05*open;
+    }
+    if(after>=1.9&&!unit.rig.root.userData.boarded)board(car,unit,(after-1.9)/1.34);
+    if(after>=4){unit.door.rotation.y=unit.doorYaw;rollout("car",unit,step);}
   }
 
   function tickPcx(step:number,distance:number) {
-    const moto=customers.scooter,bike=vehicles.scooter;
-    if(!departure||!moto||!bike?.crew||!pcx)return;
-    if(!fuelVisitComplete("pcx",pcxElapsed)){
-      if(distance<54)moto.motion.update(step,0);
+    const moto=customers.scooter,bike=vehicles.scooter,worker=staff.scooter;
+    if(!departure||!moto||!bike?.crew||!pcx||!worker||bike.phase==="traffic"||(pcxElapsed===0&&distance>54)){
+      if(!visionGesture)worker?.pose(distance>70?0:step);
       return;
     }
-    scooterCeremony+=step;
-    if(scooterCeremony<PCX_FUEL_STOP){walk(moto,PCX_TO_FILLER,scooterCeremony/PCX_FUEL_STOP,step);return;}
-    if(!pcxStowed) {
-      const u=(scooterCeremony-PCX_FUEL_STOP)/(PCX_NOZZLE_DOCKED-PCX_FUEL_STOP);
-      const grip=pcx.finishFuel(u);pcxStowed=u>=1;
-      faceAndReach(moto,grip,.75+.20*fuelSmooth(u),step);
-    } else if(scooterCeremony<PCX_BOARD_START) {
-      walk(moto,SCOOTER_TO_SADDLE,(scooterCeremony-PCX_NOZZLE_DOCKED)/(PCX_BOARD_START-PCX_NOZZLE_DOCKED),step);
+    pcxElapsed+=step;
+    const t=fuelServiceAt("pcx",pcxElapsed);
+    pcxPumping=t.pumped;
+    if(pcxElapsed<t.walk)walk(moto,PCX_TO_FILLER,pcxElapsed/t.walk,step);
+    if(pcxElapsed<t.closed){
+      if(pcxElapsed>=t.walk)customerLidReach(moto,pcx.capGrip,pcxElapsed,t,step);
+      pcx.setCap(t.lid);
+      const grip=pcx.setNozzle(t.pistol);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"pcx":undefined);
+      return;
     }
-    if(scooterCeremony>=PCX_BOARD_START&&!bike.rig.root.userData.boarded)board(moto,bike,(scooterCeremony-PCX_BOARD_START)/(PCX_BOARD_END-PCX_BOARD_START));
-    if(scooterCeremony>=PCX_ROLL_START)rollout("scooter",bike,step);
+    worker.pose(step);
+    pcx.setNozzle(0);pcx.setCap(0);
+    const after=pcxElapsed-t.closed;
+    if(after<1.10)walk(moto,SCOOTER_TO_SADDLE,after/1.10,step);
+    if(after>=1.10&&!bike.rig.root.userData.boarded)board(moto,bike,(after-1.10)/1.30);
+    if(after>=2.8)rollout("scooter",bike,step);
   }
 
   function tickVision(step:number,distance:number){
@@ -389,8 +445,11 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       if(visionCallClock<10)return;
       visionRequested=true;void loadVehicle("scooter",STATION_VISION_ASSET);
     }
-    const unit=vision,moto=visionActor;
-    if(!unit||!moto||!loadedVisionCrew||!unit.crew||unit.phase==="traffic")return;
+    const unit=vision,moto=visionActor,saddle=visionSaddle,worker=staff.scooter;
+    if(!unit||!moto||!saddle||!worker||!loadedVisionCrew||!unit.crew||unit.phase==="traffic"){
+      if(visionGesture)worker?.pose(distance>70?0:step);
+      return;
+    }
     const {bay}=unit;
     if(!visionPath){
       unit.plan=planFuelDeparture(worldOrigin,bay.x,bay.z,departure.traffic.graph.edges.values(),departure.onSurface,bay.width/2);
@@ -405,7 +464,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       if(fuelDepartureBlocked(departure,x,z,-Math.PI/2,bay.length/2,bay.width/2)){
         visionPath=null;return;
       }
-      pcx?.clearPump();visionGesture=mountVisionFuelGesture(group,bay,software);
+
       unit.rig.root.visible=unit.crew.root.visible=true;
       // Only one station rider: remove the left stall's old standing duplicate.
       if(!pcxStandingRetired&&customers.scooter){
@@ -445,33 +504,37 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       board(moto,unit,1-visionParked/1.15);
       return;
     }
-    if(visionParked<3.8){
-      if(moto.boarding){poseFuelBoarding(moto.boarding,unit.seatModel!,0);moto.boarding=null;}
+    if(moto.boarding&&visionServiceTime===0){
+      poseFuelBoarding(moto.boarding,unit.seatModel!,0);
+      moto.boarding=null;
       unit.crew.root.visible=false;
       moto.actor.visible=true;
-      walk(moto,VISION_TO_PUMP,(visionParked-1.15)/2.65,step);return;
     }
-    if(visionParked<4.8){
-      faceAndReach(moto,new T.Vector3(bay.x-.13,.79,bay.z-.19),Math.sin(Math.PI*(visionParked-3.8))*.64,step);
-      unit.rig.root.userData.arrival="reach-at-saddle";
+    const stationPoint=(p:T.Vector3)=>group.worldToLocal(unit.rig.chassis.localToWorld(p.clone()));
+    if(!visionGesture){
+      pcx?.clearPump();
+      visionGesture=mountVisionFuelGesture(group,stationPoint(saddle.fill),software);
+    }
+    visionServiceTime+=step;
+    const t=fuelServiceAt("vision",visionServiceTime);
+    visionElapsed=t.pumped;
+    if(visionServiceTime<t.closed){
+      saddle.setOpen(t.lid);
+      unit.rig.root.userData.saddleOpenedBy=t.lid>0?"customer":null;
+      customerLidReach(moto,stationPoint(saddle.grip),visionServiceTime,t,step);
+      const grip=visionGesture.at(t.pistol);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"vision":undefined);
+      unit.rig.root.userData.arrival=visionServiceTime<t.open?"opening-saddle":
+        visionServiceTime<t.inserted?"drawing-hose":visionServiceTime<t.complete?"fueling":"return-nozzle";
       return;
     }
-    const poseTime=visionParked-4.8;
-    const done=fuelVisitComplete("vision",visionElapsed);
-    if(!done&&poseTime>=.85)visionElapsed+=step;
-    // Count return/mount actions independently from the final metered liter.
-    const u=done?(unit.rig.root.userData.afterFuel=(unit.rig.root.userData.afterFuel??0)+step):0;
-    const grip=visionGesture?.at(done?1-u/.94:poseTime/.85);
-    if(!grip)return;
-    if(u<.96){
-      unit.rig.root.userData.arrival=done?"return-nozzle":"fueling";
-      faceAndReach(moto,grip,.96+.035*Math.sin(.8*poseTime),step);return;
-    }
-    if(u<3.61){
-      walk(moto,VISION_TO_SADDLE,(u-.96)/2.65,step);return;
-    }
-    if(!unit.rig.root.userData.boarded)board(moto,unit,(u-3.61)/1.13);
-    if(u>=5.15)rollout("scooter",unit,step);
+    saddle.setOpen(0);
+    unit.rig.root.userData.saddleOpenedBy=null;
+    visionGesture.at(0);
+    worker.pose(step);
+    const after=visionServiceTime-t.closed;
+    if(!unit.rig.root.userData.boarded)board(moto,unit,after/1.22);
+    if(after>=1.55)rollout("scooter",unit,step);
   }
 
   return {
@@ -479,24 +542,22 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       if (!started && cameraX !== undefined && cameraZ !== undefined &&
           Math.hypot(cameraX-station.position.x,cameraZ-station.position.z)<72) {
         started = true;
+        void loadAttendants().catch(error=>{if(!disposed)console.warn("[saigon] station attendant unavailable",error);});
         void loadVehicle("car", CAR_PATH);
         void loadVehicle("scooter", STATION_PCX_ASSET);
       }
       const step = T.MathUtils.clamp(dt,0,.12);
       const distance = cameraX !== undefined && cameraZ !== undefined
         ? Math.hypot(cameraX-station.position.x,cameraZ-station.position.z) : Infinity;
-      if(filling&&distance<54)elapsed+=step;
-      if(filling&&fuelVisitComplete("corolla",Math.max(0,elapsed-1.9)))readyWalk=true;
-      if(pcx&&distance<54)pcxElapsed+=step;
       tickCar(step,distance);
       tickPcx(step,distance);
       tickVision(step,distance);
-      if(filling){
-        const next=fuelMeterDeciliters("corolla",Math.max(0,elapsed-1.9));
+      if(gun){
+        const next=fuelMeterDeciliters("corolla",carPumping);
         carDisplay.update(next,night);
         group.userData.dispensedLiters=next/10;
       }
-      if(pcx)scooterDisplay.update(visionGesture?fuelMeterDeciliters("vision",visionElapsed):fuelMeterDeciliters("pcx",pcxElapsed),night);
+      if(pcx)scooterDisplay.update(visionGesture?fuelMeterDeciliters("vision",visionElapsed):fuelMeterDeciliters("pcx",pcxPumping),night);
     },
     dispose() {
       disposed = true;
@@ -509,6 +570,11 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
         unit.release();
         if(unit.agent){unit.agent.rig=null;disposeScene(unit.rig.root);unit.rig.root.removeFromParent();}
       }
+      for(const worker of Object.values(staff)) {
+        worker.actor.getObjectByName("saigon-actor-ground-contact")?.removeFromParent();
+        worker.actor.traverse(o=>{if(o instanceof T.SkinnedMesh)o.skeleton.dispose();});
+      }
+      if(attendantSource && Object.keys(staff).length===0)disposeScene(attendantSource);
       disposeScene(group);
       contact.dispose();
       group.removeFromParent();

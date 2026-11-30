@@ -1,18 +1,10 @@
 import * as T from "three";
 
 const point=(x:number,z:number)=>new T.Vector3(x,.013,z);
-export const CAR_TO_NOZZLE = path([[-.06,1.48],[-.16,3.62],[2.57,3.62],[2.57,.10]]);
-export const CAR_TO_DOOR = path([[2.57,.10],[2.59,1.12]]);
-export const PCX_TO_FILLER = path([[-1.10,-.54],[-1.05,.33]]);
-export const SCOOTER_TO_SADDLE = path([[-1.05,.33],[-1.10,.02]]);
-export const VISION_TO_PUMP = path([[-1.1,-.07],[-1.10,-.98],[-2.33,-.98],[-2.37,-.19]]);
-export const VISION_TO_SADDLE = path([[-2.37,-.19],[-2.33,-.98],[-1.10,-.98],[-1.10,-.07]]);
-export const FUEL_STOW_START = 8.7;
-export const FUEL_STOW_END = 10.85;
-export const CAR_DOOR_START = 12.15;
-export const CAR_BOARD_START = 12.9;
-export const CAR_BOARD_END = 14.34;
-export const CAR_ROLL_START = 15.05;
+export const CAR_TO_NOZZLE = path([[-.06,1.48],[-.16,3.62],[2.57,3.62],[2.50,-.10]]);
+export const CAR_TO_DOOR = path([[2.50,-.10],[2.59,1.12]]);
+export const PCX_TO_FILLER = path([[-1.10,-.54],[-1.17,.37]]);
+export const SCOOTER_TO_SADDLE = path([[-1.17,.37],[-1.10,.02]]);
 
 function path(raw:number[][]) {
   const result=new T.CurvePath<T.Vector3>();

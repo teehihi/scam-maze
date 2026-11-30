@@ -92,15 +92,42 @@ describe("direct room entry loading gate", () => {
     expect(peekReadyRoom("low", "en")).not.toBeNull();
   });
 
-  it("stages Continue under the original opaque curtain, lets it adopt the renderer, and fades only once after the exterior frame", async () => {
+  it("keeps the original New Game curtain until the adopted room draws its real viewport", async () => {
     const onEnterChapter = vi.fn(), onStageResume = vi.fn();
+    const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, { getChapter });
+    const flow = (resumeStatus?: RoomEntryStatus) => <ChapterLoadingFlow request={newGame} prepareRoom={room}
+      onStageResume={onStageResume} resumeStatus={resumeStatus} onEnterChapter={onEnterChapter}
+      onBackToMenu={vi.fn()} deps={deps} />;
+    const view = render(flow());
+    await settle();
+    await advance(CHAPTER_LOADING_MIN_DISPLAY_MS + 100);
+    const layer = screen.getByTestId("scene-transition");
+    const chosen = onStageResume.mock.lastCall?.[0];
+    expect(chosen?.origin).toBe("new-game");
+    expect(layer.getAttribute("data-state")).toBe("visible");
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    act(() => { expect(consumeRoomPreload(peekReadyRoom("low", "en")!.engine)).toBe(true); });
+    view.rerender(flow({ phase: "room", error: null }));
+    await advance(20);
+    expect(screen.getByTestId("scene-transition")).toBe(layer);
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    view.rerender(flow({ phase: "ready", error: null }));
+    await advance(0);
+    expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
+  });
+
+  it("stages Continue under one curtain then runs a short, non-interruptible fade after the exterior frame", async () => {
+    Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({
+      matches: false, addEventListener() {}, removeEventListener() {},
+    }) });
+    const onEnterChapter = vi.fn(), onStageResume = vi.fn(), onBackToMenu = vi.fn();
     const request = successfulRequest("continue");
     const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, {
       getChapter,
       save: { ...saved, save: { ...saved.save, progress: { ...saved.save.progress, actions: [] } } },
     });
     const flow = (resumeStatus?: RoomEntryStatus) => <ChapterLoadingFlow request={request} prepareRoom={room}
-      onStageResume={onStageResume} resumeStatus={resumeStatus} onEnterChapter={onEnterChapter} onBackToMenu={() => {}} deps={deps} />;
+      onStageResume={onStageResume} resumeStatus={resumeStatus} onEnterChapter={onEnterChapter} onBackToMenu={onBackToMenu} deps={deps} />;
     const view = render(flow());
     await settle();
     await advance(0);
@@ -116,10 +143,24 @@ describe("direct room entry loading gate", () => {
     expect(screen.getByTestId("scene-transition")).toBe(layer);
     expect(layer.getAttribute("data-state")).toBe("visible");
     expect(onEnterChapter).not.toHaveBeenCalled();
+    expect(screen.getByText("Restoring the street around you")).toBeTruthy();
+    const estimating = screen.getByRole("progressbar");
+    const before = Number(estimating.getAttribute("aria-valuenow"));
+    expect(before).toBeGreaterThanOrEqual(59);
+    expect(estimating.getAttribute("aria-valuetext")).toMatch(/^About/);
+    await advance(1800);
+    expect(Number(estimating.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
+    expect(Number(estimating.getAttribute("aria-valuenow"))).toBeLessThan(100);
 
     view.rerender(flow({ phase: "ready", error: null }));
     await advance(0);
     expect(layer.getAttribute("data-state")).toBe("hidden");
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await advance(339);
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    expect(onBackToMenu).not.toHaveBeenCalled();
+    await advance(1);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
   });
 

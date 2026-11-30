@@ -1,6 +1,5 @@
-// Task list (the task icon on the map, or T): open missions with their steps, then the missions that
-// ended. Same look as the neighborhood quest list. Presentation only; "Track" (or a click on the mission or a sub-task) picks what the
-// tracker and the marker follow.
+// Task list (the map icon or T): show only the next actionable step of each open mission,
+// then the missions that ended. Track selects what the HUD and its marker follow.
 import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, X } from "lucide-react";
@@ -22,51 +21,30 @@ export interface TaskListPanelProps {
   /** The sub-task the tracker shows now (the mission's current step unless the player picked another). */
   trackedStepId?: string | null;
   onTrack: (missionId: string) => void;
-  /** Track one sub-task of a mission (also tracks the mission). */
+  /** Kept for compatible callers; the condensed board only offers mission-level tracking. */
   onTrackStep?: (missionId: string, stepId: string) => void;
   onClose: () => void;
   onHoverSound?: () => void;
 }
 
-const StepRow: React.FC<{ step: MissionStepView; current: boolean; text: Tx; onPick?: () => void; onHoverSound?: () => void }> = ({ step, current, text, onPick, onHoverSound }) => {
+const StepRow: React.FC<{ step: MissionStepView; text: Tx }> = ({ step, text }) => {
   const place = stepPlace(text, step);
   return (
-    <li data-testid={`task-step-${step.id}`} data-state={step.done ? "done" : current ? "current" : "open"} className="flex items-start gap-2.5">
-      {step.done ? (
-        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#6fe0a8]" strokeWidth={3} aria-hidden="true" />
-      ) : current ? (
-        <img src={ICON_QUEST} alt="" width={16} height={16} draggable={false} className="mt-0.5 h-4 w-4 shrink-0" />
-      ) : (
-        <span aria-hidden="true" className="ml-[5px] mr-[3px] mt-[0.45rem] h-1.5 w-1.5 shrink-0 rotate-45 border border-[#b9a5f5]" />
-      )}
+    <li data-testid={`task-step-${step.id}`} data-state="current" className="flex items-start gap-2.5">
+      <img src={ICON_QUEST} alt="" width={16} height={16} draggable={false} className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0">
-        {onPick && !step.done && !current ? (
-          <button
-            type="button"
-            data-testid={`task-step-track-${step.id}`}
-            onClick={onPick}
-            onPointerEnter={onHoverSound}
-            title={text("taskSystem.list.track")}
-            className="block cursor-pointer text-left text-sm leading-snug text-zinc-300 underline decoration-[#b9a5f5]/40 underline-offset-2 outline-none hover:text-[#f3efe4] hover:decoration-[#f3efe4] focus-visible:decoration-[#f3efe4]"
-          >
-            {step.label}
-            {step.optional && <span className="ml-1.5 text-xs font-normal uppercase tracking-[0.1em] text-zinc-500">({text("taskSystem.optional")})</span>}
-          </button>
-        ) : (
-        <p className={`text-sm leading-snug ${step.done ? "text-zinc-500 line-through decoration-zinc-600" : current ? "font-semibold text-[#f3efe4]" : "text-zinc-300"}`}>
-          {step.done && <span className="sr-only">{text("taskSystem.list.done")}: </span>}
-          {current && <span className="sr-only">{text("taskSystem.list.current")}: </span>}
+        <p className="text-sm font-semibold leading-snug text-[#f3efe4]">
+          <span className="sr-only">{text("taskSystem.list.current")}: </span>
           {step.label}
           {step.optional && <span className="ml-1.5 text-xs font-normal uppercase tracking-[0.1em] text-zinc-500">({text("taskSystem.optional")})</span>}
         </p>
-        )}
-        {place && !step.done && <p className="text-xs tracking-[0.04em] text-[#c9bbf7]">{place}</p>}
+        {place && <p className="text-xs tracking-[0.04em] text-[#c9bbf7]">{place}</p>}
       </div>
     </li>
   );
 };
 
-export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, events = [], onRespond, onDecide, trackedId, trackedStepId = null, onTrack, onTrackStep, onClose, onHoverSound }) => {
+export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, events = [], onRespond, onDecide, trackedId, trackedStepId = null, onTrack, onClose, onHoverSound }) => {
   const { t } = useTranslation("chapter1");
   const text = t as unknown as Tx;
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -138,6 +116,7 @@ export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, even
               <ul className="mt-2 space-y-2">
                 {open.map((mission) => {
                   const tracked = mission.id === trackedId;
+                  const trackingCurrent = tracked && (mission.current?.id ?? null) === trackedStepId;
                   return (
                     <li key={mission.id} data-testid={`task-mission-${mission.id}`} className={`rounded border p-3 ${tracked ? "border-[#7654d6]/70 bg-[#1b1830]" : "border-white/10 bg-white/[0.03]"}`}>
                       <div className="flex items-start justify-between gap-3">
@@ -148,7 +127,7 @@ export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, even
                               data-testid={`task-mission-pick-${mission.id}`}
                               onClick={() => onTrack(mission.id)}
                               onPointerEnter={onHoverSound}
-                              disabled={tracked && (mission.current?.id ?? null) === trackedStepId}
+                              disabled={trackingCurrent}
                               className="cursor-pointer text-left uppercase outline-none hover:text-white focus-visible:underline disabled:cursor-default"
                             >
                               {mission.title}
@@ -163,19 +142,16 @@ export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, even
                           type="button"
                           onClick={() => onTrack(mission.id)}
                           onPointerEnter={onHoverSound}
-                          disabled={tracked}
-                          aria-pressed={tracked}
+                          disabled={trackingCurrent}
+                          aria-pressed={trackingCurrent}
                           className="shrink-0 rounded bg-[#7654d6] px-3 py-1 font-menu text-sm font-semibold uppercase tracking-[0.1em] text-white outline-none hover:bg-[#8b6be8] focus-visible:ring-2 focus-visible:ring-[#b9a5f5] disabled:bg-transparent disabled:text-[#c9bbf7] disabled:ring-1 disabled:ring-[#7654d6]/60 cursor-pointer disabled:cursor-default"
                         >
-                          {tracked ? t("taskSystem.list.tracking") : t("taskSystem.list.track")}
+                          {trackingCurrent ? t("taskSystem.list.tracking") : t("taskSystem.list.track")}
                         </button>
                       </div>
-                      <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">{mission.objective}</p>
-                      {mission.steps.length > 0 && (
+                      {mission.current && (
                         <ol className="mt-2.5 space-y-1.5">
-                          {mission.steps.map((step) => (
-                            <StepRow key={step.id} step={step} current={(tracked ? trackedStepId : mission.current?.id) === step.id} text={text} onPick={onTrackStep ? () => onTrackStep(mission.id, step.id) : undefined} onHoverSound={onHoverSound} />
-                          ))}
+                          <StepRow step={mission.current} text={text} />
                         </ol>
                       )}
                     </li>

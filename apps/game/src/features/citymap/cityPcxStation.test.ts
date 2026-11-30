@@ -4,7 +4,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isPcxPumpSocket, mountStationPcx, PCX_ASSET_YAW, PCX_BOARD_START, PCX_NOZZLE_DEPTH, PCX_NOZZLE_DOCKED, pcxSeatRotation, STATION_PCX_ASSET } from "./cityPcxStation";
+import { isPcxPumpSocket, mountStationPcx, PCX_ASSET_YAW, PCX_NOZZLE_DEPTH, pcxSeatRotation, STATION_PCX_ASSET } from "./cityPcxStation";
 
 import { fuelPoseFromTransform, fuelPumpOutlet, pcxFuelHoseCurve } from "./cityFuelNozzle";
 
@@ -12,7 +12,6 @@ afterEach(()=>vi.unstubAllGlobals());
 
 describe("Pechonimex PCX DLX",()=>{
   it("docks the independent fuel nozzle and closes the tunnel lid before mounting",()=>{
-    expect(PCX_NOZZLE_DOCKED).toBeLessThan(PCX_BOARD_START);
     expect(isPcxPumpSocket(-3.72,.07,1)).toBe(true);
     expect(isPcxPumpSocket(-3.72,.07,-1)).toBe(false);
   });
@@ -54,6 +53,9 @@ describe("Pechonimex PCX DLX",()=>{
     expect(pcx.seat.seatSurface.z).toBeLessThan(0);
     expect(pcx.seat.handL!.x).toBeGreaterThan(0);
     const pistol=frame.getObjectByName("pechonimex-pcx-fuel-pistol")!;
+    expect(gasHinge.rotation.x).toBe(0);
+    pcx.setCap(1);
+    pcx.setNozzle(1);
     const [x,y,z]=pistol.userData.filler as number[],[tx,ty,tz]=pistol.userData.spoutTip as number[];
     expect(tx).toBeCloseTo(x,6);
     expect(tz).toBeCloseTo(z,6);
@@ -69,7 +71,8 @@ describe("Pechonimex PCX DLX",()=>{
     expect(hose.getTangent(1).dot(pose.hoseTail)).toBeLessThan(-.999);
     const vertices=hose.getPoints(48);
     expect(vertices.every((p,i)=>i===0||p.x>=vertices[i-1].x-1e-6)).toBe(true);
-    pcx.finishFuel(1);
+    pcx.setNozzle(0);
+    pcx.setCap(0);
     expect(pistol.userData.state).toBe("stowed");
     expect(gasHinge.rotation.x).toBeCloseTo(0,6);
     expect(saddle.quaternion.angleTo(closed)).toBeCloseTo(0,5);

@@ -25,6 +25,7 @@ import { useChapterLoader } from "../../game/loading/useChapterLoader";
 import { useGameLocale } from "../../i18n";
 import { CHAPTER_LOADING_MIN_DISPLAY_MS } from "./loadingHold";
 import { shouldShowLoadingScreen, useMinimumDisplayTime } from "./useMinimumDisplayTime";
+import { useContinueProgress } from "./useContinueProgress";
 
 /** Minimum time the chapter loading screen stays visible, even when the load is instant. */
 export { CHAPTER_LOADING_MIN_DISPLAY_MS };
@@ -43,7 +44,7 @@ interface ChapterLoadingFlowProps {
   hold?: LoadingHold | null;
   /** Direct apartment entry. The one hidden renderer prepared here is adopted by the room page. */
   prepareRoom?: RoomPreloadRequest;
-  /** Continue stages the live page under this curtain and only fades after its saved camera draws. */
+  /** Stage the live room under this curtain and fade only after the actual viewport draws. */
   onStageResume?: (session: ChapterSession | null) => void;
   resumeStatus?: RoomEntryStatus;
 }
@@ -90,33 +91,42 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const needsRoom = Boolean(prepareRoom && session && getChapter(session.chapterId)?.gameplayAvailable);
   const roomReady = Boolean(needsRoom && prepareRoom && preloadStatus === "ready" &&
     peekReadyRoom(prepareRoom.quality, prepareRoom.language));
-  const stageResume = request.kind === "continue" && needsRoom && onStageResume !== undefined;
-  const resumeStaged = stageResume && stagedSession === session;
-  const roomPrepared = roomReady || resumeStaged; // the warm slot is consumed when the staged page adopts it.
+  const stageRoom = needsRoom && onStageResume !== undefined;
+  const roomStaged = stageRoom && stagedSession === session;
+  const roomPrepared = roomReady || roomStaged; // the warm slot is consumed when the staged page adopts it.
   const error = snapshot.error ?? (needsRoom && preloadStatus === "failed" ? getRoomPreloadError() : null) ??
-    (resumeStaged ? resumeStatus?.error ?? null : null);
-  const entryReady = !stageResume || (resumeStaged && resumeStatus?.phase === "ready");
+    (roomStaged ? resumeStatus?.error ?? null : null);
+  const entryReady = !stageRoom || (roomStaged && resumeStatus?.phase === "ready");
+  const ready = session !== null && (!needsRoom || roomPrepared) && entryReady && !error && (hold === null || hold.done);
   const visible = shouldShowLoadingScreen({
-    done: session !== null && (!needsRoom || roomPrepared) && entryReady && !error && (hold === null || hold.done),
+    done: ready,
     minElapsed,
     bypassed: leavingToMenu,
   });
+
+  const showContinueEstimate = request.kind === "continue" && roomEntry && onStageResume !== undefined;
+  const estimate = useContinueProgress(
+    showContinueEstimate && !ready && !error && !leavingToMenu
+      ? resumeStatus?.phase === "street" ? "street" : needsRoom ? "room" : "save"
+      : null,
+    attempt,
+  );
 
   useEffect(() => {
     if (needsRoom && prepareRoom && !leavingToMenu) startRoomPreload(prepareRoom);
   }, [needsRoom, prepareRoom, leavingToMenu, attempt]);
   useEffect(() => {
-    if (!stageResume || !onStageResume || !session || !roomReady || resumeStaged || leavingToMenu) return;
+    if (!stageRoom || !onStageResume || !session || !roomReady || roomStaged || leavingToMenu) return;
     setStagedSession(session);
     onStageResume(session);
-  }, [leavingToMenu, onStageResume, resumeStaged, roomReady, session, stageResume]);
+  }, [leavingToMenu, onStageResume, roomStaged, roomReady, session, stageRoom]);
   useEffect(() => {
     const pose = session?.restored?.pose;
-    if (stageResume && isPlacedPlayerPose(pose) && pose.placement.space === "saigon") {
+    if (stageRoom && request.kind === "continue" && isPlacedPlayerPose(pose) && pose.placement.space === "saigon") {
       // Parallel warm-up uses the same module and furniture promise as the actual exterior attach.
       void import("../chapter1/room/outsideWorld").then(({ prewarmStreetCheckpoint }) => prewarmStreetCheckpoint()).catch(() => {});
     }
-  }, [session, stageResume]);
+  }, [request.kind, session, stageRoom]);
 
   // Normal fade hands the prepared renderer to RoomChapterPage. Other unmounts cancel an
   // outstanding build; never tear down a renderer that already belongs to the chapter.
@@ -167,25 +177,30 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const filesProgress = snapshot.stage === "loading-assets" ? snapshot.progress : snapshot.stage === "ready" ? 1 : null;
   // With extra work the bar is files first, then the scene; the scene's line is shown once the files are in.
   const progress =
-    roomEntry && !error
+    showContinueEstimate && !error
+      ? ready ? 1 : estimate
+      : roomEntry && !error
       ? roomPrepared && entryReady ? 1 : null
       : hold === null || error
         ? filesProgress
         : (filesProgress ?? 0) * FILES_SHARE + Math.min(1, Math.max(0, hold.progress)) * (1 - FILES_SHARE);
-  const stageText = resumeStaged && resumeStatus?.phase === "street"
-    ? t("loading:prologueStreet.world")
+  const stageText = showContinueEstimate
+    ? t(ready ? "loading:resumeScene.ready" : resumeStatus?.phase === "street" ? "loading:resumeScene.street" : "loading:resumeScene.prepare")
     : needsRoom && (!roomPrepared || !entryReady)
     ? t("loading:prologueHome.stage.build")
     : hold !== null && session !== null && !hold.done ? hold.stage : filesStageText;
 
   return (
-    <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50">
+    <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50"
+      durationMs={showContinueEstimate ? 340 : undefined}>
       <LoadingScreen
         eyebrow={eyebrow}
         chapterId={chapter?.id}
         chapterTitle={title}
         subtitle={subtitle}
         loadingStage={stageText}
+        ready={ready && !visible && !leavingToMenu}
+        estimate={showContinueEstimate && !ready && !error}
         progress={progress}
         progressDetail={detail}
         error={error}

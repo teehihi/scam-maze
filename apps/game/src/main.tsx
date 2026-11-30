@@ -5,6 +5,7 @@ import { App } from "./app/App";
 import { loadSettings } from "./app/settingsStorage";
 import { i18n, initI18n } from "./i18n";
 import "./styles/index.css";
+import { registerGameAssetCache } from "./game/loading/gameAssetCache";
 
 const rootElement = document.getElementById("root");
 
@@ -23,6 +24,8 @@ function getBrowserStorage(): Storage | undefined {
 
 // Synchronous init with bundled dictionaries: the first render already uses the stored language.
 initI18n(loadSettings(getBrowserStorage()).language);
+
+registerGameAssetCache();
 
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>

@@ -6,11 +6,6 @@ import type { SeatSpec } from "../testbus/openworld/simulation/vehicleCrew";
 export const STATION_PCX_ASSET = "saigon/scooters/pcx-dlx-station.glb";
 export const PCX_PUMP = {x:-3.72,z:.07,side:1} as const;
 export const isPcxPumpSocket=(x:number,z:number,side:number)=>x===PCX_PUMP.x&&Math.abs(z-PCX_PUMP.z)<1e-5&&side===PCX_PUMP.side;
-export const PCX_FUEL_STOP=1.1;
-export const PCX_NOZZLE_DOCKED=3.15;
-export const PCX_BOARD_START=4.25;
-export const PCX_BOARD_END=5.55;
-export const PCX_ROLL_START=5.95;
 export const PCX_NOZZLE_DEPTH=.036;
 export const PCX_ASSET_YAW=-Math.PI/2;
 const point=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
@@ -64,36 +59,43 @@ export function mountStationPcx(scene:T.Object3D,animations:T.AnimationClip[],ch
   const nozzle=new T.Group();
   nozzle.name="pechonimex-pcx-fuel-pistol";
   nozzle.add(new T.Mesh(shell,red),new T.Mesh(steel,metal),new T.Mesh(black,rubber));
-  nozzle.applyMatrix4(pose.matrix);
+  nozzle.applyMatrix4(dock.matrix);
   nozzle.userData.filler=mouth.toArray();
-  nozzle.userData.spoutTip=pose.tip.toArray();
-  nozzle.userData.state="fueling";
-  const hose = new T.Mesh(makePcxFuelHose(outlet,pose,1,software),rubber);
+  nozzle.userData.spoutTip=dock.tip.toArray();
+  nozzle.userData.state="stowed";
+  const hose = new T.Mesh(makePcxFuelHose(outlet,dock,0,software),rubber);
   hose.name="pechonimex-pcx-fuel-hose";
   const {seat:seal,rim}=fuelFillerParts(mouth,normal);
   const sealMesh=new T.Mesh(seal,rubber), rimMesh=new T.Mesh(rim,metal);
   frame.add(nozzle,hose,sealMesh,rimMesh);
-  hinge.rotation.x=1.19;
 
   const p0=new T.Vector3(), p1=new T.Vector3(), q0=new T.Quaternion(),q1=new T.Quaternion(),scale=new T.Vector3();
   pose.matrix.decompose(p0,q0,scale);dock.matrix.decompose(p1,q1,scale);
-  function finishFuel(fraction:number) {
-    const t=T.MathUtils.clamp(fraction,0,1);
+  let last=-1, currentGrip=dock.grip;
+  function setNozzle(fraction:number) {
+    const n=T.MathUtils.clamp(fraction,0,1);
+    if(n===last)return currentGrip;
+    last=n;
+    const t=1-n;
     const lift=fuelSmooth(t/.25),move=fuelSmooth((t-.25)/.75);
     const p=p0.clone().add(point(0,.126*lift,0)).lerp(p1,move);
-    // At this height avoid dragging the tip/guard through either the dashboard or seat.
     p.z-=.07*Math.sin(move*Math.PI);
     const q=q0.clone().slerp(q1,move);
     const current=fuelPoseFromTransform(p,q);
     nozzle.position.copy(p);nozzle.quaternion.copy(q);
     nozzle.userData.spoutTip=current.tip.toArray();
-    nozzle.userData.state=t>=1?"stowed":"returning";
+    nozzle.userData.state=n===1?"fueling":n===0?"stowed":"moving";
     hose.geometry.dispose();hose.geometry=makePcxFuelHose(outlet,current,1-move,software);
-    const close=fuelSmooth((t-.48)/.36);
-    hinge.rotation.x=1.19*(1-close);
-    sealMesh.visible=rimMesh.visible=close<.98;
-    return current.grip;
+    currentGrip=current.grip;
+    return currentGrip;
   }
+  function setCap(fraction:number) {
+    hinge.rotation.x=1.19*fraction;
+    sealMesh.visible=rimMesh.visible=fraction>.15;
+    hinge.userData.openBy=fraction>0?"customer":null;
+  }
+  setCap(0);
+  const capGrip=frame.worldToLocal(chassis.localToWorld(point(center.x,high.y,center.z-.045)));
 
   // Render wheels on aligned per-wheel axles; the source model is +X forward
   // and its unmodified wheel groups spin about source Z, not world X.
@@ -108,5 +110,5 @@ export function mountStationPcx(scene:T.Object3D,animations:T.AnimationClip[],ch
     return [axle];
   });
 
-  return {seat,wheels,finishFuel,clearPump(){nozzle.visible=hose.visible=false;}};
+  return {seat,wheels,capGrip,setCap,setNozzle,clearPump(){nozzle.visible=hose.visible=false;}};
 }

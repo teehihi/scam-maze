@@ -9,9 +9,11 @@ interface LoadingProgressProps {
   status: string;
   /** Optional secondary detail, for example a file count. */
   detail?: string;
+  ready?: boolean;
+  estimate?: boolean;
 }
 
-export const LoadingProgress: React.FC<LoadingProgressProps> = ({ progress, status, detail }) => {
+export const LoadingProgress: React.FC<LoadingProgressProps> = ({ progress, status, detail, ready = false, estimate = false }) => {
   const determinate = progress !== null && Number.isFinite(progress);
   const percent = determinate ? Math.round(Math.min(Math.max(progress, 0), 1) * 100) : null;
   const { t } = useTranslation("loading");
@@ -19,41 +21,43 @@ export const LoadingProgress: React.FC<LoadingProgressProps> = ({ progress, stat
   const percentText = percent === null ? null : formatPercent(locale, percent / 100);
 
   return (
-    <div className="w-full space-y-2.5">
+    <div className="w-full space-y-3">
+      <div className="flex min-h-6 items-center justify-between gap-4 font-menu">
+        <p className="flex min-w-0 items-start gap-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-zinc-200 sm:text-sm" aria-live="polite">
+          <span className="mt-[.35em] h-1.5 w-1.5 shrink-0 rounded-full bg-[#b49bef] shadow-[0_0_10px_#936be8]" aria-hidden="true" />
+          <span>
+            {status}
+            {detail && <span className="ml-2 font-medium normal-case tracking-normal text-zinc-400">· {detail}</span>}
+          </span>
+        </p>
+        {percentText !== null && (
+          <span className="shrink-0 text-lg font-bold tabular-nums leading-none text-[#f3efe4]" aria-hidden="true">
+            {percentText}
+          </span>
+        )}
+      </div>
+
       <div
         role="progressbar"
         aria-label={t("progressLabel")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent ?? undefined}
-        aria-valuetext={percentText ?? status}
-        aria-busy={percent === null || percent < 100}
+        aria-valuetext={percentText === null ? status : estimate ? t("estimatedPercent", {percent: percentText}) : percentText}
+        aria-busy={!ready && (percent === null || percent < 100)}
         data-state={determinate ? "determinate" : "indeterminate"}
-        className="relative h-1 w-full overflow-hidden bg-[#f7f5ff]/10"
+        className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#c4b0ef]/20"
       >
-        {determinate ? (
-          <div
-            className="h-full bg-gradient-to-r from-[#7654d6] to-[#f3efe4] shadow-[0_0_12px_rgba(118,84,214,0.8)] motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out"
-            style={{ width: `${percent}%` }}
-          />
-        ) : (
+        <div
+          className="absolute inset-0 origin-left rounded-full bg-gradient-to-r from-[#7654d6] to-[#e2d8fb] motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
+          style={{ transform: `scaleX(${(percent ?? 0) / 100})` }}
+        />
+        {!determinate && (
           <>
-            {/* Moving segment for motion-tolerant users; a static dim bar otherwise. */}
-            <div className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-[#b9a5f5] to-transparent motion-safe:animate-loading-sweep motion-reduce:hidden" />
+            {/* Only the small moving segment animates; the artwork is a static image. */}
+            <div className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-[#cdb8ff] to-transparent motion-safe:animate-loading-sweep motion-reduce:hidden" />
             <div className="absolute inset-0 hidden rounded-full bg-[#7654d6]/45 motion-reduce:block" />
           </>
-        )}
-      </div>
-
-      <div className="flex items-baseline justify-between gap-4 font-menu">
-        <p className="min-w-0 truncate text-sm font-semibold uppercase tracking-[0.18em] text-zinc-200" aria-live="polite">
-          {status}
-          {detail && <span className="ml-2 font-medium normal-case tracking-normal text-zinc-400">· {detail}</span>}
-        </p>
-        {percentText !== null && (
-          <span className="shrink-0 text-2xl font-bold tabular-nums leading-none text-[#f3efe4]" aria-hidden="true">
-            {percentText}
-          </span>
         )}
       </div>
     </div>

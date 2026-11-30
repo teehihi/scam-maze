@@ -122,7 +122,7 @@ describe("RoomChapterLayer with a running world clock", () => {
     expect(within(card).getByText("Someone asks for help.")).toBeTruthy();
     // Time cost is shown as a fact, no response is marked right or wrong.
     expect(within(card).getByText("Help now (30 min)")).toBeTruthy();
-    expect(within(planner).getByTestId("task-mission-test.deadline").textContent).toContain("Finish the test goal");
+    expect(within(planner).getByTestId("task-mission-test.deadline").textContent).toContain("A test goal");
 
     // Postpone keeps it pending.
     fireEvent.click(within(card).getByTestId("task-response-test.offer-later"));

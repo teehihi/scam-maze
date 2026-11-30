@@ -9,8 +9,8 @@ import type { ScenarioDefinition } from "../../../game/narrative/types";
 import { useChapterState } from "../useChapterState";
 import { pendingIncomingCaller } from "./incomingCall";
 
-/** Short natural pause between entering play and the first incoming ring. */
-export const INCOMING_RING_DELAY_MS = 2500;
+/** Leave a quiet beat before the next story event rings. */
+export const INCOMING_RING_DELAY_MS = 4500;
 /** How long the phone rings before the call counts as missed. */
 export const INCOMING_RING_TIMEOUT_MS = 30_000;
 

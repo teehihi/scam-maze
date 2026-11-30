@@ -169,6 +169,8 @@ export function useOutsideWorld(
             }
             return {
               ready: true,
+              // Live HUD updates must not reopen the entry curtain after checkpoint restoration.
+              resumeSettled: prev.resumeSettled,
               outdoors,
               prompt,
               canFastForwardRide: outdoors && canFastForwardRide,

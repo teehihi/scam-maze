@@ -1,6 +1,5 @@
 import * as T from "three";
-import { fuelHosePath, fuelPistolPose, fuelPoseFromTransform, fuelPumpOutlet, makeFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
-import { fuelSmooth } from "./cityFuelBoarding";
+import { fuelPistolPose, fuelPoseFromTransform, fuelPumpOutlet, makePcxFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
 import { PCX_PUMP } from "./cityPcxStation";
 import type { SeatSpec } from "../testbus/openworld/simulation/vehicleCrew";
 
@@ -33,14 +32,12 @@ export function visionArrival(bay:{x:number;z:number},laneZ:number,entryX:number
   return path;
 }
 
-/** Vision has a baked closed saddle. Stage the pump beside it without clipping a
- * pretend opening into the mesh; the actor performs the reach and refuel mime. */
-export function mountVisionFuelGesture(frame:T.Object3D,bay:{x:number;z:number},software:boolean) {
+/** Put the spout inside the opened saddle area without inventing a fuel cap. */
+export function mountVisionFuelGesture(frame:T.Object3D,mouth:T.Vector3,software:boolean) {
   const pump=PCX_PUMP;
-  const target=fuelPistolPose(p(bay.x-.19,.745,bay.z-.23),Math.PI,.98);
+  const target=fuelPistolPose(mouth,Math.PI,Math.PI/2);
   const dock=stowedFuelPistol(pump.x,pump.z,pump.side);
   const outlet=fuelPumpOutlet(pump.x,pump.z,pump.side);
-  const normal=p(pump.side,0,0);
   const {red,black,steel}=makeFuelPistol();
   const metal=new T.MeshStandardMaterial({color:"#abb6bb",metalness:.59,roughness:.39});
   const rubber=new T.MeshStandardMaterial({color:"#242729",roughness:.79});
@@ -49,7 +46,7 @@ export function mountVisionFuelGesture(frame:T.Object3D,bay:{x:number;z:number},
   nozzle.name="pechonimex-vision-fuel-pistol";
   nozzle.add(new T.Mesh(red,shell),new T.Mesh(steel,metal),new T.Mesh(black,rubber));
   nozzle.applyMatrix4(dock.matrix);
-  const hose=new T.Mesh(makeFuelHose(fuelHosePath(outlet,dock,normal,false),software),rubber);
+  const hose=new T.Mesh(makePcxFuelHose(outlet,dock,0,software),rubber);
   hose.name="pechonimex-vision-fuel-hose";
   frame.add(nozzle,hose);
   const a=new T.Vector3(),b=new T.Vector3(),qa=new T.Quaternion(),qb=new T.Quaternion(),scale=new T.Vector3();
@@ -57,7 +54,7 @@ export function mountVisionFuelGesture(frame:T.Object3D,bay:{x:number;z:number},
   let previous=-1;
   return {
     at(fraction:number) {
-      const u=fuelSmooth(fraction);
+      const u=T.MathUtils.clamp(fraction,0,1);
       const v=a.clone().lerp(b,u);v.y+=.12*Math.sin(Math.PI*u);
       const q=qa.clone().slerp(qb,u);
       const now=fuelPoseFromTransform(v,q);
@@ -65,7 +62,7 @@ export function mountVisionFuelGesture(frame:T.Object3D,bay:{x:number;z:number},
         previous=u;
         nozzle.position.copy(v);nozzle.quaternion.copy(q);
         nozzle.userData.activeFraction=u;
-        hose.geometry.dispose();hose.geometry=makeFuelHose(fuelHosePath(outlet,now,normal,u>.34),software);
+        hose.geometry.dispose();hose.geometry=makePcxFuelHose(outlet,now,u,software);
       }
       return now.grip;
     },
