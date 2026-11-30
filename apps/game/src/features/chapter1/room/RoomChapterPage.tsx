@@ -12,6 +12,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChapterTimeline } from "../world/chapterTimeline";
 import { useTranslation } from "react-i18next";
+import { prefetchStreetStarter } from "../../../game/loading/gameAssetCache";
 import { LoadingScreen } from "../../../components/ui/LoadingScreen";
 import { AssetLoadError, createLoadingError, type LoadingError } from "../../../game/loading/loadingErrors";
 import type { GameSettings } from "@scammaze/shared-types";
@@ -73,6 +74,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const [entryError, setEntryError] = useState<LoadingError | null>(null);
   const [entryAttempt, setEntryAttempt] = useState(0);
   const { t: tLoading } = useTranslation("loading");
+  const [introFinished, setIntroFinished] = useState(false);
+  const finishIntro = useCallback(() => setIntroFinished(true), []);
   const [roomUI, setRoomUI] = useState<RoomUI | null>(null);
   const [paused, setPaused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -97,9 +100,12 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const savedPose = session.origin === "saved-game" && isPlacedPlayerPose(session.restored?.pose)
     ? session.restored.pose : undefined;
   const outsidePose = savedPose?.placement.space === "saigon" ? savedPose : undefined;
+  // An outdoor checkpoint keeps its existing fast path under the curtain.
+  // For indoor entry let the initial room/intro finish before constructing the exterior.
+  const roomStarted = !entryCurtain && engineReady && introFinished && !!roomUI?.started;
   const outside = useOutsideWorld(
     roomEngine,
-    true,
+    Boolean(outsidePose) || roomStarted,
     storyContext,
     (event) => bridge.transit(event),
     (npcId, replyId) => bridge.storyReply(npcId, replyId),
@@ -136,11 +142,11 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
       };
       // The exterior host itself waits after applying the saved street camera. For an indoor save,
       // the first live frame at the actual restored angle is enough.
-      if (entryCurtain && !outsidePose && engine.waitForCheckpointFrame) {
+      if (!outsidePose && engine.waitForCheckpointFrame) {
         void engine.waitForCheckpointFrame().then(publishReady);
       } else publishReady();
     },
-    [bridge, entryCurtain, outsidePose, savedPose],
+    [bridge, outsidePose, savedPose],
   );
 
   const handleEntryError = useCallback((error: unknown) => {
@@ -154,6 +160,13 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   }, [entryCurtain, soundOn, engineReady]);
 
   const playing = !entryCurtain && readyToPlay && !!roomUI?.started && !roomUI.ended;
+
+  useEffect(() => {
+    if (!roomStarted || outsidePose || paused) return;
+    const scope = new AbortController();
+    void prefetchStreetStarter(scope.signal);
+    return () => scope.abort();
+  }, [roomStarted, outsidePose, paused]);
 
   const openPause = useCallback(() => {
     dogPaused.current = true;
@@ -247,6 +260,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               outsideRadar={outside.radar ?? null}
               outsideDog={outside.dog ?? null}
               hideHud={inStreetDialogue}
+              onIntroBegin={finishIntro}
               onStoryContext={setStoryContext}
             />
           }

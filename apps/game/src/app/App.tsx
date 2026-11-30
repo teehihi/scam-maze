@@ -2,9 +2,6 @@ import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallbac
 import { useTranslation } from "react-i18next";
 import { GameCanvas } from "../game/core/GameCanvas";
 import { MainMenuOverlay } from "../features/menu/MainMenuOverlay";
-import { TestMovePage } from "../features/testmove";
-import { UEHPage } from "../features/ueh";
-import { HuePage } from "../features/hue";
 import { MenuStartupLoading } from "../features/loading/MenuStartupLoading";
 import { ChapterLoadingFlow } from "../features/loading/ChapterLoadingFlow";
 import { ChapterPlaceholder } from "../features/chapter/ChapterPlaceholder";
@@ -23,6 +20,11 @@ import { createLocalStorageSaveSource } from "../game/saves/saveGame";
 import type { GameSettings } from "@scammaze/shared-types";
 import { applyLocale, i18n } from "../i18n";
 import { loadSettings, saveSettings } from "./settingsStorage";
+
+// Standalone playgrounds and map previews must not ride along with the menu or Chapter 1.
+const TestMovePage = lazy(() => import("../features/testmove").then((module) => ({ default: module.TestMovePage })));
+const UEHPage = lazy(() => import("../features/ueh").then((module) => ({ default: module.UEHPage })));
+const HuePage = lazy(() => import("../features/hue").then((module) => ({ default: module.HuePage })));
 
 // The Mekong world is large (its own procedural builders plus the ambient-occlusion pass), so it
 // is only downloaded when someone opens /mientay; the menu does not pay for it.
@@ -254,9 +256,9 @@ export const App: React.FC = () => {
     setContinueAvailability(readSavedContinueAvailability());
   }, []);
 
-  // Gapless Seamless Dual-Layer Web Audio Engine (BGM + Street Ambient + SFX)
-  const resumeUnderCurtain = screen.kind === "chapter-loading" && screen.request.kind === "continue";
-  const roomSession = screen.kind === "chapter" ? screen.session : resumeUnderCurtain ? stagedResume : null;
+  // Keep the same live room mounted through the original curtain for New Game and Continue.
+  const roomUnderCurtain = screen.kind === "chapter-loading" && !prologueRequested;
+  const roomSession = screen.kind === "chapter" ? screen.session : roomUnderCurtain ? stagedResume : null;
   const audioContextRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
   const musicGainRef = useRef<GainNode | null>(null);
@@ -564,30 +566,27 @@ export const App: React.FC = () => {
   // Route: /testmove -> 3D First Person Movement & Combat Testing Playground
   if (route === "testmove") {
     return (
-      <TestMovePage
-        settings={settings}
-        onBackToMenu={() => navigateTo("menu")}
-      />
+      <Suspense fallback={<div className="h-screen w-screen bg-[#13111f]" aria-busy="true" />}>
+        <TestMovePage settings={settings} onBackToMenu={() => navigateTo("menu")} />
+      </Suspense>
     );
   }
 
   // Route: /UEH or /ueh -> Procedural 3D UEH Campus with First-Person Arms Viewmodel
   if (route === "ueh") {
     return (
-      <UEHPage
-        settings={settings}
-        onBackToMenu={() => navigateTo("menu")}
-      />
+      <Suspense fallback={<div className="h-screen w-screen bg-[#171a24]" aria-busy="true" />}>
+        <UEHPage settings={settings} onBackToMenu={() => navigateTo("menu")} />
+      </Suspense>
     );
   }
 
   // Route: /hue or /HUE -> Procedural 3D Huáº¿ Heritage World (Cá»‘ ÄÃ´ Huáº¿)
   if (route === "hue") {
     return (
-      <HuePage
-        settings={settings}
-        onBackToMenu={() => navigateTo("menu")}
-      />
+      <Suspense fallback={<div className="h-screen w-screen bg-[#0b0e0c]" aria-busy="true" />}>
+        <HuePage settings={settings} onBackToMenu={() => navigateTo("menu")} />
+      </Suspense>
     );
   }
 
@@ -689,7 +688,7 @@ export const App: React.FC = () => {
           hold={loadingHold}
           prepareRoom={prologueRequested ? undefined : roomPreloadRequest}
           request={screen.request}
-          onStageResume={resumeUnderCurtain ? stageResume : undefined}
+          onStageResume={roomUnderCurtain ? stageResume : undefined}
           resumeStatus={resumeEntryStatus}
           onEnterChapter={handleEnterChapter}
           onBackToMenu={handleReturnToMenu}
@@ -703,8 +702,8 @@ export const App: React.FC = () => {
             <Suspense fallback={<div className="h-full w-full bg-black" aria-busy="true" />}>
               <RoomChapterPage
                 session={roomSession}
-                entryCurtain={resumeUnderCurtain}
-                onEntryStatus={resumeUnderCurtain ? setResumeEntryStatus : undefined}
+                entryCurtain={roomUnderCurtain}
+                onEntryStatus={roomUnderCurtain ? setResumeEntryStatus : undefined}
                 settings={settings}
                 onUpdateSettings={handleUpdateSettings}
                 onHoverSound={playHoverSound}

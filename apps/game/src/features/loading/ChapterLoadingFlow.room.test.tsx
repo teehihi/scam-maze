@@ -92,6 +92,30 @@ describe("direct room entry loading gate", () => {
     expect(peekReadyRoom("low", "en")).not.toBeNull();
   });
 
+  it("keeps the original New Game curtain until the adopted room draws its real viewport", async () => {
+    const onEnterChapter = vi.fn(), onStageResume = vi.fn();
+    const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, { getChapter });
+    const flow = (resumeStatus?: RoomEntryStatus) => <ChapterLoadingFlow request={newGame} prepareRoom={room}
+      onStageResume={onStageResume} resumeStatus={resumeStatus} onEnterChapter={onEnterChapter}
+      onBackToMenu={vi.fn()} deps={deps} />;
+    const view = render(flow());
+    await settle();
+    await advance(CHAPTER_LOADING_MIN_DISPLAY_MS + 100);
+    const layer = screen.getByTestId("scene-transition");
+    const chosen = onStageResume.mock.lastCall?.[0];
+    expect(chosen?.origin).toBe("new-game");
+    expect(layer.getAttribute("data-state")).toBe("visible");
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    act(() => { expect(consumeRoomPreload(peekReadyRoom("low", "en")!.engine)).toBe(true); });
+    view.rerender(flow({ phase: "room", error: null }));
+    await advance(20);
+    expect(screen.getByTestId("scene-transition")).toBe(layer);
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    view.rerender(flow({ phase: "ready", error: null }));
+    await advance(0);
+    expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
+  });
+
   it("stages Continue under one curtain then runs a short, non-interruptible fade after the exterior frame", async () => {
     Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({
       matches: false, addEventListener() {}, removeEventListener() {},

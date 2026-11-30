@@ -44,7 +44,7 @@ interface ChapterLoadingFlowProps {
   hold?: LoadingHold | null;
   /** Direct apartment entry. The one hidden renderer prepared here is adopted by the room page. */
   prepareRoom?: RoomPreloadRequest;
-  /** Continue stages the live page under this curtain and only fades after its saved camera draws. */
+  /** Stage the live room under this curtain and fade only after the actual viewport draws. */
   onStageResume?: (session: ChapterSession | null) => void;
   resumeStatus?: RoomEntryStatus;
 }
@@ -91,12 +91,12 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const needsRoom = Boolean(prepareRoom && session && getChapter(session.chapterId)?.gameplayAvailable);
   const roomReady = Boolean(needsRoom && prepareRoom && preloadStatus === "ready" &&
     peekReadyRoom(prepareRoom.quality, prepareRoom.language));
-  const stageResume = request.kind === "continue" && needsRoom && onStageResume !== undefined;
-  const resumeStaged = stageResume && stagedSession === session;
-  const roomPrepared = roomReady || resumeStaged; // the warm slot is consumed when the staged page adopts it.
+  const stageRoom = needsRoom && onStageResume !== undefined;
+  const roomStaged = stageRoom && stagedSession === session;
+  const roomPrepared = roomReady || roomStaged; // the warm slot is consumed when the staged page adopts it.
   const error = snapshot.error ?? (needsRoom && preloadStatus === "failed" ? getRoomPreloadError() : null) ??
-    (resumeStaged ? resumeStatus?.error ?? null : null);
-  const entryReady = !stageResume || (resumeStaged && resumeStatus?.phase === "ready");
+    (roomStaged ? resumeStatus?.error ?? null : null);
+  const entryReady = !stageRoom || (roomStaged && resumeStatus?.phase === "ready");
   const ready = session !== null && (!needsRoom || roomPrepared) && entryReady && !error && (hold === null || hold.done);
   const visible = shouldShowLoadingScreen({
     done: ready,
@@ -116,17 +116,17 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
     if (needsRoom && prepareRoom && !leavingToMenu) startRoomPreload(prepareRoom);
   }, [needsRoom, prepareRoom, leavingToMenu, attempt]);
   useEffect(() => {
-    if (!stageResume || !onStageResume || !session || !roomReady || resumeStaged || leavingToMenu) return;
+    if (!stageRoom || !onStageResume || !session || !roomReady || roomStaged || leavingToMenu) return;
     setStagedSession(session);
     onStageResume(session);
-  }, [leavingToMenu, onStageResume, resumeStaged, roomReady, session, stageResume]);
+  }, [leavingToMenu, onStageResume, roomStaged, roomReady, session, stageRoom]);
   useEffect(() => {
     const pose = session?.restored?.pose;
-    if (stageResume && isPlacedPlayerPose(pose) && pose.placement.space === "saigon") {
+    if (stageRoom && request.kind === "continue" && isPlacedPlayerPose(pose) && pose.placement.space === "saigon") {
       // Parallel warm-up uses the same module and furniture promise as the actual exterior attach.
       void import("../chapter1/room/outsideWorld").then(({ prewarmStreetCheckpoint }) => prewarmStreetCheckpoint()).catch(() => {});
     }
-  }, [session, stageResume]);
+  }, [request.kind, session, stageRoom]);
 
   // Normal fade hands the prepared renderer to RoomChapterPage. Other unmounts cancel an
   // outstanding build; never tear down a renderer that already belongs to the chapter.
@@ -184,7 +184,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
       : hold === null || error
         ? filesProgress
         : (filesProgress ?? 0) * FILES_SHARE + Math.min(1, Math.max(0, hold.progress)) * (1 - FILES_SHARE);
-  const stageText = stageResume
+  const stageText = showContinueEstimate
     ? t(ready ? "loading:resumeScene.ready" : resumeStatus?.phase === "street" ? "loading:resumeScene.street" : "loading:resumeScene.prepare")
     : needsRoom && (!roomPrepared || !entryReady)
     ? t("loading:prologueHome.stage.build")
@@ -192,7 +192,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
 
   return (
     <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50"
-      durationMs={stageResume ? 340 : undefined}>
+      durationMs={showContinueEstimate ? 340 : undefined}>
       <LoadingScreen
         eyebrow={eyebrow}
         chapterId={chapter?.id}

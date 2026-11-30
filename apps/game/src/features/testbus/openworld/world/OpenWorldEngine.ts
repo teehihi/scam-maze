@@ -1034,34 +1034,45 @@ export class OpenWorldEngine {
       b.group.visible = true;
       b.far.visible = true;
     });
-    const firstPane = this.apartment.glassPanes[0];
-    const savedPaneMat = firstPane?.material;
-    if (firstPane) firstPane.material = this.exteriorGlassMat;
-    this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-    if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-    this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-    // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
-    this.roomLightsGroup.visible = false;
-    if (firstPane) firstPane.material = this.exteriorGlassMat;
-    this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-    // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
-    // the first shadow refresh on the street does not link them on demand.
-    for (const lightsOn of [false, true]) {
-      this.roomLightsGroup.visible = lightsOn;
+    if (external) {
+      // Chapter 1 already renders its own Room 6.07; the detached room and its light
+      // set never appear here. Prepare just the exterior's actual shader variants.
+      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
       this.renderer.shadowMap.needsUpdate = true;
       this.renderer.setRenderTarget(this.warmupRT);
       this.renderer.render(this.scene, this.warmupCam);
       this.renderer.setRenderTarget(null);
+      this.renderer.shadowMap.needsUpdate = true;
+    } else {
+      const firstPane = this.apartment.glassPanes[0];
+      const savedPaneMat = firstPane?.material;
+      if (firstPane) firstPane.material = this.exteriorGlassMat;
+      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+      if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+      // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
+      this.roomLightsGroup.visible = false;
+      if (firstPane) firstPane.material = this.exteriorGlassMat;
+      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+      // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
+      // the first shadow refresh on the street does not link them on demand.
+      for (const lightsOn of [false, true]) {
+        this.roomLightsGroup.visible = lightsOn;
+        this.renderer.shadowMap.needsUpdate = true;
+        this.renderer.setRenderTarget(this.warmupRT);
+        this.renderer.render(this.scene, this.warmupCam);
+        this.renderer.setRenderTarget(null);
+      }
+      this.renderer.shadowMap.needsUpdate = true;
+      if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+      this.roomLightsGroup.visible = true;
     }
-    this.renderer.shadowMap.needsUpdate = true;
-    if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-    this.roomLightsGroup.visible = true;
 
     // 3. Synchronously pre-upload ALL Room 6.07 textures at boot, AND enqueue ALL exterior CanvasTextures/maps
     // into texWarmupQueue so they drain smoothly into VRAM (2/frame, <0.4ms) while player is still inside Room 6.07!
     const texKeys = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "alphaMap", "aoMap"] as const;
     const uploadedTex = new Set<T.Texture>();
-    this.apartment.root.traverse((obj) => {
+    if (!external) this.apartment.root.traverse((obj) => {
       if (obj instanceof T.Mesh && obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of mats) {
