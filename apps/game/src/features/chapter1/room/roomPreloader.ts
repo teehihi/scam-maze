@@ -8,6 +8,8 @@
  * starts the loop. An engine that nobody adopts is disposed. Nothing here touches story state.
  */
 import { setTranslator } from "../../roomv2/game/strings";
+import { AssetLoadError, createLoadingError, type LoadingError } from "../../../game/loading/loadingErrors";
+import { waitForRoomEntry } from "../../roomv2/game/roomEntryTimeout";
 import type { Engine } from "../../roomv2/game/engine";
 import { RoomStoryBridge } from "./roomStoryBridge";
 
@@ -39,6 +41,9 @@ export function roomPreloadKey(quality: RoomPreloadQuality, language: string): s
 let status: RoomPreloadStatus = "idle";
 let slot: Slot | null = null;
 let buildingKey: string | null = null;
+let building: Slot | null = null;
+let buildAbort: AbortController | null = null;
+let preloadError: LoadingError | null = null;
 /** Bumped by every start and discard; a build that finishes under an older token is thrown away. */
 let token = 0;
 const listeners = new Set<() => void>();
@@ -51,6 +56,10 @@ function setStatus(next: RoomPreloadStatus): void {
 
 export function getRoomPreloadStatus(): RoomPreloadStatus {
   return status;
+}
+
+export function getRoomPreloadError(): LoadingError | null {
+  return preloadError;
 }
 
 export function subscribeRoomPreload(listener: () => void): () => void {
@@ -107,46 +116,53 @@ export function startRoomPreload(request: RoomPreloadRequest): void {
   const mine = ++token;
   buildingKey = key;
   setStatus("building");
-  void build(request, key, mine);
+  const controller = new AbortController();
+  buildAbort = controller;
+  void build(request, key, mine, controller);
 }
 
-async function build(request: RoomPreloadRequest, key: string, mine: number): Promise<void> {
+async function build(request: RoomPreloadRequest, key: string, mine: number, controller: AbortController): Promise<void> {
+  let phase: "network" | "webgl-init" = "network";
   let host: HTMLElement | null = null;
-  let engine: Engine | null = null;
   try {
-    // The chapter page, its layer and the room page are code chunks too: fetching them now means the
-    // click only mounts them (the same dynamic imports App and RoomChapterPage use, so nothing loads twice).
-    const [{ Engine: EngineClass }] = await Promise.all([
-      import("../../roomv2/game/engine"),
-      import("./RoomChapterPage"),
-      import("../../roomv2"),
-    ]);
-    if (mine !== token) return;
-    host = createHost();
-    setTranslator(request.translate);
-    const bridge = new RoomStoryBridge();
-    engine = new EngineClass(host, () => undefined, request.quality, { standby: true, story: bridge });
-    bridge.commands = engine;
-    await engine.warmed;
-    if (mine !== token) {
-      engine.dispose();
-      host.remove();
-      return;
-    }
-    slot = { engine, bridge, host, key };
+    const work = async () => {
+      // Fetch the same code chunks as the chapter page, then build only the standby room.
+      const [{ Engine: EngineClass }] = await Promise.all([
+        import("../../roomv2/game/engine"),
+        import("./RoomChapterPage"),
+        import("../../roomv2"),
+      ]);
+      if (mine !== token || controller.signal.aborted) return;
+      phase = "webgl-init";
+      host = createHost();
+      setTranslator(request.translate);
+      const bridge = new RoomStoryBridge();
+      const engine = new EngineClass(host, () => undefined, request.quality, { standby: true, prepareEntry: true, story: bridge });
+      bridge.commands = engine;
+      const pending = { engine, bridge, host, key };
+      building = pending;
+      await engine.warmed;
+      return pending;
+    };
+    const prepared = await waitForRoomEntry(work(), controller.signal);
+    if (!prepared || mine !== token) return;
+    building = null;
+    buildAbort = null;
+    buildingKey = null;
+    slot = prepared;
     setStatus("ready");
   } catch (error) {
+    if (mine !== token) return;
     console.error(error);
-    try {
-      engine?.dispose();
-    } catch {
-      /* already broken */
-    }
-    host?.remove();
-    if (mine === token) {
-      buildingKey = null;
-      setStatus("failed");
-    }
+    controller.abort();
+    disposeSlot(building);
+    (host as HTMLElement | null)?.remove();
+    building = null;
+    buildAbort = null;
+    buildingKey = null;
+    preloadError = createLoadingError(error instanceof AssetLoadError ? error.code : phase,
+      error instanceof Error ? error.message : undefined);
+    setStatus("failed");
   }
 }
 
@@ -171,13 +187,22 @@ export function consumeRoomPreload(engine: Engine): boolean {
 export function discardRoomPreload(): void {
   token += 1;
   const old = slot;
+  const pending = building;
+  buildAbort?.abort();
+  buildAbort = null;
+  building = null;
+  preloadError = null;
   slot = null;
   buildingKey = null;
   disposeSlot(old);
+  disposeSlot(pending);
   setStatus("idle");
 }
 
 /** Forgets a failed attempt, so the next start tries again. */
 export function resetFailedRoomPreload(): void {
-  if (status === "failed") setStatus("idle");
+  if (status === "failed") {
+    preloadError = null;
+    setStatus("idle");
+  }
 }

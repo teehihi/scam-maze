@@ -18,6 +18,7 @@ import type { KeyPressKind } from './audio';
 import { dropMaskCanvas, paintDropMask, canvas, toTex } from './textures';
 import { projectCornersToViewport, projectPointToViewport, placeTaskMarker, cornersChanged, anchorMoved, ANCHOR_TOLERANCE_PX, type ScreenCornersPx, type ScreenDeviceId } from './screenProjection';
 import { pickHoverId, laptopInteractRoute, inspectDurationSec } from './storyInteract';
+import { AssetLoadError } from '../../../game/loading/loadingErrors';
 import { formatClock, setGameElapsedSeconds } from '../../../game/clock/gameClock';
 import { DOOR_OPEN_AT_S, entranceFrame, HANDOFF } from './entranceShot';
 import { isRoomPropId, type RoomOptions, type RoomStoryCommands, type TaskMarker } from './outside';
@@ -368,28 +369,61 @@ export class Engine implements RoomStoryCommands {
    */
   private prepare() {
     this.updateEnv();
-    // Nothing plays while the room waits: the audio context stays suspended until `goLive`/`activate`.
+    // Nothing plays while the room waits: the audio context stays suspended until it goes live.
     this.audio.suspend();
-    this.warmed = (async () => {
-      // compileAsync can stall (hidden tab, no parallel-compile support); the warm frame below then compiles what is left.
-      try {
-        await Promise.race([
-          this.renderer.compileAsync(this.scene, this.camera),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 4000)),
-        ]);
-      } catch { /* compile on first draw instead */ }
-      if (!this.disposed) this.renderWarmFrame();
-    })();
+    this.warmed = this.opts.prepareEntry ? this.prepareEntryFrame() : this.warmLegacyRoom();
+    // Existing street-hosted standby rooms do not await warmup. Keep those paths non-blocking.
+    void this.warmed.catch(() => undefined);
   }
 
-  /** Resolves once the standby room has compiled its shaders and drawn one full frame (textures and shadow maps uploaded). */
+  private async warmLegacyRoom() {
+    try {
+      await this.compileRoomShaders();
+      if (!this.disposed) this.renderWarmFrame();
+    } catch { /* The existing neighborhood flow can still try the first live frame. */ }
+  }
+
+  private async prepareEntryFrame() {
+    await this.arms.ready;
+    if (this.disposed) return;
+    // The camera constructor starts at the origin. Stage the view the player will actually see.
+    this.updateCamera(0);
+    this.ui.fade = 0;
+    this.finalPass.uniforms.uFade.value = 1;
+    this.updateArms(0);
+    // Three's compileAsync polls internally and cannot be cancelled on a broken or disposed
+    // context. The one entry render can compile synchronously behind the loading screen instead.
+    this.renderer.compile(this.scene, this.camera);
+    this.renderWarmFrame();
+    this.armsCompiled = true;
+  }
+
+  private async compileRoomShaders() {
+    let timeout = 0;
+    try {
+      // Some drivers never resolve parallel compilation. Compiling the rest on the real warm draw is safe.
+      await Promise.race([
+        this.renderer.compileAsync(this.scene, this.camera),
+        new Promise<void>((resolve) => { timeout = window.setTimeout(resolve, 4000); }),
+      ]);
+    } catch { /* The real render below is still required for direct entry. */ }
+    finally { window.clearTimeout(timeout); }
+  }
+
+  /** Direct entry resolves only once the room and viewmodel produced a full frame. */
   warmed: Promise<void> = Promise.resolve();
 
-  /** One complete frame, as the loop draws it, so the first visible frame needs no upload or compile. */
+  /** One complete frame: upload the room textures/shadow maps and run the actual composer. */
   private renderWarmFrame() {
+    const r = this.renderer;
+    const canvas = r.domElement;
+    const gl = r.getContext();
+    if (gl.isContextLost() || canvas.width < 1 || canvas.height < 1) {
+      throw new AssetLoadError('webgl-init', 'The room has no usable drawing surface.');
+    }
+    const previousTarget = r.getRenderTarget(), previousLayers = this.camera.layers.mask;
     try {
-      const r = this.renderer;
-      this.glassMats.forEach((m) => m.uniforms.uRes.value.set(r.domElement.width, r.domElement.height));
+      this.glassMats.forEach((m) => m.uniforms.uRes.value.set(canvas.width, canvas.height));
       this.camera.layers.set(1);
       r.setRenderTarget(this.cityRT);
       r.render(this.scene, this.camera);
@@ -398,19 +432,24 @@ export class Engine implements RoomStoryCommands {
       this.camera.layers.enable(1);
       r.shadowMap.needsUpdate = true;
       this.composer.render(0);
-    } catch { /* the first live frame draws it instead */ }
+      if (gl.isContextLost()) throw new AssetLoadError('webgl-init', 'The room renderer lost its context during warmup.');
+    } finally {
+      this.camera.layers.mask = previousLayers;
+      r.setRenderTarget(previousTarget);
+    }
   }
 
-  /**
-   * Preloaded room: move the canvas into the page that adopts it. The room was built in a hidden host
-   * at window size, so it is resized to its new container.
-   */
+  /** Move the warmed canvas into the page without clearing it when the size has not changed. */
   attachTo(container: HTMLElement, onUI: (s: UIState) => void) {
     if (this.disposed) return;
+    const size = this.renderer.getSize(new THREE.Vector2());
     this.container = container;
     this.onUI = onUI;
     container.appendChild(this.renderer.domElement);
-    this.onResize();
+    if (size.x !== container.clientWidth || size.y !== container.clientHeight) this.onResize();
+    // A hidden canvas may lose its default-framebuffer content when first composited after the
+    // move. Draw at the real viewport before revealing it; all programs are already warm.
+    if (this.opts.prepareEntry) this.renderWarmFrame();
   }
 
   /** Standby -> running for the story chapter: starts the loop where the room stands (no entrance shot). */
@@ -1152,7 +1191,7 @@ export class Engine implements RoomStoryCommands {
     this.arms.typingKeystroke(1, kind);
     this.audio.keyPress(kind, volume);
   }
-  /** The arms load after the warm-up compile; their shaders are built once they arrive, before they first rise into view. */
+  /** Non-gated prototype hosts compile the arms once they arrive, before first raising them. */
   private armsCompiled = false;
   setPhoneCarried(carried: boolean) {
     if (carried === this.phoneCarried) return;

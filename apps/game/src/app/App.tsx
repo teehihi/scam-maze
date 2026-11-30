@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { GameCanvas } from "../game/core/GameCanvas";
 import { MainMenuOverlay } from "../features/menu/MainMenuOverlay";
@@ -225,6 +225,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!prologueMounted) setPrologueBuild(null);
   }, [prologueMounted]);
+  const roomPreloadRequest = useMemo(() => ({
+    quality: settings.graphicsQuality === "high" ? "high" as const : "low" as const,
+    language: settings.language,
+    translate: translateRoomText,
+  }), [settings.graphicsQuality, settings.language]);
   const { t: tLoading } = useTranslation("loading");
   const loadingHold: LoadingHold | null = prologueRequested
     ? {
@@ -670,6 +675,7 @@ export const App: React.FC = () => {
       {screen.kind === "chapter-loading" && (
         <ChapterLoadingFlow
           hold={loadingHold}
+          prepareRoom={prologueRequested ? undefined : roomPreloadRequest}
           request={screen.request}
           onEnterChapter={handleEnterChapter}
           onBackToMenu={handleReturnToMenu}

@@ -1,4 +1,13 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  discardRoomPreload,
+  getRoomPreloadError,
+  getRoomPreloadStatus,
+  peekReadyRoom,
+  startRoomPreload,
+  subscribeRoomPreload,
+  type RoomPreloadRequest,
+} from "../chapter1/room/roomPreloader";
 import { LoadingScreen } from "../../components/ui/LoadingScreen";
 import { SceneTransition } from "../../components/ui/SceneTransition";
 import { getChapter } from "../../game/chapters/chapterRegistry";
@@ -30,6 +39,8 @@ interface ChapterLoadingFlowProps {
    * scene behind it. Its progress is added to the bar and its line shown once the files are in.
    */
   hold?: LoadingHold | null;
+  /** Direct apartment entry. The one hidden renderer prepared here is adopted by the room page. */
+  prepareRoom?: RoomPreloadRequest;
 }
 
 export interface LoadingHold {
@@ -50,10 +61,15 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   onBackToMenu,
   deps,
   hold = null,
+  prepareRoom,
 }) => {
-  const { snapshot, retry, cancel } = useChapterLoader(request, deps);
+  const roomEntry = prepareRoom !== undefined;
+  const loadRequest = useMemo<ChapterLoadRequest>(() => roomEntry ? { ...request, entryScene: "room" } : request, [request, roomEntry]);
+  const { snapshot, retry, cancel } = useChapterLoader(loadRequest, deps);
+  const preloadStatus = useSyncExternalStore(subscribeRoomPreload, getRoomPreloadStatus, getRoomPreloadStatus);
   const [leavingToMenu, setLeavingToMenu] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const handedToChapter = useRef(false);
   const { t } = useTranslation(["loading", "common"]);
   const { t: tChapters } = useTranslation("chapters");
   const locale = useGameLocale();
@@ -63,22 +79,44 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const minElapsed = useMinimumDisplayTime(CHAPTER_LOADING_MIN_DISPLAY_MS, attempt);
 
   const session = snapshot.stage === "ready" ? snapshot.session : null;
-  const visible = shouldShowLoadingScreen({ done: session !== null && (hold === null || hold.done), minElapsed, bypassed: leavingToMenu });
+  const needsRoom = Boolean(prepareRoom && session && getChapter(session.chapterId)?.gameplayAvailable);
+  const roomReady = Boolean(needsRoom && prepareRoom && preloadStatus === "ready" &&
+    peekReadyRoom(prepareRoom.quality, prepareRoom.language));
+  const error = snapshot.error ?? (needsRoom && preloadStatus === "failed" ? getRoomPreloadError() : null);
+  const visible = shouldShowLoadingScreen({
+    done: session !== null && (!needsRoom || roomReady) && (hold === null || hold.done),
+    minElapsed,
+    bypassed: leavingToMenu,
+  });
+
+  useEffect(() => {
+    if (needsRoom && prepareRoom && !leavingToMenu) startRoomPreload(prepareRoom);
+  }, [needsRoom, prepareRoom, leavingToMenu, attempt]);
+  // Normal fade hands the prepared renderer to RoomChapterPage. Other unmounts cancel an
+  // outstanding build; never tear down a renderer that already belongs to the chapter.
+  useEffect(() => () => {
+    if (roomEntry && !handedToChapter.current && getRoomPreloadStatus() === "building") discardRoomPreload();
+  }, [roomEntry]);
 
   const handleRetry = useCallback(() => {
+    if (roomEntry) discardRoomPreload();
     retry();
     setAttempt((value) => value + 1);
-  }, [retry]);
+  }, [retry, roomEntry]);
 
   // Leaving (Cancel, Escape, Return to menu) skips the hold.
   const handleBack = useCallback(() => {
     cancel();
+    if (roomEntry) discardRoomPreload();
     setLeavingToMenu(true);
-  }, [cancel]);
+  }, [cancel, roomEntry]);
 
   const handleHidden = useCallback(() => {
     if (leavingToMenu) onBackToMenu();
-    else if (session) onEnterChapter(session);
+    else if (session) {
+      handedToChapter.current = true;
+      onEnterChapter(session);
+    }
   }, [leavingToMenu, session, onBackToMenu, onEnterChapter]);
 
   // The loading screen never names the chapter (no number, title or subtitle), so the player is
@@ -99,10 +137,14 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const filesProgress = snapshot.stage === "loading-assets" ? snapshot.progress : snapshot.stage === "ready" ? 1 : null;
   // With extra work the bar is files first, then the scene; the scene's line is shown once the files are in.
   const progress =
-    hold === null || snapshot.error
-      ? filesProgress
-      : (filesProgress ?? 0) * FILES_SHARE + Math.min(1, Math.max(0, hold.progress)) * (1 - FILES_SHARE);
-  const stageText = hold !== null && session !== null && !hold.done ? hold.stage : filesStageText;
+    roomEntry && !error
+      ? roomReady ? 1 : null
+      : hold === null || error
+        ? filesProgress
+        : (filesProgress ?? 0) * FILES_SHARE + Math.min(1, Math.max(0, hold.progress)) * (1 - FILES_SHARE);
+  const stageText = needsRoom && !roomReady
+    ? t("loading:prologueHome.stage.build")
+    : hold !== null && session !== null && !hold.done ? hold.stage : filesStageText;
 
   return (
     <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50">
@@ -114,10 +156,10 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
         loadingStage={stageText}
         progress={progress}
         progressDetail={detail}
-        error={snapshot.error}
+        error={error}
         onRetry={handleRetry}
         onBackToMenu={handleBack}
-        onCancel={snapshot.error ? undefined : handleBack}
+        onCancel={error ? undefined : handleBack}
       />
     </SceneTransition>
   );

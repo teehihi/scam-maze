@@ -23,8 +23,8 @@ import { AssetLoadError, createLoadingError, type LoadingError } from "./loading
  */
 
 export type ChapterLoadRequest =
-  | { kind: "new-game"; chapterId: string }
-  | { kind: "continue" };
+  | { kind: "new-game"; chapterId: string; entryScene?: "room" }
+  | { kind: "continue"; entryScene?: "room" };
 
 export type LoadingStage =
   | "starting"
@@ -233,13 +233,16 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
         if (!found) fail(createLoadingError("invalid-chapter", `Unknown chapter id "${request.chapterId}".`));
         chapter = found as ChapterDefinition;
       }
-      update({ chapter: summarize(chapter), filesTotal: chapter.assets.length });
+      // The direct apartment path prepares the actual room separately. The legacy chapter manifest
+      // belongs to the street prologue and must not gate a room-only entry or a saved game.
+      const roomEntry = request.entryScene === "room" && chapter.gameplayAvailable;
+      update({ chapter: summarize(chapter), filesTotal: roomEntry ? 0 : chapter.assets.length });
 
       update({ stage: "checking-device" });
       const capability = deps.probeDevice();
       if (!capability.ok) fail(createLoadingError(capability.code, capability.detail));
 
-      await loadAssets(chapter);
+      if (!roomEntry) await loadAssets(chapter);
 
       let session: ChapterSession;
       if (save) {
