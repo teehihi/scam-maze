@@ -45,3 +45,18 @@ it("drops a slack line and pulls it nearly straight as the distance increases", 
   expect(leashDrop(1.8)).toBeLessThan(.25);
   expect(leashDrop(WALKER_LEASH_METRES)).toBe(0);
 });
+
+it("steps aside to untangle without yanking the dog or changing the next mission waypoint", () => {
+  const walk = new ParkDogWalk(zebra);
+  const before = walk.targetIndex;
+  const owner = { x: walk.owner.x - .45, z: walk.owner.z };
+  const dog = { x: walk.dog.x - .45, z: walk.dog.z };
+  const separation = Math.hypot(walk.owner.x-walk.dog.x,walk.owner.z-walk.dog.z);
+  for (let i = 0; i < 20; i++) walk.untangle(.05, { ownerTarget: owner, dogTarget: dog });
+  expect(walk.owner).toEqual(owner);
+  expect(walk.dog).toEqual(dog);
+  expect(Math.hypot(walk.owner.x-walk.dog.x,walk.owner.z-walk.dog.z)).toBeCloseTo(separation);
+  expect(walk.targetIndex).toBe(before);
+  walk.update(.05, false);
+  expect(walk.stride).toBeGreaterThan(0);
+});

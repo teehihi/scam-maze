@@ -358,6 +358,8 @@ export const LAST_SUBMISSION_NARRATIVE_VI: NarrativeOverlay = {
   "missions/m02.the-ride/paths/default/steps/check-route": "Kiểm tra cước xe buýt 06 và các điểm dừng",
   "missions/m02.the-ride/paths/default/steps/confirm": "Xác nhận cuộc hẹn qua số trong ghi chú",
   "missions/m02.the-ride/paths/default/steps/arrive": "Gặp Cô Ba và hoàn tất phỏng vấn tại văn phòng chợ",
+  "ledger/saigon-stray-dog-escaped": "Thưởng thoát khỏi chó hoang",
+  "ledger/saigon-stray-dog-bitten": "Chi phí do chó hoang cắn",
   "ledger/ledger.bus06-fare": "Cước xe buýt 06",
   "ledger/ledger.unofficial-ride": "Đã trả tiền mặt cho chuyến xe ở trạm",
   "ledger/ledger.unofficial-extra": "Khoản tiền mặt phát sinh tại điểm dừng không phải điểm gặp",

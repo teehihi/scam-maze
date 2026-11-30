@@ -62,6 +62,8 @@ export class CharacterArmsViewmodel {
   private mixer: THREE.AnimationMixer | null = null;
   private actions: Record<string, THREE.AnimationAction> = {};
   private isLoaded = false;
+  private disposed = false;
+  readonly ready: Promise<void>;
 
   private currentY = -1.55;
   private targetY = -1.55;
@@ -137,7 +139,11 @@ export class CharacterArmsViewmodel {
     this.group.scale.setScalar(REST_SCALE);
 
     camera.add(this.group);
-    this.initModel();
+    this.ready = this.initModel();
+    // The room entry gate observes the original rejection; optional prototype hosts can still load.
+    void this.ready.catch((err) => {
+      if (!this.disposed) console.warn('[CharacterArmsViewmodel] Failed to initialize arms viewmodel:', err);
+    });
   }
 
   public get loaded(): boolean {
@@ -364,29 +370,26 @@ export class CharacterArmsViewmodel {
   }
 
   private async initModel() {
-    try {
-      const gltf = await CharacterAssetCache.loadArmsModel();
-      const cloned = CharacterAssetCache.cloneArmsScene(gltf);
+    const gltf = await CharacterAssetCache.loadArmsModel();
+    if (this.disposed) return;
+    const cloned = CharacterAssetCache.cloneArmsScene(gltf);
 
-      this.group.add(cloned.scene);
-      this.mixer = new THREE.AnimationMixer(cloned.scene);
-      // The wrist bones (`DEF-hand.L` / `.R`; three drops the dot and may add a suffix).
-      cloned.scene.traverse((node) => {
-        const side = /^DEF-hand([LR])(?:_\d+)?$/.exec(node.name)?.[1];
-        if (side === 'L' || side === 'R') this.handBones[side] ??= node;
-        const tip = /^DEF-(?:thumb|f_index|f_middle|f_ring|f_pinky)03([LR])_end(?:_\d+)?$/.exec(node.name)?.[1];
-        if (tip === 'L' || tip === 'R') this.fingertips[tip].push(node);
-      });
+    this.group.add(cloned.scene);
+    this.mixer = new THREE.AnimationMixer(cloned.scene);
+    // The wrist bones (`DEF-hand.L` / `.R`; three drops the dot and may add a suffix).
+    cloned.scene.traverse((node) => {
+      const side = /^DEF-hand([LR])(?:_\d+)?$/.exec(node.name)?.[1];
+      if (side === 'L' || side === 'R') this.handBones[side] ??= node;
+      const tip = /^DEF-(?:thumb|f_index|f_middle|f_ring|f_pinky)03([LR])_end(?:_\d+)?$/.exec(node.name)?.[1];
+      if (tip === 'L' || tip === 'R') this.fingertips[tip].push(node);
+    });
 
-      cloned.animations.forEach((clip) => {
-        const action = this.mixer!.clipAction(clip);
-        this.actions[clip.name] = action;
-      });
+    cloned.animations.forEach((clip) => {
+      const action = this.mixer!.clipAction(clip);
+      this.actions[clip.name] = action;
+    });
 
-      this.isLoaded = true;
-    } catch (err) {
-      console.warn('[CharacterArmsViewmodel] Failed to initialize arms viewmodel:', err);
-    }
+    this.isLoaded = true;
   }
 
   public triggerPunch(onStrikeFeedback?: () => void) {
@@ -656,6 +659,7 @@ export class CharacterArmsViewmodel {
   }
 
   public dispose() {
+    this.disposed = true;
     if (this.punchTimer) window.clearTimeout(this.punchTimer);
     if (this.unequipTimer) window.clearTimeout(this.unequipTimer);
     if (this.interactTimer) window.clearTimeout(this.interactTimer);

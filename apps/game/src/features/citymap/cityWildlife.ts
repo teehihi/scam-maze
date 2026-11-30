@@ -1,3 +1,6 @@
+import { CITY_STRAY_ACTOR, getCityStrayPose, stepCityStrayBark } from "./cityStrayControl";
+import { LEASHED_DOG_CLEARANCE, stepDogToward, type DogTraversal, type createDogStaticCollision } from "./dogStaticCollision";
+import { ParkLeashTangle, resolvePlayerLeashMotion, type LeashSpan, type LeashTangleFrame } from "./cityLeashPhysics";
 import { CityNpcSunglasses } from "./cityNpcSunglasses";
 import { cityFlyingAnimalScale, cityPetScale } from "./cityWildlifeScale";
 import { updateWildlifeGroupPose, wildlifeGroupSize, type GroupAnimal, type WildlifeGroupPose } from "./cityWildlifeGroups";
@@ -59,21 +62,38 @@ class DogLeash {
   private readonly previous = new THREE.Vector3();
   private readonly next = new THREE.Vector3();
   private readonly delta = new THREE.Vector3();
+  private readonly path = Array.from({ length: 13 }, () => new THREE.Vector3());
+  readonly spans: readonly LeashSpan[] = this.path.slice(1).map((to, i) => ({ from: this.path[i], to }));
+  readonly endpoints: LeashSpan = { from: this.path[0], to: this.path[12] };
+  private knotOffset = 0;
+  private readonly lastKnot = new THREE.Vector3();
   constructor() {
     this.root.name = "q10-dog-leash";
     this.segments = Array.from({ length: 12 }, () => new THREE.Mesh(this.geometry, this.material));
     this.root.add(...this.segments);
   }
-  update(from: THREE.Vector3, to: THREE.Vector3): void {
+  update(from: THREE.Vector3, to: THREE.Vector3, dt: number, knot: THREE.Vector3 | null, strength = 1): void {
     const d = from.distanceTo(to);
     const sag = Math.min(leashDrop(d), Math.max(0.06, (from.y + to.y) * 0.32));
     this.root.userData.sag = sag;
     this.root.userData.span = d;
+    this.root.userData.tangled = knot !== null;
+    this.knotOffset = THREE.MathUtils.damp(this.knotOffset, knot ? strength : 0, 15, dt);
+    if (knot) this.lastKnot.copy(knot);
     this.previous.copy(from);
+    this.root.updateWorldMatrix(true, false);
+    this.path[0].copy(from).applyMatrix4(this.root.matrixWorld);
     this.segments.forEach((segment, i) => {
       const t = (i + 1) / this.segments.length;
       this.next.copy(from).lerp(to, t);
       this.next.y -= 4 * t * (1 - t) * sag;
+      if (this.knotOffset > .005) {
+        // Draw both strands meeting at the contact, with a slight over/under weave near it.
+        const pulled = Math.max(0, 1 - Math.abs(t - .5) * 2) * this.knotOffset;
+        this.next.lerp(this.lastKnot, pulled);
+        this.next.y += Math.sin((t - .5) * Math.PI * 6) * .025 * pulled;
+      }
+      this.path[i + 1].copy(this.next).applyMatrix4(this.root.matrixWorld);
       segment.position.copy(this.previous).lerp(this.next, .5);
       this.delta.subVectors(this.next, this.previous);
       segment.scale.y = Math.max(.001, this.delta.length() + .005);
@@ -117,9 +137,17 @@ interface WildlifeInstance {
   member: number;
   animationElapsed: number;
 }
+const STRAY_JAW_BONE = "BN_Chin_01_49";
+// The imported dog faces +X; negative rotation about its jaw's local Z lowers the chin.
+const STRAY_JAW_OPEN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 9);
+const strayJawClip = new THREE.AnimationClip("stray-bark-jaw", 1, [
+  new THREE.QuaternionKeyframeTrack(`${STRAY_JAW_BONE}.quaternion`, [0], STRAY_JAW_OPEN.toArray()),
+], THREE.AdditiveAnimationBlendMode);
+
 interface StrayDog {
   actor: Actor;
   action: THREE.AnimationAction;
+  jaw?: THREE.AnimationAction;
   spot: PetPoint;
   phase: number;
   radius: number;
@@ -169,7 +197,7 @@ function neighborhoodSpots(surface: CitySurface, budget: number): WildlifeSpot[]
   return result;
 }
 
-export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, traffic: SaigonTrafficManager, software: boolean) {
+export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, traffic: SaigonTrafficManager, software: boolean, collision: ReturnType<typeof createDogStaticCollision>) {
   const root = new THREE.Group();
   root.name = "saigon-wildlife";
   parent.add(root);
@@ -177,6 +205,15 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   const pairs: ParkPair[] = [];
   const fauna: WildlifeInstance[] = [];
   const strays: StrayDog[] = [];
+  const clearStray: DogTraversal = (from, to) => collision.clear(from, to);
+  const clearPark: DogTraversal = (from, to) => !surface.onSurface(to.x, to.z, "asphalt") && clearStray(from, to);
+  const clearLeashed: DogTraversal = (from, to) => collision.clear(from, to, LEASHED_DOG_CLEARANCE);
+  const clearWalker: DogTraversal = (from, to) => collision.clear(from, to, .28);
+  const footpath: DogTraversal = (_from, to) => !surface.onSurface(to.x, to.z, "asphalt");
+  const tangle = new ParkLeashTangle();
+  let tangleFrame: LeashTangleFrame | null = null;
+  const knotPoint = new THREE.Vector3();
+
   const habitats = [...spots, ...neighborhoodSpots(surface, software ? 6 : 10)];
   const loaded: GLTF[] = [];
   let sunglasses: CityNpcSunglasses | null = null;
@@ -238,7 +275,8 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       }
       if (!actions.walk) continue;
       (actions.idle ?? actions.walk).play();
-      const motion = new ParkDogWalk(zebra, i > 0);
+      const motion = new ParkDogWalk(zebra, i > 0, clearLeashed, clearWalker, footpath);
+      if (!clearLeashed(motion.dog, motion.dog) || !clearWalker(motion.owner, motion.owner)) continue;
       if (i) {
         // Have Sofia begin deeper on the loop, not on top of Alan at the west entrance.
         for (let n = 0; n < 300; n++) motion.update(.05, false);
@@ -297,15 +335,25 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
     ];
     for (const spot of places) {
       if (spot.x > 244 && !surface.onSurface(spot.x,spot.z,"sidewalk")) continue;
+      const initial = Array.from({ length: 17 }, (_, i) => {
+        if (!i) return spot;
+        const theta = (i - 1) * Math.PI / 8;
+        return { x: spot.x + Math.sin(theta) * spot.radius, z: spot.z + Math.cos(theta) * spot.radius * spot.stretch };
+      }).find(point => clearPark(point, point));
+      if (!initial) continue;
       // This supplied rig faces +X before its parent gets turned to the game convention.
-      const actor = createActor(asset, "q10-stray-dog", 0, software, -Math.PI/2, cityPetScale("stray-dog",spot.shoulder));
+      const actor = createActor(asset, CITY_STRAY_ACTOR, 0, software, -Math.PI/2, cityPetScale("stray-dog",spot.shoulder));
       if (!actor) continue;
       const action = actor.mixer.clipAction(walk).play();
       action.time = spot.phase % walk.duration;
+      const jaw = actor.model.getObjectByName(STRAY_JAW_BONE) instanceof THREE.Bone
+        ? actor.mixer.clipAction(strayJawClip).setEffectiveWeight(0).play() : undefined;
+      if (jaw) jaw.paused = true; // The bark envelope drives weight, not the leg cycle.
       actor.root.userData.model = "stray-dog.glb";
       actor.root.userData.shoulderMeters = spot.shoulder;
+      actor.root.position.set(initial.x, getY(initial), initial.z);
       root.add(actor.root);
-      strays.push({actor, action, spot, phase:spot.phase, radius:spot.radius, stretch:spot.stretch});
+      strays.push({actor, action, jaw, spot, phase:spot.phase, radius:spot.radius, stretch:spot.stretch});
     }
   });
 
@@ -320,7 +368,16 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
           Math.abs(v.x-zebra.a.x) <= zebra.halfWidth + v.halfLength + Math.max(0,v.speed)*0.42 &&
           v.z > zebra.a.z + 0.85 && v.z < zebra.b.z - 0.85 && v.speed > 0.55);
     }
-    for (const p of pairs) p.motion.update(Math.min(.05,input.dt), allowsCrossing);
+    const dt = Math.min(.05, input.dt);
+    tangleFrame = tangle.update(dt, pairs.map(({ root, motion, leash }) => ({
+      id: root.name, owner: motion.owner, dog: motion.dog, canUntangle: motion.canUntangle,
+      span: leash.root.userData.initialized ? leash.endpoints : undefined,
+    })), (from, to) => footpath(from, to) && clearLeashed(from, to));
+    for (const p of pairs) {
+      const plan = tangleFrame?.plans.get(p.root.name);
+      if (plan && p.motion.canUntangle) p.motion.untangle(dt, plan);
+      else p.motion.update(dt, allowsCrossing);
+    }
     const pedestrians = pairs.flatMap(p => p.motion.crossingObstacles());
     return originalStep.call(traffic, pedestrians.length ? {
       ...input, extraPedestrians:[...(input.extraPedestrians ?? []), ...pedestrians],
@@ -329,6 +386,15 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   traffic.step = withWildlife;
 
   return {
+    resolvePlayerLeashes(from: PetPoint, to: PetPoint, playerY: number, playerRadius: number) {
+      const local: LeashSpan[] = [];
+      for (const p of pairs) {
+        if (!p.root.visible || !p.leash.root.userData.initialized ||
+            Math.hypot(p.motion.owner.x - from.x, p.motion.owner.z - from.z) > 4) continue;
+        local.push(...p.leash.spans);
+      }
+      return resolvePlayerLeashMotion(from, to, local, { radius: playerRadius, feetY: playerY, headY: playerY + 1.55 });
+    },
     update(dt: number, cameraX: number, cameraZ: number, ambientDt = dt): void {
       time += dt;
       ambientTime += ambientDt;
@@ -367,12 +433,33 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         // Leash is parented at the origin of the outdoor scene tree.
         p.leash.root.worldToLocal(a);
         p.leash.root.worldToLocal(b);
-        p.leash.update(a,b);
+        const knot = tangleFrame?.plans.has(p.root.name) ? tangleFrame.knot : null;
+        if (knot) {
+          const y = (knot.y ?? getY(knot) + .51) + (p === pairs[0] ? .025 : -.025);
+          knotPoint.set(knot.x, y, knot.z);
+          p.leash.root.worldToLocal(knotPoint);
+        }
+        p.leash.update(a, b, dt, knot ? knotPoint : null, tangleFrame?.strength);
+        p.leash.root.userData.initialized = true;
       }
 
-      for (const {actor, action, spot, phase, radius, stretch} of strays) {
-        actor.root.visible = Math.hypot(spot.x-cameraX,spot.z-cameraZ) < 82;
+      for (const {actor, action, jaw, spot, phase, radius, stretch} of strays) {
+        const openAmount = stepCityStrayBark(actor.root, dt);
+        const override = getCityStrayPose(actor.root);
+        const current = override ?? actor.root.position;
+        actor.root.visible = Math.hypot(current.x - cameraX, current.z - cameraZ) < 82 && clearStray(current, current);
         if (!actor.root.visible) continue;
+        jaw?.setEffectiveWeight(openAmount);
+        if (override) {
+          actor.root.position.set(override.x, getY(override), override.z);
+          actor.root.rotation.y = override.yaw;
+          // The supplied rig has one in-place paw cycle; speed it up for the
+          // brief pursuit without translating the source skeleton root.
+          action.setEffectiveTimeScale(override.gait === "run" ? 2.2 : 1.05);
+          actor.mixer.update(dt);
+          actor.root.userData.gait = override.gait;
+          continue;
+        }
         // Short stops and unsynchronised loops, all on the park side of the curb.
         const clock = time + phase;
         const cycle = Math.floor(clock / 12);
@@ -380,11 +467,13 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         const step = (cycle * 9.5 + Math.min(elapsed,9.5)) * .49;
         const x = spot.x + Math.sin(step)*radius;
         const z = spot.z + Math.cos(step)*radius*stretch;
-        if (!surface.onSurface(x,z,"asphalt")) {
-          actor.root.position.set(x,getY({x,z}),z);
-          actor.root.rotation.y = Math.atan2(Math.cos(step),-Math.sin(step)*stretch);
+        const start = actor.root.position;
+        const next = elapsed < 9.5 ? stepDogToward(start, { x, z }, dt * 1.7, clearPark) : start;
+        const walking = next !== start;
+        if (walking) {
+          actor.root.rotation.y = Math.atan2(next.x - start.x, next.z - start.z);
+          actor.root.position.set(next.x, getY(next), next.z);
         }
-        const walking = elapsed < 9.5;
         action.setEffectiveTimeScale(walking ? .94 : 0);
         actor.mixer.update(dt);
         actor.root.userData.gait = walking ? "walk" : "idle";

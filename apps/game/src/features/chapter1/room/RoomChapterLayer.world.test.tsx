@@ -108,79 +108,48 @@ describe("RoomChapterLayer with a running world clock", () => {
     await waitFor(() => expect(timeLeft(rig)).toBeLessThan(72 * 60), { timeout: 3000 });
   });
 
-  it("brings the scheduled event on time, with a notice and a badge, and answers it from the schedule", async () => {
+  it("brings the scheduled event on time, with a notice, and answers it from Tasks", async () => {
     const rig = mountLayer();
     finishIntro();
     await waitFor(() => expect(rig.store().getState().world.events["test.offer"]?.status).toBe("pending"), { timeout: 3000 });
     expect(await screen.findByTestId("event-arrival-notice")).toBeTruthy();
-    expect(screen.getByTestId("hud-planner-chip").textContent).toContain("1");
+    expect(screen.queryByTestId("hud-planner-chip")).toBeNull();
     expect(screen.getByTestId("world-live-region").textContent).toContain("A test offer");
 
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
-    const planner = await screen.findByTestId("planner-overlay");
-    const card = within(planner).getByTestId("planner-event-test.offer");
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
+    const planner = await screen.findByTestId("task-list");
+    const card = within(planner).getByTestId("task-event-test.offer");
     expect(within(card).getByText("Someone asks for help.")).toBeTruthy();
     // Time cost is shown as a fact, no response is marked right or wrong.
     expect(within(card).getByText("Help now (30 min)")).toBeTruthy();
-    expect(within(planner).getByTestId("planner-mission-test.deadline").textContent).toContain("Finish the test goal");
+    expect(within(planner).getByTestId("task-mission-test.deadline").textContent).toContain("Finish the test goal");
 
     // Postpone keeps it pending.
-    fireEvent.click(within(card).getByTestId("planner-response-test.offer-later"));
+    fireEvent.click(within(card).getByTestId("task-response-test.offer-later"));
     expect(rig.store().getState().world.events["test.offer"].status).toBe("pending");
     expect(rig.store().getState().world.events["test.offer"].postponed).toBe(1);
-    fireEvent.click(within(planner).getByTestId("planner-response-test.offer-help"));
+    fireEvent.click(within(planner).getByTestId("task-response-test.offer-help"));
     expect(rig.store().getState().world.events["test.offer"].status).toBe("resolved");
-    expect(within(planner).getByTestId("planner-no-events")).toBeTruthy();
+    expect(within(planner).queryByTestId("task-events")).toBeNull();
   });
 
-  it("pauses the clock while the schedule is open and while the host is paused", async () => {
+  it("pauses the clock while Tasks is open and while the host is paused", async () => {
     const rig = mountLayer();
     finishIntro();
     await waitFor(() => expect(timeLeft(rig)).toBeLessThan(72 * 60), { timeout: 3000 });
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
-    await screen.findByTestId("planner-overlay");
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
+    await screen.findByTestId("task-list");
     const frozen = timeLeft(rig);
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(timeLeft(rig)).toBe(frozen);
 
-    fireEvent.click(within(screen.getByTestId("planner-overlay")).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(screen.getByTestId("task-list")).getByRole("button", { name: "Close the task list" }));
     await waitFor(() => expect(timeLeft(rig)).toBeLessThan(frozen), { timeout: 3000 });
     rig.rerender({ clockPaused: true });
     await new Promise((resolve) => setTimeout(resolve, 100));
     const paused = timeLeft(rig);
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(timeLeft(rig)).toBe(paused);
-  });
-
-  it("works on the thesis from the schedule while the deadline keeps running", async () => {
-    const rig = mountLayer({ clockPaused: false });
-    finishIntro();
-    await waitFor(() => expect(rig.store().getState().status).toBe("playing"));
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
-    const planner = await screen.findByTestId("planner-overlay");
-    const before = rig.store().getState().resources;
-    act(() => {
-      fireEvent.click(within(planner).getByTestId("thesis-work"));
-    });
-    const after = rig.store().getState().resources;
-    expect(after.thesisProgress).toBe(before.thesisProgress + 1);
-    expect(before.timeMinutes - after.timeMinutes).toBeGreaterThanOrEqual(60);
-    expect(within(planner).getByTestId("thesis-progress").textContent).toContain("61%");
-  });
-
-  it("completes a thesis task from the schedule: progress by achievement, not by waiting", async () => {
-    const rig = mountLayer({ clockPaused: true });
-    finishIntro();
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
-    const planner = await screen.findByTestId("planner-overlay");
-    expect(within(planner).getByTestId("thesis-limit").textContent).toContain("90%");
-    const before = rig.store().getState().resources;
-    fireEvent.click(within(planner).getByTestId("thesis-task-test.task"));
-    const after = rig.store().getState().resources;
-    expect(after.thesisProgress).toBe(before.thesisProgress + 5);
-    expect(before.timeMinutes - after.timeMinutes).toBe(30);
-    expect((within(planner).getByTestId("thesis-task-test.task") as HTMLButtonElement).disabled).toBe(true);
-    expect(within(planner).getByText("Done")).toBeTruthy();
   });
 
   it("shows the simulated time of day on the shared game clock", async () => {
@@ -192,12 +161,4 @@ describe("RoomChapterLayer with a running world clock", () => {
     expect(gameClockText()).toBe("18:35");
   });
 
-  it("opens the schedule with the K key", async () => {
-    mountLayer();
-    finishIntro();
-    fireEvent.keyDown(window, { code: "KeyK" });
-    expect(await screen.findByTestId("planner-overlay")).toBeTruthy();
-    fireEvent.keyDown(window, { code: "KeyK" });
-    await waitFor(() => expect(screen.queryByTestId("planner-overlay")).toBeNull());
-  });
 });

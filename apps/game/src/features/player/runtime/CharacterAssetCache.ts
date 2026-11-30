@@ -3,10 +3,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { TYPING_HANDS_GLB } from '../../../config/assetPaths';
+import { AssetLoadError } from '../../../game/loading/loadingErrors';
 
 export const ARMS_MODEL_PATH = '/assets/3d/characters/first_person_animations.glb';
 export const HIT_PUNCH_SOUND_PATH = '/assets/audio/hit_punch.mp3';
 export const MISS_PUNCH_SOUND_PATH = '/assets/audio/miss_punch.mp3';
+const ARMS_TIMEOUT_MS = 18_000;
 
 class CharacterAssetCacheSingleton {
   private gltfPromise: Promise<GLTF> | null = null;
@@ -30,20 +32,23 @@ class CharacterAssetCacheSingleton {
     }
 
     const loader = new GLTFLoader();
-    this.gltfPromise = new Promise<GLTF>((resolve, reject) => {
-      loader.load(
-        ARMS_MODEL_PATH,
-        (gltf) => {
-          this.cachedGltf = gltf;
-          resolve(gltf);
-        },
-        undefined,
-        (err) => {
-          this.gltfPromise = null;
-          reject(err);
-        },
-      );
+    let timeout = 0;
+    const load = new Promise<GLTF>((resolve, reject) => {
+      timeout = window.setTimeout(() => reject(new AssetLoadError('stalled', 'The player hands did not load in time.')), ARMS_TIMEOUT_MS);
+      loader.load(ARMS_MODEL_PATH, resolve, undefined, (error) => {
+        const response = (error as { response?: Response } | null)?.response;
+        const code = response?.status === 404 ? 'asset-missing' : response ? 'network' : 'asset-invalid';
+        reject(new AssetLoadError(code, error instanceof Error ? error.message : 'Could not load the player hands model.'));
+      });
     });
+    this.gltfPromise = load.then((gltf) => {
+      this.cachedGltf = gltf;
+      return gltf;
+    }).catch((error: unknown) => {
+      // Do not leave the next room entry or Retry waiting on a stalled request forever.
+      this.gltfPromise = null;
+      throw error;
+    }).finally(() => window.clearTimeout(timeout));
 
     return this.gltfPromise;
   }

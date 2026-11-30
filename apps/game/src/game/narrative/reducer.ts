@@ -14,6 +14,9 @@
 //
 // A rejected action returns the same state object, `accepted: false` and a non-empty reason.
 
+import {
+  cashForDeviceAction, hasSaigonDogOutcome, isSaigonDogAmount, SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL, SAIGON_DOG_LEDGER_ID,
+} from "./saigonDogLedger";
 import { CHAPTER_1_SCENARIO } from "./chapter1/scenario";
 import {
   CALL_IDS,
@@ -234,6 +237,8 @@ export function isCoreAction(value: unknown): value is CoreAction {
       return isShortId(value.itemId);
     case "USE_DEVICE_ITEM":
       return isShortId(value.itemId) && isShortId(value.actionId);
+    case "RESOLVE_SAIGON_STRAY_DOG":
+      return isSaigonDogAmount(value.outcome, value.amount);
     default:
       return false;
   }
@@ -457,7 +462,7 @@ function applyThesisSessionWork(
   }, [`${WORLD_TAG_PREFIX}thesis_session:${mode}`]);
 }
 
-function applyAction(state: ChapterState, action: CoreAction, scenario: ScenarioDefinition): ApplyResult {
+function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "RESOLVE_SAIGON_STRAY_DOG" }>, scenario: ScenarioDefinition): ApplyResult {
   if (action.type !== "START_CHAPTER" && action.type !== "FINISH_CHAPTER" && state.status === "not-started") {
     return reject(REASONS.notStarted);
   }
@@ -872,7 +877,7 @@ function applyAction(state: ChapterState, action: CoreAction, scenario: Scenario
         return reject(REASONS.itemActionUnavailable);
       }
       const cashCost = def.cashCost ?? 0;
-      if (cashCost > 0 && def.allowDebt !== true && state.resources.cash < cashCost) return reject(REASONS.notEnoughCash);
+      if (cashCost > 0 && def.allowDebt !== true && cashForDeviceAction(state, item.id, def.id) < cashCost) return reject(REASONS.notEnoughCash);
       const timeCost = def.timeCostMinutes ?? 0;
       if (timeCost > 0 && state.resources.timeMinutes <= 0) return reject(REASONS.timeIsUp);
       if (timeCost > state.resources.timeMinutes) return reject(REASONS.notEnoughTimeForAction);
@@ -1064,6 +1069,22 @@ export function chapterReducer(
   // 2. Outcome lock (Requirement 5.9).
   if (state.outcome !== null && action.type !== "FINISH_CHAPTER") {
     return { state, accepted: false, reason: REASONS.chapterEnded };
+  }
+
+  // An ambient challenge must never run narrative triggers, objectives, endings or
+  // the game clock. Record its one signed settlement in the same replayable ledger.
+  if (action.type === "RESOLVE_SAIGON_STRAY_DOG") {
+    if (state.status !== "playing") return { state, accepted: false, reason: REASONS.notStarted };
+    if (hasSaigonDogOutcome(state)) return { state, accepted: false, reason: REASONS.itemActionDone };
+    const escaped = action.outcome === "escaped";
+    const settled = recordTransaction(state, scenario, escaped ? SAIGON_DOG_ESCAPED_LABEL : SAIGON_DOG_BITTEN_LABEL,
+      escaped ? action.amount : -action.amount, null, null, SAIGON_DOG_LEDGER_ID);
+    const entry: EventLogEntry = {
+      seq: state.events.length, action,
+      derived: { evidence: [], flags: [], resources: resourceChanges(state, settled),
+        persistent: [], objectivesActivated: [], objectivesCompleted: [], debriefTags: [] },
+    };
+    return { state: { ...settled, events: appendEntry(state.events, entry) }, accepted: true };
   }
 
   // 3 and 4. Guard and apply.

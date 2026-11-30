@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+import { mountAtlasVehicleLamps } from "./cityVehicleAtlasLamps";
 import { addCrew, type SeatSpec } from "../testbus/openworld/simulation/vehicleCrew";
 import { MTP_SCOOTER_ASSET, mountCityMtpScooterRider } from "./cityMtpScooterRider";
 
@@ -65,6 +66,7 @@ export async function loadCityScooters(loader: GLTFLoader, cancelled: () => bool
       const chassis = new THREE.Group();
       scene.name = `saigon-scooter-${name}`;
       chassis.add(scene);
+      mountAtlasVehicleLamps(scene, name);
       scene.traverse((node) => {
         if (node instanceof THREE.Mesh) {
           node.castShadow = false;

@@ -1,5 +1,6 @@
 // The chapter layer with the real "LAST SUBMISSION: 72 GIỜ CUỐI" routing (no parked story).
 // jsdom, a fake commands object on a real RoomStoryBridge. No WebGL, no engine.
+import type { ComponentProps } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../app/settingsStorage";
@@ -19,7 +20,8 @@ vi.mock("../../../i18n/narrative/lastSubmission.vi", async (importOriginal) => i
 const SESSION: ChapterSession = { chapterId: "chapter-1", chapterNumber: 1, sceneId: "apartment", origin: "new-game" };
 const SAVE_SOURCE: SaveGameSource = { read: () => ({ status: "none" }), write: () => true, clear: () => true };
 
-function mountLayer(): { store: () => ChapterStore; bridge: RoomStoryBridge } {
+type LayerHud = Pick<ComponentProps<typeof RoomChapterLayer>, "outdoors" | "outsideDog" | "clockPaused">;
+function mountLayer(hud: LayerHud = {}) {
   const bridge = new RoomStoryBridge();
   bridge.commands = {
     setPhoneMode: vi.fn(),
@@ -32,21 +34,24 @@ function mountLayer(): { store: () => ChapterStore; bridge: RoomStoryBridge } {
     setPhoneCarried: vi.fn(),
   } satisfies RoomStoryCommands;
   let store: ChapterStore | null = null;
-  render(
+  const view = (props: LayerHud) => (
     <RoomChapterLayer
       session={SESSION}
       settings={DEFAULT_SETTINGS}
       bridge={bridge}
       saveSource={SAVE_SOURCE}
       ringSettleMs={0}
+      {...props}
       onOpenSettings={vi.fn()}
       onStoreReady={(s) => {
         store = s;
       }}
-    />,
+    />
   );
+  const mounted = render(view(hud));
   return {
     bridge,
+    updateHud: (props: LayerHud) => mounted.rerender(view(props)),
     store: () => {
       if (!store) throw new Error("store not ready");
       return store;
@@ -94,6 +99,23 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(screen.queryByTestId("resource-evidence")).toBeNull();
   });
 
+  it("credits the optional street encounter through the real room bridge without moving story objectives", () => {
+    const rig = mountLayer();
+    finishIntro();
+    const before = rig.store().getState();
+    expect(rig.bridge.dogEncounterHost.available()).toBe(true);
+    act(() => {
+      expect(rig.bridge.dogEncounterHost.settle("escaped", 180_000)).toBe(180_000);
+    });
+    const after = rig.store().getState();
+    expect(after.resources.cash).toBe(before.resources.cash + 180_000);
+    expect(after.objectives).toEqual(before.objectives);
+    expect(after.resources.timeMinutes).toBe(before.resources.timeMinutes);
+    expect(screen.getByTestId("chapter-cash-gain").textContent?.replace(/[^+0-9]/g, "")).toBe("+180000");
+    expect(rig.bridge.dogEncounterHost.available()).toBe(false);
+    expect(rig.bridge.dogEncounterHost.settle("escaped", 180_000)).toBeNull();
+  });
+
   it("puts cash before settings and opens the task list from the task icon, which clears its mark", () => {
     mountLayer();
     finishIntro();
@@ -112,6 +134,37 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(screen.queryByTestId("task-list")).toBeNull();
     fireEvent.keyDown(window, { key: "t", code: "KeyT" });
     expect(screen.getByTestId("task-list")).toBeTruthy();
+  });
+
+  it.each([
+    { phase: "chasing", dog: { canProvoke: false, marker: { x: 1, z: 2 }, result: null } },
+    { phase: "escaped", dog: { canProvoke: false, marker: null, result: { outcome: "escaped", amount: 150_000 } } },
+    { phase: "bitten", dog: { canProvoke: false, marker: null, result: { outcome: "bitten", amount: 420_000 } } },
+  ] as const)("shows the $phase dog notice only in the left task slot", ({ phase, dog }) => {
+    const rig = mountLayer({ outdoors: true, outsideDog: dog });
+    finishIntro();
+    const tracker = within(screen.getByTestId("objective-tracker-slot"));
+    const storyStep = tracker.getByTestId("task-current");
+    expect(storyStep.closest("[hidden]")).not.toBeNull();
+    const notice = tracker.getByTestId("saigon-dog-notice");
+    expect(notice.getAttribute("data-phase")).toBe(phase);
+    expect(notice.textContent).toContain("You Can Run, But So Can the Dog");
+    if (phase === "chasing") {
+      expect(notice.textContent).toContain("You picked a fight with the wrong dog. Run for it!");
+      expect(notice.textContent).not.toContain("Hold Shift");
+    }
+    expect(screen.getAllByTestId("saigon-dog-notice")).toHaveLength(1);
+    rig.updateHud({ outdoors: true, outsideDog: null });
+    expect(screen.queryByTestId("saigon-dog-notice")).toBeNull();
+    expect(tracker.getByTestId("task-current")).toBe(storyStep);
+    expect(storyStep.closest("[hidden]")).toBeNull();
+    expect(storyStep.textContent).toBe("Type two sentences of your thesis");
+  });
+
+  it("hides the pursuit notice while paused", () => {
+    mountLayer({ outdoors: true, clockPaused: true, outsideDog: { canProvoke: false, marker: { x: 1, z: 2 }, result: null } });
+    finishIntro();
+    expect(screen.queryByTestId("saigon-dog-notice")).toBeNull();
   });
 
   it("tracks the current step, marks it new and shows it complete when the thesis task is done", () => {

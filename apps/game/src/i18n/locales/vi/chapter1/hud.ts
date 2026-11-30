@@ -182,7 +182,7 @@ const hud: LocaleShape<typeof en> = {
   notice: {
     evidenceRecorded: "Đã ghi lại bằng chứng mới:",
     newEvidence: "Bằng chứng mới",
-    addedToJournal: "Đã thêm vào sổ ghi chép",
+    addedToJournal: "Đã lưu bằng chứng",
   },
   resume: {
     prompt: "Nhấn để tiếp tục",
@@ -195,6 +195,14 @@ const hud: LocaleShape<typeof en> = {
     announce: {
       objectiveCompleted: "Đã hoàn thành mục tiêu: {{objective}}",
     },
+  },
+  dogEncounter: {
+    provoke: "Chọc chó hoang",
+    missionTitle: "Chạy trời không khỏi chó",
+    warning: "Chó hoang đang đuổi theo bạn!",
+    escapeHint: "Lỡ đắc tội rồi, nhanh chân thoát khỏi nó!",
+    escaped: "Bạn đã thoát. +{{amount}} đồng",
+    bitten: "Bạn bị chó cắn. −{{amount}} đồng",
   },
 };
 export default hud;

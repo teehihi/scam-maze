@@ -56,7 +56,7 @@ function labelledName(dialog: HTMLElement): string {
 }
 
 describe("dialog accessible names", () => {
-  it("names the laptop, the phone records and the journal", () => {
+  it("names the laptop, the phone records and the task list", () => {
     const rig = setupLayer({ restoreActions: AFTER_DECLINE });
     finishIntro();
 
@@ -70,8 +70,8 @@ describe("dialog accessible names", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     act(() => rig.bridge.onProp("phone", "inspect-end"));
 
-    fireEvent.click(screen.getByRole("button", { name: /^Journal/ }));
-    const journal = screen.getByRole("dialog", { name: /journal/i });
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
+    const journal = screen.getByRole("dialog", { name: /tasks/i });
     expect(journal.getAttribute("aria-modal")).toBe("true");
     expect(labelledName(journal)).not.toBe("");
   });
@@ -101,17 +101,17 @@ describe("dialog accessible names", () => {
 });
 
 describe("focus trap and focus return", () => {
-  it("moves focus in, wraps Tab and Shift+Tab inside the journal and returns focus to the opener", () => {
+  it("moves focus in, wraps Tab and Shift+Tab inside the task list and returns focus to the opener", () => {
     setupLayer({ restoreActions: AFTER_DECLINE });
     finishIntro();
-    const opener = screen.getByRole("button", { name: /^Journal/ });
+    const opener = screen.getByTestId("hud-task-button");
     opener.focus();
-    fireEvent.click(opener);
+    fireEvent.keyDown(opener, { key: "t", code: "KeyT" });
 
-    const dialog = screen.getByRole("dialog", { name: /journal/i });
+    const dialog = screen.getByRole("dialog", { name: /tasks/i });
     expect(dialog.contains(document.activeElement)).toBe(true);
     const items = getTabbable(dialog);
-    expect(items.length).toBeGreaterThan(1);
+    expect(items.length).toBeGreaterThan(0);
 
     items[items.length - 1].focus();
     fireEvent.keyDown(document.activeElement as Element, { key: "Tab" });
@@ -168,19 +168,6 @@ describe("focus trap and focus return", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("returns focus to the journal button after the journal closes from a call, and keeps the call", () => {
-    const rig = setupLayer({ restoreActions: [START, RING_ALEX, ANSWER] });
-    finishIntro();
-    const notes = screen.getByTestId("room-call-notes");
-    notes.focus();
-    fireEvent.click(notes);
-    const journal = screen.getByRole("dialog", { name: /journal/i });
-    expect(journal.contains(document.activeElement)).toBe(true);
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(rig.store().getState().call.status).toBe("active");
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByTestId("call-presentation").contains(document.activeElement)).toBe(true);
-  });
 });
 
 describe("polite live region", () => {

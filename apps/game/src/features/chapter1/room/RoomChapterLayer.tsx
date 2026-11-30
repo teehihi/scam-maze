@@ -1,3 +1,4 @@
+import { hasSaigonDogOutcome } from "../../../game/narrative/saigonDogLedger";
 import { chapterTransit } from "./chapterTransit";
 /**
  * RoomChapterLayer (base): the overlay controller of the Room v2 chapter.
@@ -22,7 +23,7 @@ import { chapterTransit } from "./chapterTransit";
  * stops being free, and 0 disables it.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, NotebookText, PhoneIncoming, PhoneMissed, Save, Smartphone } from "lucide-react";
+import { PhoneIncoming, PhoneMissed, Save, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { GameSettings } from "@scammaze/shared-types";
 import { useReducedMotion } from "../../../components/ui/useReducedMotion";
@@ -32,11 +33,8 @@ import { ACTIVE_SCENARIO } from "../../../game/narrative/activeScenario";
 import { createInitialState } from "../../../game/narrative/reducer";
 import {
   selectActiveObjectives,
-  selectClaimStatuses,
-  selectCombinationOptions,
   selectDecisionPanel,
   selectDialogueView,
-  selectJournalEntries,
   selectLaptopView,
   selectPhoneMessages,
   selectPhoneRecords,
@@ -61,6 +59,7 @@ import { ObjectiveToast, type ObjectiveChangeKind } from "../hud/ObjectiveToast"
 import { ObjectiveTracker } from "../hud/ObjectiveTracker";
 import { ChapterStatusCluster, ChapterTaskButton, ChapterTopBar } from "../hud/ChapterStatusHud";
 import type { SaigonRadarData } from "../hud/SaigonMinimap";
+import type { DogEncounterHud } from "./saigonDog/dogEncounter";
 import { TaskListPanel } from "../hud/TaskListPanel";
 import { TaskMarker, type TaskMarkerSource } from "../hud/TaskMarker";
 import { TaskTracker } from "../hud/TaskTracker";
@@ -73,7 +72,6 @@ import { setLineVoiceHeld } from "../device/lineVoice";
 import { useLineVoiceActive } from "../device/useLineVoice";
 import { effectiveWorkMinutes, fatigueLevel, workSlowdown } from "../../../game/narrative/fatigue";
 import { EventArrivalNotice } from "../hud/EventArrivalNotice";
-import { PlannerOverlay } from "../world/PlannerOverlay";
 import { DeviceApp } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
 import { selectDeviceView } from "../../../game/narrative/device";
@@ -87,8 +85,6 @@ import { SaveFailureNotice } from "../hud/SaveFailureNotice";
 import { SaveTrimmedNotice } from "../hud/SaveTrimmedNotice";
 import { ChapterIntroOverlay } from "../intro/ChapterIntroOverlay";
 import type { NarrationLine } from "../intro/useIntroNarration";
-import { EvidenceJournal } from "../journal/EvidenceJournal";
-import { relatedDeductionStatements } from "../journal/relatedDeductions";
 import { EMPTY_OVERLAYS, isOpen, pop, push, top, type Overlay, type OverlayKind, type OverlayStack } from "../overlays";
 import { PhoneOverlay } from "../phone/PhoneOverlay";
 import { CINE } from "../theme";
@@ -145,7 +141,7 @@ const PROP_TO_OBJECT: Partial<Record<RoomPropId, InteractableId>> = {
   calendar: "obj.calendar",
 };
 
-const INTRO_CONTROLS = ["move", "look", "interact", "journal", "schedule"] as const;
+const INTRO_CONTROLS = ["move", "look", "interact", "phone", "pause"] as const;
 
 /** Brings up the carried phone. */
 const PHONE_KEY = "P";
@@ -190,7 +186,7 @@ export interface RoomChapterLayerProps {
   onStoreReady?: (store: ChapterStore) => void;
   /** Called when the player begins, after `START_CHAPTER` (task 10.2 unlocks audio here). */
   onIntroBegin?: () => void;
-  /** Called when the player asks to decide from the journal. The layer opens the decision panel itself. */
+  /** Called when the player asks to decide from the task list. The layer opens the decision panel itself. */
   onOpenDecision?: () => void;
   /** Called by "Return to menu" on the debrief. */
   onReturnToMenu?: () => void;
@@ -226,6 +222,7 @@ export interface RoomChapterLayerProps {
   outdoors?: boolean;
   /** Live rotating Saigon GPS radar telemetry while outdoors (replaces indoor standby disc). */
   outsideRadar?: SaigonRadarData | null;
+  outsideDog?: DogEncounterHud | null;
   /** Hides room HUD overlays (mission list, bottom chips, top bar) during immersive street conversations. */
   hideHud?: boolean;
   /** Publishes live narrative state to the surrounding Saigon 3D Story NPCs. */
@@ -381,6 +378,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   outsideDoor = false,
   outdoors = false,
   outsideRadar = null,
+  outsideDog = null,
   hideHud = false,
   onStoryContext,
 }) => {
@@ -401,7 +399,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [store]);
 
   const status = useChapterState(store, (state) => state.status);
-  const discoveredCount = useChapterState(store, (state) => state.discovered.length);
   const resources = useChapterState(store, (state) => state.resources);
 
   // --- Intro --------------------------------------------------------------------------------
@@ -425,7 +422,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       };
       void values;
       // The opening is cinematic: Alex's own voice and subtitles tell it, and nothing is written in the
-      // middle of the screen. The goals stay in the objective tracker, the schedule and the journal.
+      // middle of the screen. The goals stay in the objective tracker and the task list.
       return [{ text: "", src: null }];
     }
     const graph = scenario.dialogues["dlg.intro"];
@@ -621,7 +618,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const openOverlay = useCallback(
     (overlay: Overlay, options?: { stack?: boolean }): boolean => {
       const stack = overlaysRef.current;
-      if (introOpenRef.current) return false;
+      if (introOpenRef.current || overlay.kind === "journal" || overlay.kind === "planner") return false;
       if (stack.length > 0 && !options?.stack && !isOpen(stack, overlay.kind)) return false;
       const active = document.activeElement;
       if (active instanceof HTMLElement && active !== document.body) openersRef.current.set(overlay.kind, active);
@@ -679,7 +676,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const [saveTrimmedOpen, setSaveTrimmedOpen] = useState(() => session.saveTrimmed === true);
 
   // --- Dispatch helpers ---------------------------------------------------------------------
-  const dispatch = useCallback((action: CoreAction) => store.dispatch(action), [store]);
   const dispatchVoid = useCallback((action: CoreAction) => void store.dispatch(action), [store]);
 
   // --- Bridge handlers ----------------------------------------------------------------------
@@ -737,6 +733,17 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       doorLocked: () => cacheRef.current.doorLocked,
       overlayOpen: () => cacheRef.current.overlayOpen,
       ...chapterTransit(store, scenario, (moving) => { transitMoving.current = moving; }),
+      dogEncounter: {
+        available() {
+          const state = store.getState();
+          return state.status === "playing" && state.call.current === null && !hasSaigonDogOutcome(state);
+        },
+        settle(outcome, amount) {
+          const before = store.getState().resources.cash;
+          const result = store.dispatch({ type: "RESOLVE_SAIGON_STRAY_DOG", outcome, amount });
+          return result.accepted ? result.state.resources.cash - before : null;
+        },
+      },
       onStoryStart(npcId) {
         if (npcId === "unverified_driver") {
           if (store.getState().status === "playing") {
@@ -1089,8 +1096,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     return () => window.clearTimeout(id);
   }, [free, ringable, ringSettleMs, store]);
 
-  // --- Keys: Escape (capture), J, H, Tab trap -----------------------------------------------
-  const [hintOn, setHintOn] = useState(false);
+  // --- Keys: Escape (capture), Tasks, Phone, Tab trap -----------------------------------------------
   /** Set by the laptop desktop while it is open; see the Escape handler below. */
   const laptopEscapeRef = useRef<(() => boolean) | null>(null);
   const [decideRequest, setDecideRequest] = useState(0);
@@ -1099,24 +1105,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     setDecideRequest((count) => count + 1);
   }, [onOpenDecision]);
 
-  const [journalSeen, setJournalSeen] = useState(() => store.getState().discovered.length);
-
-  const toggleJournal = useCallback(() => {
-    if (introOpenRef.current || store.getState().status !== "playing") return;
-    const stack = overlaysRef.current;
-    if (stack.length === 0) {
-      if (openOverlay({ kind: "journal" })) setJournalSeen(store.getState().discovered.length);
-    } else if (top(stack)?.kind === "journal") {
-      closeTop();
-    }
-  }, [closeTop, openOverlay, store]);
-
-  const togglePlanner = useCallback(() => {
-    if (introOpenRef.current || store.getState().status !== "playing") return;
-    const stack = overlaysRef.current;
-    if (stack.length === 0) openOverlay({ kind: "planner" });
-    else if (top(stack)?.kind === "planner") closeTop();
-  }, [closeTop, openOverlay, store]);
   // The chapter's phone is carried: P brings it up low on the right (like in GTA) and puts it away.
   const phoneCarried = taskMode;
   const togglePhone = useCallback(() => {
@@ -1139,12 +1127,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       if (openOverlay({ kind: "tasks" })) setTasksSeen(new Set(selectOpenMissions(store.getState(), scenario).map((mission) => mission.id)));
     } else if (top(stack)?.kind === "tasks") closeTop();
   }, [closeTop, openOverlay, scenario, store]);
-  /** The Notes control of a call: opens the journal on top of the call. The call keeps going. */
-  const openJournal = useCallback(() => {
-    if (introOpenRef.current || store.getState().status !== "playing" || overlaysRef.current.length > 0) return;
-    if (openOverlay({ kind: "journal" })) setJournalSeen(store.getState().discovered.length);
-  }, [openOverlay, store]);
-
   useEffect(() => {
     // Capture phase: the layer sees Escape before the laptop overlay's own handler and before the
     // engine, and stops it, so one press closes exactly one overlay.
@@ -1163,23 +1145,12 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || isTypingTarget(event.target) || introOpenRef.current) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.code === "KeyJ") {
-        event.preventDefault();
-        toggleJournal();
-      } else if (event.code === "KeyK") {
-        event.preventDefault();
-        togglePlanner();
-      } else if (event.code === "KeyT") {
+      if (event.code === "KeyT") {
         event.preventDefault();
         toggleTasks();
       } else if (event.code === "KeyP" && phoneCarried) {
         event.preventDefault();
         togglePhone();
-      } else if (event.code === "KeyH") {
-        // Hints are a HUD toggle only: no story state changes.
-        if (store.getState().status !== "playing" || overlaysRef.current.length > 0) return;
-        event.preventDefault();
-        setHintOn((on) => !on);
       }
     };
     const onTab = (event: KeyboardEvent) => {
@@ -1197,7 +1168,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onTab);
     };
-  }, [canClose, closeTop, phoneCarried, store, toggleJournal, togglePhone, togglePlanner, toggleTasks]);
+  }, [canClose, closeTop, phoneCarried, togglePhone, toggleTasks]);
 
   // Focus returns to the element that opened the overlay when it closes (Requirement 22.1).
   const previousOverlaysRef = useRef<OverlayStack>(EMPTY_OVERLAYS);
@@ -1222,21 +1193,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const laptopViewSelector = useCallback((state: ChapterState) => selectLaptopView(state, scenario), [scenario]);
   const phoneRecordsSelector = useCallback((state: ChapterState) => selectPhoneRecords(state, scenario), [scenario]);
   const phoneMessagesSelector = useCallback((state: ChapterState) => selectPhoneMessages(state, scenario), [scenario]);
-  const journalEntriesSelector = useCallback((state: ChapterState) => selectJournalEntries(state, scenario), [scenario]);
-  const claimStatusesSelector = useCallback((state: ChapterState) => selectClaimStatuses(state, scenario), [scenario]);
-  const combinationSelector = useCallback((state: ChapterState) => selectCombinationOptions(state, scenario), [scenario]);
   const decisionPanelSelector = useCallback((state: ChapterState) => selectDecisionPanel(state, scenario), [scenario]);
 
   const activeObjectives = useChapterState(store, activeObjectivesSelector);
   const laptopView = useChapterState(store, laptopViewSelector);
   const phoneRecords = useChapterState(store, phoneRecordsSelector);
   const phoneMessages = useChapterState(store, phoneMessagesSelector);
-  const journalEntries = useChapterState(store, journalEntriesSelector);
-  const claimStatuses = useChapterState(store, claimStatusesSelector);
-  const combination = useChapterState(store, combinationSelector);
   const decisionPanel = useChapterState(store, decisionPanelSelector);
-  const chapterState = useChapterState(store);
-  const relatedDeductions = useMemo(() => relatedDeductionStatements(chapterState, scenario), [chapterState, scenario]);
 
   const callStatus = useChapterState(store, (state) => state.call.status);
   const hasReplyOptions = useChapterState(store, (state) => {
@@ -1264,7 +1227,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     ],
     [activeObjectives, openMissions],
   );
-  const currentHint = activeObjectives.find((objective) => objective.hint !== undefined)?.hint ?? null;
 
   // --- Overlay content ----------------------------------------------------------------------
   const closeLaptop = useCallback(() => removeOverlay("laptop"), [removeOverlay]);
@@ -1306,8 +1268,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const handlePhoneBrowser = useCallback((next: BrowserState) => {
     phoneBrowserRef.current = next;
   }, []);
-  const closeJournal = useCallback(() => removeOverlay("journal"), [removeOverlay]);
-  const closePlanner = useCallback(() => removeOverlay("planner"), [removeOverlay]);
   const closeTasks = useCallback(() => removeOverlay("tasks"), [removeOverlay]);
 
   // Device content (mail, bank, calendar, housing, jobs, files) is shared state: the phone and the
@@ -1437,44 +1397,21 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             incomingCall={incomingRinging && incomingCaller ? { caller: incomingCaller, onAccept: incoming.answer, onDecline: declineIncoming } : undefined}
           />
         );
-      case "planner":
-        return (
-          <PlannerOverlay
-            key="planner"
-            events={pendingEvents}
-            missions={openMissions}
-            thesis={thesisProps}
-            onRespond={(eventId, response) => dispatchVoid({ type: "RESPOND_EVENT", eventId, response })}
-            onClose={closePlanner}
-          />
-        );
       case "tasks":
         return (
           <TaskListPanel
             key="tasks"
             open={openMissions}
             closed={closedMissions}
+            events={pendingEvents}
+            onRespond={(eventId, responseId) => dispatchVoid({ type: "RESPOND_EVENT", eventId, response: responseId })}
+            onDecide={decisionPanel.offered ? handleDecide : undefined}
             trackedId={trackedMission?.id ?? null}
             trackedStepId={trackedMission?.current?.id ?? null}
             onTrack={trackMission}
             onTrackStep={trackStep}
             onClose={closeTasks}
             onHoverSound={onHoverSound}
-          />
-        );
-      case "journal":
-        return (
-          <EvidenceJournal
-            key="journal"
-            entries={journalEntries}
-            claims={claimStatuses}
-            decisionOffered={decisionPanel.offered}
-            onDecide={handleDecide}
-            onClose={closeJournal}
-            combination={combination}
-            onCombine={(evidenceIds) => dispatch({ type: "COMBINE_EVIDENCE", evidenceIds })}
-            relatedDeductions={relatedDeductions}
-            hint={currentHint}
           />
         );
       default:
@@ -1496,6 +1433,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
   const stopMouseDown = useCallback((event: React.MouseEvent) => event.stopPropagation(), []);
   const laptopOpen = isOpen(overlays, "laptop");
+  const showDogTask = outdoors && !clockPaused && Boolean(outsideDog?.marker || outsideDog?.result);
   const hudVisible = !introOpen && status === "playing" && !hideHud && !laptopOpen;
   const phoneUp = phoneCarried && isOpen(overlays, "phone");
   // Unread on the phone: messages and mail that track unread (the chip's badge).
@@ -1550,7 +1488,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     },
     [bridge],
   );
-  const journalUnread = Math.max(0, discoveredCount - journalSeen);
   const completedObjective = completed !== null && Object.hasOwn(scenario.objectives, completed) ? scenario.objectives[completed] : null;
   const objectiveText = (id: ObjectiveId): string => (Object.hasOwn(scenario.objectives, id) ? scenario.objectives[id].text : id);
 
@@ -1576,8 +1513,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   );
 
   const currentFatigue = fatigueOn ? fatigueLevel(resources.fatigue, gameplay.fatigue) : undefined;
-  const hasUnreadHudBadge = phoneUnread > 0 || journalUnread > 0 || pendingEvents.length > 0;
-  const chipRailCalm = !callFocused && !hasUnreadHudBadge && overlays.length === 0 && !hintOn;
+  const chipRailCalm = !callFocused && phoneUnread === 0 && overlays.length === 0;
 
   return (
     <ScreenQuadContext.Provider value={screenSource}>
@@ -1629,31 +1565,46 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                 resources={resources}
                 fatigueLevel={currentFatigue}
                 outsideRadar={outdoors ? outsideRadar : null}
-                mapCorner={<ChapterTaskButton unseen={tasksUnseen} onOpen={taskMode ? toggleTasks : togglePlanner} onHoverSound={onHoverSound} />}
+                mapCorner={<ChapterTaskButton unseen={tasksUnseen || pendingEvents.length > 0} onOpen={toggleTasks} onHoverSound={onHoverSound} />}
               />
-              {taskMode && trackedMission ? (
-                <TaskTracker
-                  mission={trackedMission}
-                  distance={markerTarget === null ? null : taskDistance}
-                  onOpenList={toggleTasks}
-                  onHoverSound={onHoverSound}
-                />
-              ) : null}
-              {taskMode && trackedMission && hintOn && (
-                <p role="note" aria-label={text("room.hud.hintPanelLabel")} data-testid="room-hint" className={`pl-[34px] font-menu text-sm italic leading-snug text-zinc-400 ${SHADOW}`}>
-                  {currentHint ?? text("room.hints.none")}
-                </p>
-              )}
-              {taskMode && trackedMission ? null : (
-                <ObjectiveTracker
-                  objectives={trackerObjectives}
-                  store={store}
-                  scenario={scenario}
-                  announcement={completed === null ? null : text("room.objectiveToast.done", { objective: objectiveText(completed) })}
-                  completed={completedObjective ? [completedObjective] : []}
-                  hint={currentHint}
-                  hintOn={hintOn}
-                />
+              {/* Keep the story tracker mounted so returning from a side challenge does not mark it as new. */}
+              <div hidden={showDogTask} className={showDogTask ? undefined : "contents"}>
+                {taskMode && trackedMission ? (
+                  <TaskTracker
+                    mission={trackedMission}
+                    distance={markerTarget === null ? null : taskDistance}
+                    onOpenList={toggleTasks}
+                    onHoverSound={onHoverSound}
+                  />
+                ) : null}
+                {taskMode && trackedMission ? null : (
+                  <ObjectiveTracker
+                    objectives={trackerObjectives}
+                    store={store}
+                    scenario={scenario}
+                    announcement={completed === null ? null : text("room.objectiveToast.done", { objective: objectiveText(completed) })}
+                    completed={completedObjective ? [completedObjective] : []}
+                  />
+                )}
+              </div>
+              {showDogTask && outsideDog && (
+                <aside
+                  data-testid="saigon-dog-notice"
+                  data-phase={outsideDog.marker ? "chasing" : outsideDog.result?.outcome}
+                  aria-live="polite"
+                  className={`max-w-[min(22rem,64vw)] font-menu leading-snug ${SHADOW}`}
+                >
+                  <h2 className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.24em] text-[#d7bfd9]">
+                    <span aria-hidden="true" className={`h-1.5 w-1.5 rotate-45 ${outsideDog.result?.outcome === "escaped" ? "bg-emerald-400" : "bg-red-400"}`} />
+                    {text("dogEncounter.missionTitle")}
+                  </h2>
+                  <p className="mt-1.5 text-lg font-semibold uppercase leading-tight text-[#fff7eb]">
+                    {outsideDog.marker ? text("dogEncounter.warning") : text(outsideDog.result?.outcome === "escaped" ? "dogEncounter.escaped" : "dogEncounter.bitten", {
+                      amount: formatNumber(locale, outsideDog.result?.amount ?? 0),
+                    })}
+                  </p>
+                  {outsideDog.marker && <p className="mt-1 text-sm text-zinc-300">{text("dogEncounter.escapeHint")}</p>}
+                </aside>
               )}
             </div>
 
@@ -1712,90 +1663,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                         <span className="sr-only">{text("hud.unreadMessages", { count: phoneUnread, number: formatNumber(locale, phoneUnread) })}</span>
                       </>
                     )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={HUD_CHIP_CLASS}
-                  style={HUD_CHIP_STYLE}
-                  aria-pressed={isOpen(overlays, "journal")}
-                  aria-keyshortcuts="J"
-                  onClick={toggleJournal}
-                >
-                  <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>
-                    J
-                  </kbd>
-                  <span>{text("hud.journal")}</span>
-                  {journalUnread > 0 && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#b9a5f5] px-1 text-[10px] font-bold leading-4 text-[#171521]"
-                      >
-                        {journalUnread}
-                      </span>
-                      <span className="sr-only">
-                        {text("hud.newEntries", { count: journalUnread, number: formatNumber(locale, journalUnread) })}
-                      </span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className={HUD_CHIP_CLASS}
-                  style={HUD_CHIP_STYLE}
-                  aria-pressed={isOpen(overlays, "planner")}
-                  aria-keyshortcuts="K"
-                  data-testid="hud-planner-chip"
-                  onClick={togglePlanner}
-                >
-                  <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>
-                    K
-                  </kbd>
-                  <CalendarClock className="h-3.5 w-3.5 text-zinc-200" aria-hidden="true" />
-                  <span>{text("planner.chip")}</span>
-                  {pendingEvents.length > 0 && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#b9a5f5] px-1 text-[10px] font-bold leading-4 text-[#171521]"
-                      >
-                        {pendingEvents.length}
-                      </span>
-                      <span className="sr-only">
-                        {text("planner.pendingCount", { count: pendingEvents.length, number: formatNumber(locale, pendingEvents.length) })}
-                      </span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className={HUD_CHIP_CLASS}
-                  style={HUD_CHIP_STYLE}
-                  aria-pressed={hintOn}
-                  aria-keyshortcuts="H"
-                  aria-label={hintOn ? text("room.hints.hide") : text("room.hints.show")}
-                  data-testid="hud-hints-chip"
-                  onClick={() => setHintOn((on) => !on)}
-                >
-                  <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>
-                    H
-                  </kbd>
-                  <span aria-hidden="true">{text("room.hints.heading")}</span>
-                </button>
-                {/* Only while a call is active and nothing is on top of it. Same rail style as Journal and Hint. */}
-                {callStatus === "active" && overlays.length === 0 && (
-                  <button
-                    type="button"
-                    className={HUD_CHIP_CLASS}
-                    style={HUD_CHIP_STYLE}
-                    aria-label={text("room.call.notesLabel")}
-                    aria-keyshortcuts="J"
-                    data-testid="room-call-notes"
-                    onClick={openJournal}
-                  >
-                    <NotebookText className="h-3.5 w-3.5 text-[#c9bbf7]" aria-hidden="true" />
-                    <span>{text("room.call.notes")}</span>
                   </button>
                 )}
               </div>
@@ -1894,7 +1761,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         )}
 
         <div ref={overlayLayerRef} onMouseDown={stopMouseDown}>
-          {/* Before the overlays in the DOM, so the journal opened from a call is the top dialog. */}
           <RoomPhoneModelLayer
             active={callOpen || phoneUp}
             placement={callOpen ? "call" : "held"}

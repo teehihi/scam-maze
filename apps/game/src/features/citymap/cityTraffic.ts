@@ -1,3 +1,5 @@
+import { addHeadlightBeam, attachDynamicLamps, markLampParts } from "../testbus/openworld/simulation/vehicleLights";
+import { mountAtlasVehicleLamps } from "./cityVehicleAtlasLamps";
 /**
  * GIAO THÔNG LAN RA PHỐ THỦ TỤC — kế thừa bộ mô phỏng của map chuẩn, không dựng bộ thứ hai.
  *
@@ -829,7 +831,7 @@ const MOTO_MODEL = '/assets/testbus/ow/models/bike-rider.optimized.glb';
 type LoadedCityVehicle = {
   category: 'moto' | 'car' | 'van';
   url: string;
-  scene: THREE.Group;
+  chassis: THREE.Group;
 };
 
 /** Rotate a model's measured front axle onto the graph's +Z vehicle-forward axis. */
@@ -855,6 +857,72 @@ export function cityVehicleYawCorrection(
   if (forward.lengthSq() < 1e-8) forward = category === 'moto' ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 0, -1);
   forward.normalize();
   return -Math.atan2(forward.x, forward.z);
+}
+
+/** Assemble once per asset; clones share lamp geometry and independent controls are bound per vehicle. */
+export function prepareCityVehicleVisual(
+  source: THREE.Group,
+  category: LoadedCityVehicle["category"],
+): THREE.Group {
+  const chassis = new THREE.Group();
+  const detailed = category === "moto" ? source.getObjectByName("BikeRider_LOD0") : undefined;
+  const model = (detailed ?? source).clone(true);
+  if (category === "moto") model.scale.setScalar(1.9);
+  model.rotation.y += cityVehicleYawCorrection(model, category);
+  chassis.add(model);
+  if (category === "moto") mountAtlasVehicleLamps(model, "bike-rider");
+  else {
+    markLampParts(chassis, model, new THREE.Vector3(0, 0, 1));
+    if (category === "van") {
+      // On the generated van only, the native splitter identifies the complete
+      // left brake lens as amber. Reuse its matching red lens material here,
+      // and use the measured atlas segments for the actual indicators.
+      const leftStop = model.getObjectByName("body_3_lamp_signal_left");
+      const rightStop = model.getObjectByName("body_3");
+      if (leftStop instanceof THREE.Mesh && rightStop instanceof THREE.Mesh &&
+          leftStop.material instanceof THREE.MeshStandardMaterial && rightStop.material instanceof THREE.MeshStandardMaterial &&
+          leftStop.material.name === "Stop_lamp_signal_left" && rightStop.material.name === "Stop_lamp_tail") {
+        leftStop.material = rightStop.material;
+      }
+      mountAtlasVehicleLamps(model, "mula-van");
+    }
+  }
+  return chassis;
+}
+
+/** Bind and tune only generated fleet lamps; authored TestBus vehicles keep their original rigs. */
+export function bindCityMovingVehicleLamps(
+  chassis: THREE.Group, halfWidth: number, halfLength: number, category: LoadedCityVehicle["category"],
+) {
+  const lights = attachDynamicLamps(chassis, halfWidth, halfLength, category === "moto");
+  const amber = new Set<THREE.MeshStandardMaterial>();
+  chassis.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshStandardMaterial)) return;
+    const material = object.material;
+    if (material.name.endsWith("_lamp_tail")) {
+      material.toneMapped = false;
+      material.emissive.set("#e50804");
+    } else if (/_lamp_signal_(left|right)$/.test(material.name)) {
+      material.toneMapped = false;
+      amber.add(material);
+    }
+  });
+  addHeadlightBeam(chassis, chassis, new THREE.Vector3(0, 0, 1), category === "van" ? "truck" : category);
+  let previousDirection: -1 | 0 | 1 | undefined;
+  let previousBlink: boolean | undefined;
+  return {
+    setBrake: lights.setBrake,
+    setBlinker(direction: -1 | 0 | 1, blink: boolean) {
+      if (previousDirection === direction && previousBlink === blink) return;
+      previousDirection = direction;
+      previousBlink = blink;
+      lights.setBlinker(direction, blink);
+      for (const mat of amber) {
+        mat.emissive.set("#ff7807");
+        mat.emissiveIntensity = Math.min(1.55, mat.emissiveIntensity);
+      }
+    },
+  };
 }
 
 /**
@@ -884,9 +952,10 @@ export async function spawnCityVehicles(
   loadedCars.forEach((gltf, i) => {
     if (!gltf) return;
     const url = CAR_MODELS[i];
-    models.push({ category: /mula_van/i.test(url) ? 'van' : 'car', url, scene: gltf.scene });
+    const category = /mula_van/i.test(url) ? 'van' : 'car';
+    models.push({ category, url, chassis: prepareCityVehicleVisual(gltf.scene, category) });
   });
-  if (loadedMoto) models.push({ category: 'moto', url: MOTO_MODEL, scene: loadedMoto.scene });
+  if (loadedMoto) models.push({ category: 'moto', url: MOTO_MODEL, chassis: prepareCityVehicleVisual(loadedMoto.scene, 'moto') });
   if (!models.length) {
     console.warn('[citymap] không tải được model xe của map chuẩn', [...CAR_MODELS, MOTO_MODEL].join(', '));
     return { spawned: 0, motorcycles: 0, cars: 0 };
@@ -932,24 +1001,16 @@ export async function spawnCityVehicles(
     const template = category === 'moto' ? selectCityScooter(cityScooters, motorcycles) : undefined;
     const withMtp = Boolean(template?.mtpChassis && isCityMtpScooterSlot(motorcycles, motoBudget) && (namedRiders.get(template.name) ?? 0) < 2);
     const custom = template ? cloneCityScooter(template, withMtp) : null;
-    const chassis = custom?.chassis ?? new THREE.Group();
+    const chassis = custom?.chassis ?? selected.chassis.clone(true);
     const wheels = [...(custom?.wheels ?? [])];
     if (!custom) {
-      let visual: THREE.Object3D;
-      if (category === 'moto') {
-        // The shared optimized scooter asset contains distance LODs; use its detailed rider+bike level nearby.
-        const detailed = selected.scene.getObjectByName('BikeRider_LOD0');
-        visual = detailed ? detailed.clone(true) : selected.scene.clone(true);
-        visual.scale.setScalar(1.9);
-      } else {
-        visual = selected.scene.clone(true);
-      }
-      visual.rotation.y += cityVehicleYawCorrection(visual, category);
-      chassis.add(visual);
-      visual.traverse((node) => {
+      chassis.traverse((node) => {
         if (wheels.length < 4 && /wheel|banh|tire/i.test(node.name)) wheels.push(node);
       });
     }
+    const halfWidth = category === "moto" ? 0.42 : category === "van" ? 0.98 : 0.92;
+    const halfLength = category === "moto" ? 1.02 : category === "van" ? 1.95 : 2.2;
+    const lights = bindCityMovingVehicleLamps(chassis, halfWidth, halfLength, category);
     root.add(chassis);
     parent.add(root);
     const signs = wheels.length ? wheelSpinSigns(chassis, wheels, new THREE.Vector3(0, 0, 1)) : [];
@@ -968,8 +1029,8 @@ export async function spawnCityVehicles(
         s,
         laneIndex: category === 'moto' ? 1 : (spawned % 2) as 0 | 1,
         wheelBase,
-        halfWidth: category === 'moto' ? 0.42 : category === 'van' ? 0.98 : 0.92,
-        halfLength: category === 'moto' ? 1.02 : category === 'van' ? 1.95 : 2.2,
+        halfWidth,
+        halfLength,
         rig: {
           root,
           chassis,
@@ -980,7 +1041,7 @@ export async function spawnCityVehicles(
             baseYaw: node.rotation.y,
           })),
           wheelRadius: radius,
-          lights: null,
+          lights,
         },
       });
       if (category === 'moto') {

@@ -277,54 +277,15 @@ describe("overlays", () => {
     expect(screen.getByRole("dialog", { name: enLaptop.laptop.dialogLabel })).toBeTruthy();
   });
 
-  it("opens and closes the journal with the J key and the HUD button", () => {
+  it("ignores J, K and H rather than opening removed panels or showing story hints", () => {
     setup({ restoreActions: AFTER_DECLINE });
     finishIntro();
-    const button = screen.getByRole("button", { name: /Journal/ });
-    button.focus();
-    fireEvent.click(button);
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(button);
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  });
-
-  it("shows the hint only after the player turns hints on", () => {
-    setup({ restoreActions: AFTER_DECLINE });
-    finishIntro();
-    expect(screen.queryByTestId("room-hint")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: ROOM.hints.show }));
-    expect(screen.getByTestId("room-hint")).toBeTruthy();
-  });
-
-  it("shows the Journal and Hint key-cap chips (J and H) and toggles the hint with the H key", () => {
-    setup({ restoreActions: AFTER_DECLINE });
-    finishIntro();
-    const journal = screen.getByRole("button", { name: /Journal/ });
-    expect(journal.querySelector("kbd")?.textContent).toBe("J");
-    expect(journal.getAttribute("aria-keyshortcuts")).toBe("J");
-    const chip = screen.getByTestId("hud-hints-chip");
-    expect(chip.querySelector("kbd")?.textContent).toBe("H");
-    expect(chip.getAttribute("aria-keyshortcuts")).toBe("H");
-    expect(chip.getAttribute("aria-pressed")).toBe("false");
-    expect(chip.textContent).toContain(ROOM.hints.heading);
-    fireEvent.keyDown(window, { key: "h", code: "KeyH" });
-    expect(screen.getByTestId("room-hint")).toBeTruthy();
-    expect(chip.getAttribute("aria-pressed")).toBe("true");
-    expect(chip.getAttribute("aria-label")).toBe(ROOM.hints.hide);
-    fireEvent.keyDown(window, { key: "h", code: "KeyH" });
-    expect(screen.queryByTestId("room-hint")).toBeNull();
-  });
-
-  it("ignores H while an overlay is open", () => {
-    setup({ restoreActions: AFTER_DECLINE });
-    finishIntro();
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    fireEvent.keyDown(window, { key: "h", code: "KeyH" });
-    expect(screen.getByTestId("hud-hints-chip").getAttribute("aria-pressed")).toBe("false");
+    for (const key of ["j", "k", "h"]) {
+      fireEvent.keyDown(window, { key, code: `Key${key.toUpperCase()}` });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByTestId("room-hint")).toBeNull();
+    }
+    expect(screen.getByTestId("objective-tracker-slot")).toBeTruthy();
   });
 
   it("shows the current objective in the objective card with the quest icon", () => {

@@ -4,6 +4,7 @@
 // The foundation (character, 72-hour clock, resources and persistent flags, see `../resources.ts`)
 // plus Mission 01 (`./mission01.ts`). Calls, dialogue, decisions and endings are still empty: the
 // later missions add them. The empty records are typed with the legacy ID unions until then.
+import { SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL } from "../saigonDogLedger";
 import type { NpcDef, ScenarioDefinition } from "../types";
 import { CHAPTER_1_INITIAL_STATE } from "../resources";
 import {
@@ -91,6 +92,9 @@ export const LAST_SUBMISSION_SCENARIO: ScenarioDefinition = {
   missions: [...MISSION_01_MISSIONS, ...MISSION_01_OFFERS_MISSIONS, ...MISSION_02_MISSIONS],
   thesisTasks: MISSION_01_THESIS_TASKS,
   deviceItems: [...MISSION_01_DEVICE_ITEMS, ...MISSION_01_OFFERS_DEVICE_ITEMS, ...MISSION_02_DEVICE_ITEMS, ...PARCEL_DEVICE_ITEMS],
-  ledgerLabels: { ...MISSION_01_LEDGER_LABELS, ...MISSION_01_OFFERS_LEDGER_LABELS, ...MISSION_02_LEDGER_LABELS, ...PARCEL_LEDGER_LABELS },
+  ledgerLabels: { ...MISSION_01_LEDGER_LABELS, ...MISSION_01_OFFERS_LEDGER_LABELS, ...MISSION_02_LEDGER_LABELS, ...PARCEL_LEDGER_LABELS,
+    [SAIGON_DOG_ESCAPED_LABEL]: "Stray dog challenge reward",
+    [SAIGON_DOG_BITTEN_LABEL]: "Stray dog bite cost",
+  },
   interactables: { ...FOUNDATION_SCENARIO.interactables, ...PARCEL_INTERACTABLES },
 };

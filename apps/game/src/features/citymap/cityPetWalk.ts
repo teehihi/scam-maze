@@ -1,17 +1,19 @@
 import type { CrosswalkSpec, PedestrianObstacle } from "../testbus/openworld/traffic/types";
 
+import { stepDogToward, type DogTraversal } from "./dogStaticCollision";
+
 export type PetPoint = { x: number; z: number };
 interface Waypoint extends PetPoint { crossing?: "enter" | "leave"; sniff?: PetPoint }
 export type PetGait = "walk" | "trot" | "idle" | "sniff";
 type PairPhase = "walking" | "waiting" | "crossing" | "sniffing";
 const distance = (a: PetPoint, b: PetPoint) => Math.hypot(a.x - b.x, a.z - b.z);
-const stepTo = (p: PetPoint, target: PetPoint, delta: number) => {
-  const d = distance(p, target);
-  if (d < 0.00001) return 0;
-  const k = Math.min(1, delta / d);
-  p.x += (target.x - p.x) * k;
-  p.z += (target.z - p.z) * k;
-  return d * k;
+const openPath: DogTraversal = () => true;
+const stepTo = (p: PetPoint, target: PetPoint, delta: number, clear: DogTraversal) => {
+  const next = stepDogToward(p, target, delta, clear);
+  const travelled = distance(p, next);
+  p.x = next.x;
+  p.z = next.z;
+  return travelled;
 };
 
 export const WALKER_LEASH_METRES = 1.85;
@@ -65,9 +67,21 @@ export class ParkDogWalk {
   private sniffTime = 0;
   private sniffTarget: PetPoint | null = null;
   private readonly key: string;
+  private readonly clearDog: DogTraversal;
+  private readonly clearOwner: DogTraversal;
+  private readonly footpath: DogTraversal;
 
-  constructor(zebra?: CrosswalkSpec, alternate = false) {
+  constructor(
+    zebra?: CrosswalkSpec,
+    alternate = false,
+    clearDog: DogTraversal = openPath,
+    clearOwner: DogTraversal = openPath,
+    footpath: DogTraversal = openPath,
+  ) {
     this.zebra = zebra;
+    this.clearDog = clearDog;
+    this.clearOwner = clearOwner;
+    this.footpath = footpath;
     this.key = alternate ? "q10-pet-b" : "q10-pet-a";
     this.route = q10DogRoute(zebra, alternate);
     this.owner = { ...this.route[0] };
@@ -87,9 +101,9 @@ export class ParkDogWalk {
       this.phase = "sniffing";
       const sniff = this.sniffTarget;
       this.dogDirection = Math.atan2(sniff.x - this.dog.x, sniff.z - this.dog.z);
-      this.dogStride = stepTo(this.dog, sniff, dt * 0.8);
+      this.dogStride = stepTo(this.dog, sniff, dt * 0.8, this.clearDog);
       this.gait = this.dogStride > 0.005 ? "walk" : "sniff";
-      if (distance(this.dog, sniff) < 0.04 && (this.sniffTime -= dt) <= 0) {
+      if ((distance(this.dog, sniff) < 0.04 || this.dogStride < .001) && (this.sniffTime -= dt) <= 0) {
         this.sniffTarget = null;
         this.phase = "walking";
       }
@@ -105,7 +119,10 @@ export class ParkDogWalk {
       const separation = distance(this.owner, this.dog);
       const speed = this.phase === "crossing" ? 1.32 : 1.10;
       const slackFactor = separation < 1.35 ? 1 : Math.max(0.20, (WALKER_LEASH_METRES - separation) / 0.50);
-      this.stride = stepTo(this.owner, target, speed * dt * slackFactor);
+      // No detours while entering/walking through the signal-controlled crossing.
+      const clearOwner: DogTraversal = (from, to) => this.clearOwner(from, to) &&
+        (this.phase !== "crossing" || Math.abs(target.x - to.x) <= .22);
+      this.stride = stepTo(this.owner, target, speed * dt * slackFactor, clearOwner);
       if (distance(this.owner, target) < 0.025) {
         // Clear the curb as a pair before leaving the crossing state.
         if (target.crossing !== "leave" || (this.zebra &&
@@ -138,9 +155,27 @@ export class ParkDogWalk {
     const speed = gap > 0.63 ? 1.95 : this.stride > 0 ? 1.37 : 0.89;
     if (gap > 0.07) {
       this.dogDirection = Math.atan2(goal.x - this.dog.x, goal.z - this.dog.z);
-      this.dogStride = stepTo(this.dog, goal, dt * speed);
+      this.dogStride = stepTo(this.dog, goal, dt * speed, this.clearDog);
     }
     this.gait = this.dogStride / dt < 0.14 ? "idle" : speed > 1.6 ? "trot" : "walk";
+  }
+
+  get canUntangle(): boolean {
+    return this.phase !== "crossing" && this.phase !== "waiting";
+  }
+
+  /** Temporarily yield/step aside, retaining the original destination after the leash clears. */
+  untangle(dt: number, plan: { ownerTarget: PetPoint; dogTarget: PetPoint }): void {
+    if (dt <= 0) return;
+    const awayFromRoad = (clear: DogTraversal, partner: PetPoint): DogTraversal =>
+      (from, to) => this.footpath(from, to) && clear(from, to) &&
+        distance(to, partner) <= Math.max(WALKER_LEASH_METRES, distance(from, partner));
+    const oldOwner = { ...this.owner }, oldDog = { ...this.dog };
+    this.stride = stepTo(this.owner, plan.ownerTarget, dt * .85, awayFromRoad(this.clearOwner, this.dog));
+    this.dogStride = stepTo(this.dog, plan.dogTarget, dt * .85, awayFromRoad(this.clearDog, this.owner));
+    if (this.stride > .001) this.direction = Math.atan2(this.owner.x - oldOwner.x, this.owner.z - oldOwner.z);
+    if (this.dogStride > .001) this.dogDirection = Math.atan2(this.dog.x - oldDog.x, this.dog.z - oldDog.z);
+    this.gait = this.dogStride > .001 ? "walk" : "idle";
   }
 
   crossingObstacles(): PedestrianObstacle[] {

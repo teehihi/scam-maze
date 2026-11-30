@@ -4,13 +4,16 @@ import { ArrowLeft } from "lucide-react";
 import type { GameSettings } from "@scammaze/shared-types";
 import { Engine, type UIState } from "./game/engine";
 import type { RoomOptions, RoomStoryPort } from "./game/outside";
+import { waitForRoomEntry } from "./game/roomEntryTimeout";
 import { setTranslator } from "./game/strings";
 
 interface RoomV2PageProps {
   settings: GameSettings;
   onBackToMenu: () => void;
-  /** Called once the room engine has been built (the story flow hides its loading screen then). */
+  /** For direct entry, fires only after the mounted room has a usable warmed frame. */
   onReady?: (engine: Engine) => void;
+  prepareEntry?: boolean;
+  onPreparationError?: (error: unknown) => void;
   /**
    * Part of the story flow: no title card (the room starts at once), no back button or quality
    * picker, and no own pause layer; the story page shows its resume prompt and pause menu.
@@ -61,7 +64,7 @@ const SHADOW = { textShadow: "0 1px 6px rgba(0,0,0,.9)" } as const;
  * Prototype route `/roomv2`: the player's apartment, "After the Rain". It is a standalone engine
  * kept apart from the story chapters until it is integrated.
  */
-export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, onReady, embedded = false, onUI, options, story, overlay, renderPrompt, preloaded, onAdopted, hideCrosshair = false }) => {
+export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, onReady, prepareEntry = false, onPreparationError, embedded = false, onUI, options, story, overlay, renderPrompt, preloaded, onAdopted, hideCrosshair = false }) => {
   const { t } = useTranslation("worlds");
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -71,6 +74,8 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
   const [showHelp, setShowHelp] = useState(true);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const onPreparationErrorRef = useRef(onPreparationError);
+  onPreparationErrorRef.current = onPreparationError;
   const onUIRef = useRef(onUI);
   onUIRef.current = onUI;
   const mergedOptions = story ? { ...options, story } : options;
@@ -93,35 +98,46 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
     setTranslator((key, options) => (t as unknown as (k: string, o?: object) => string)(key, options));
     // Let the loading text paint before the heavy texture generation starts.
     const adopt = preloadedRef.current && !preloadedRef.current.disposed && embeddedRef.current ? preloadedRef.current : null;
-    const timer = window.setTimeout(() => {
+    const scope = new AbortController();
+    const launch = async () => {
+      const publishUi = (next: UIState) => { setUI(next); onUIRef.current?.(next); };
       try {
+        let engine: Engine;
         if (adopt && !adopt.disposed) {
-          // Built ahead on the main menu: move it in and start it. Nothing is built or compiled here.
+          // Transfer ownership before attachment so an error still disposes exactly one engine.
+          engine = adopt;
+          engineRef.current = engine;
           onAdoptedRef.current?.(adopt);
-          adopt.attachTo(el, (next) => { setUI(next); onUIRef.current?.(next); });
-          adopt.goLive();
-          adopt.begin();
-          engineRef.current = adopt;
-          onReadyRef.current?.(adopt);
-          setLoading(false);
-          return;
+          adopt.attachTo(el, publishUi);
+        } else {
+          engine = new Engine(el, publishUi, quality,
+            prepareEntry ? { ...optionsRef.current, standby: true, prepareEntry: true } : optionsRef.current);
+          engineRef.current = engine;
+          if (prepareEntry) await waitForRoomEntry(engine.warmed, scope.signal);
         }
-        const engine = new Engine(el, (next) => { setUI(next); onUIRef.current?.(next); }, quality, optionsRef.current);
-        engineRef.current = engine;
-        // In the story the door is already open: the player walks straight in.
-        if (embeddedRef.current && !optionsRef.current?.standby) engine.begin();
+        if (scope.signal.aborted) return;
+        if (adopt === engine || prepareEntry) engine.goLive();
+        if (adopt === engine || (embeddedRef.current && !optionsRef.current?.standby)) engine.begin();
         onReadyRef.current?.(engine);
-      } catch (err) {
-        console.error(err);
+      } catch (error) {
+        if (scope.signal.aborted) return;
+        if (prepareEntry) {
+          engineRef.current?.dispose();
+          engineRef.current = null;
+          onPreparationErrorRef.current?.(error);
+        }
+        console.error(error);
       }
-      setLoading(false);
-    }, adopt ? 0 : 60);
+      if (!scope.signal.aborted) setLoading(false);
+    };
+    const timer = window.setTimeout(() => { void launch(); }, adopt ? 0 : 60);
     return () => {
+      scope.abort();
       window.clearTimeout(timer);
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [quality]);
+  }, [quality, prepareEntry]);
 
   useEffect(() => {
     if (!ui.started) return;

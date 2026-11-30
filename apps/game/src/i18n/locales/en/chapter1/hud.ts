@@ -189,7 +189,7 @@ const hud = {
   notice: {
     evidenceRecorded: "New evidence recorded:",
     newEvidence: "New evidence",
-    addedToJournal: "Added to the Journal",
+    addedToJournal: "Evidence saved",
   },
   resume: {
     prompt: "Click to resume",
@@ -202,6 +202,14 @@ const hud = {
     announce: {
       objectiveCompleted: "Objective complete: {{objective}}",
     },
+  },
+  dogEncounter: {
+    provoke: "Provoke the stray dog",
+    missionTitle: "You Can Run, But So Can the Dog",
+    warning: "The stray dog is chasing you!",
+    escapeHint: "You picked a fight with the wrong dog. Run for it!",
+    escaped: "You got away. +{{amount}} VND",
+    bitten: "The dog caught you. −{{amount}} VND",
   },
 };
 export default hud;

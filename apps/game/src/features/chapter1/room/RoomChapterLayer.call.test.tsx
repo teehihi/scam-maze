@@ -269,33 +269,16 @@ describe("the Speaker toggle", () => {
   });
 });
 
-describe("Notes during a call", () => {
-  it("opens the journal without ending the call, pauses the voice and resumes it after", async () => {
-    const rig = setup({ manifest: manifestOf([ALEX_CLIP]), restoreActions: [START, RING_ALEX, ANSWER] });
-    finishIntro();
-    await rig.settle(1500);
-    expect(rig.port.liveHandles).toBe(1);
-
-    const events = rig.store().getState().events.length;
-    fireEvent.click(screen.getByTestId("room-call-notes"));
-    // The journal is the top dialog and the call is still active underneath.
-    const dialogs = screen.getAllByRole("dialog");
-    expect(dialogs.at(-1)?.getAttribute("aria-labelledby")).toBe("evidence-journal-heading");
-    expect(screen.getByTestId("call-presentation")).toBeTruthy();
-    expect(callStatus(rig)).toBe("active");
-    expect(rig.port.liveHandles).toBe(0);
-    expect(screen.queryByTestId("room-call-notes")).toBeNull();
-
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(document.getElementById("evidence-journal-heading")).toBeNull();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(callStatus(rig)).toBe("active");
-    expect(rig.store().getState().events.length).toBe(events);
-    expect(countAction(rig, "END_CALL")).toBe(0);
-    expect(rig.port.liveHandles).toBe(1);
-    expect(rig.port.maxConcurrentPlaybacks).toBe(1);
-    expect(screen.getByTestId("room-call-notes")).toBeTruthy();
-  });
+it("keeps the voice playing when the disabled Notes shortcut is pressed", async () => {
+  const rig = setup({ manifest: manifestOf([ALEX_CLIP]), restoreActions: [START, RING_ALEX, ANSWER] });
+  finishIntro();
+  await rig.settle(1500);
+  expect(rig.port.liveHandles).toBe(1);
+  fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
+  expect(screen.queryByTestId("room-call-notes")).toBeNull();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(callStatus(rig)).toBe("active");
+  expect(rig.port.liveHandles).toBe(1);
 });
 
 describe("intro narration through the voice player", () => {

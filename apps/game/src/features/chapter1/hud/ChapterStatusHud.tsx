@@ -8,11 +8,11 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Moon, Settings, ShieldCheck, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useGameLocale } from "../../../i18n";
 import { simulatedClock, type ChapterResources } from "../../../game/narrative/resources";
 import type { FatigueLevel } from "../../../game/narrative/fatigue";
 import { NoSignalMinimap } from "../../prologue/Minimap";
 import { SaigonMinimap, type SaigonRadarData } from "./SaigonMinimap";
+import { ChapterCashBalance } from "./ChapterCashBalance";
 import { KEYCAP, KEYCAP_HOVER, MENU_BUTTON, SHADOW, stop } from "../../prologue/PrologueHud";
 import { formatSpan, type Tx } from "../device/deviceFormat";
 
@@ -26,7 +26,6 @@ const WEEKDAY_KEYS = [
   "hud.status.weekday.7",
 ] as const;
 
-const CASH_ICON = "/assets/ui/hud/cashicon.webp";
 const ICON_TASK = "/assets/ui/hud/task.webp";
 const ICON_DOT = "/assets/ui/hud/dot.webp";
 /** Height of the top-right row: the cash icon and the settings key cap (px). */
@@ -286,16 +285,9 @@ export interface ChapterTopBarProps {
 /** Top-right corner: cash as icon, amount and unit, then the settings button. Both are one height (ROW_PX). */
 export const ChapterTopBar: React.FC<ChapterTopBarProps> = ({ cash, onOpenSettings, onHoverSound }) => {
   const { t } = useTranslation("chapter1");
-  const locale = useGameLocale();
   return (
     <div className="flex items-center gap-6" style={{ height: ROW_PX }} onMouseDown={stop} data-testid="chapter-top-bar">
-      <p className={`pointer-events-none flex h-full items-center gap-2 ${SHADOW}`} data-testid="resource-cash" aria-label={t("hud.status.cash")}>
-        <img src={CASH_ICON} alt="" aria-hidden="true" draggable={false} className="h-full w-auto select-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
-        <span className={`font-menu text-xl font-bold leading-none tracking-[0.06em] tabular-nums ${cash < 0 ? "text-[#f07a6a]" : "text-[#f3efe4]"}`}>
-          {new Intl.NumberFormat(locale).format(cash)}
-        </span>{" "}
-        <span className="font-menu text-xl font-semibold uppercase leading-none tracking-[0.14em] text-zinc-300">{t("hud.status.cashUnit")}</span>
-      </p>
+      <ChapterCashBalance cash={cash} />
       {onOpenSettings && (
         <button type="button" onClick={onOpenSettings} onPointerEnter={onHoverSound} className={`${MENU_BUTTON} h-full !text-xl leading-none`} aria-keyshortcuts="Escape" data-testid="hud-settings">
           <span aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER} !p-0`} style={{ width: ROW_PX, height: ROW_PX }}>

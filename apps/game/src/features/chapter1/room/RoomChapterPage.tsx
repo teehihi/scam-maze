@@ -10,6 +10,9 @@
  * (Escape, settings, return to menu), which it skips while a chapter overlay is open.
  */
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { LoadingScreen } from "../../../components/ui/LoadingScreen";
+import { AssetLoadError, createLoadingError, type LoadingError } from "../../../game/loading/loadingErrors";
 import type { GameSettings } from "@scammaze/shared-types";
 import type { ChapterSession } from "../../../game/chapters/chapterSession";
 import type { SaveGameSource } from "../../../game/saves/saveGame";
@@ -54,9 +57,19 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     if (!preloaded) discardRoomPreload();
   }, [preloaded]);
   const [engineReady, setEngineReady] = useState(false);
+  const [entryError, setEntryError] = useState<LoadingError | null>(null);
+  const [entryAttempt, setEntryAttempt] = useState(0);
+  const { t: tLoading } = useTranslation("loading");
   const [roomUI, setRoomUI] = useState<RoomUI | null>(null);
   const [paused, setPaused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Settings is opened from Pause and keeps the game paused until Resume.
+  // The render loop must see the keystroke before React commits the menu.
+  const dogPaused = useRef(false);
+  const dogEncounterHost = useMemo(() => ({
+    ...bridge.dogEncounterHost,
+    isPaused: () => dogPaused.current,
+  }), [bridge]);
   const engineRef = useRef<RoomEngine | null>(null);
   // The Saigon open world around the room: live through the window and the open door, walkable with no cut.
   const [roomEngine, setRoomEngine] = useState<RoomEngine | null>(null);
@@ -69,6 +82,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     (npcId, replyId) => bridge.storyReply(npcId, replyId),
     (npcId) => bridge.storyStart(npcId),
     bridge.transitHost,
+    dogEncounterHost,
   );
 
   // The chapter happens in the apartment, whatever scene a new or old session names.
@@ -90,6 +104,11 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     [bridge],
   );
 
+  const handleEntryError = useCallback((error: unknown) => {
+    setEntryError(createLoadingError(error instanceof AssetLoadError ? error.code : "webgl-init",
+      error instanceof Error ? error.message : undefined));
+  }, []);
+
   const soundOn = settings.soundEnabled;
   useEffect(() => {
     engineRef.current?.audio.setMuted(!soundOn);
@@ -98,12 +117,14 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const playing = engineReady && !!roomUI?.started && !roomUI.ended;
 
   const openPause = useCallback(() => {
+    dogPaused.current = true;
     engineRef.current?.setCursorMode(false);
     if (document.pointerLockElement) document.exitPointerLock();
     setPaused(true);
   }, []);
 
   const resume = useCallback(() => {
+    dogPaused.current = false;
     setSettingsOpen(false);
     setPaused(false);
     engineRef.current?.lock();
@@ -154,11 +175,14 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     <div className="absolute inset-0 bg-black" data-testid="room-chapter-page">
       <Suspense fallback={<div className="h-full w-full bg-black" aria-busy="true" />}>
         <RoomV2Page
+          key={entryAttempt}
           settings={settings}
           onBackToMenu={onReturnToMenu}
           embedded
+          prepareEntry
+          onPreparationError={handleEntryError}
           story={bridge}
-          preloaded={preloaded?.engine}
+          preloaded={entryAttempt === 0 ? preloaded?.engine : undefined}
           onAdopted={consumeRoomPreload}
           onUI={setRoomUI}
           renderPrompt={(label, anchor) => <AnchoredPrompt label={label} anchor={anchor} />}
@@ -178,12 +202,30 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               outsideDoor={outside.ready}
               outdoors={outside.outdoors}
               outsideRadar={outside.radar ?? null}
+              outsideDog={outside.dog ?? null}
               hideHud={inStreetDialogue}
               onStoryContext={setStoryContext}
             />
           }
         />
       </Suspense>
+
+      {/* Normally the menu's chapter loader already staged the renderer. This also covers a lost
+          preload context or a direct chapter mount without one, with the same retry/menu paths. */}
+      {!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed) && (
+        <div className="absolute inset-0 z-50">
+          <LoadingScreen
+            eyebrow={tLoading(session.origin === "saved-game" ? "continueEyebrow" : "newGameEyebrow")}
+            chapterTitle={tLoading(session.origin === "saved-game" ? "continueTitle" : "newGameTitle")}
+            loadingStage={tLoading("prologueHome.stage.build")}
+            progress={null}
+            error={entryError}
+            onCancel={entryError ? undefined : onReturnToMenu}
+            onBackToMenu={onReturnToMenu}
+            onRetry={() => { setEntryError(null); setEntryAttempt((value) => value + 1); }}
+          />
+        </div>
+      )}
 
       {playing && !paused && !inStreetDialogue && (
         // The chapter layer draws the map, the status ring, the clock and cash itself.
