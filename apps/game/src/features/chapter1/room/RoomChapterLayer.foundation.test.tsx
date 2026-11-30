@@ -112,8 +112,15 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(after.objectives).toEqual(before.objectives);
     expect(after.resources.timeMinutes).toBe(before.resources.timeMinutes);
     expect(screen.getByTestId("chapter-cash-gain").textContent?.replace(/[^+0-9]/g, "")).toBe("+180000");
-    expect(rig.bridge.dogEncounterHost.available()).toBe(false);
-    expect(rig.bridge.dogEncounterHost.settle("escaped", 180_000)).toBeNull();
+    expect(rig.bridge.dogEncounterHost.available()).toBe(true);
+    act(() => {
+      expect(rig.bridge.dogEncounterHost.settle("bitten", 338_000)).toBe(-338_000);
+      expect(rig.bridge.dogEncounterHost.settle("escaped", 110_000)).toBe(110_000);
+    });
+    const replayed = rig.store().getState();
+    expect(replayed.resources.cash).toBe(before.resources.cash + 180_000 - 338_000 + 110_000);
+    expect(replayed.objectives).toEqual(before.objectives);
+    expect(replayed.device.ledger.slice(-3).map((entry) => entry.amount)).toEqual([180_000, -338_000, 110_000]);
   });
 
   it("puts cash before settings and opens the task list from the task icon, which clears its mark", () => {
@@ -134,6 +141,23 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(screen.queryByTestId("task-list")).toBeNull();
     fireEvent.keyDown(window, { key: "t", code: "KeyT" });
     expect(screen.getByTestId("task-list")).toBeTruthy();
+  });
+
+  it("warns before movement and never shows a wallet change that was not applied", () => {
+    const rig = mountLayer({
+      outdoors: true,
+      outsideDog: { canProvoke: false, headStart: true, marker: { x: 1, z: 2 }, result: null },
+    });
+    finishIntro();
+    expect(screen.getByTestId("saigon-dog-notice").getAttribute("data-phase")).toBe("head-start");
+    expect(screen.getByTestId("saigon-dog-notice").textContent).toContain("You got the dog mad!");
+    rig.updateHud({
+      outdoors: true,
+      outsideDog: { canProvoke: true, marker: null, result: { outcome: "escaped", amount: 0 } },
+    });
+    const text = screen.getByTestId("saigon-dog-notice").textContent;
+    expect(text).toContain("You got away.");
+    expect(text).not.toContain("VND");
   });
 
   it.each([
@@ -175,7 +199,7 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(within(tracker).getByTestId("task-current").textContent).toBe("Type two sentences of your thesis");
     act(() => void rig.store().dispatch({ type: "COMPLETE_THESIS_TASK", taskId: "draft.final" }));
     // The draft was the last step of THE MISSING ACCESS: the tracker moves on to the final submission.
-    expect(within(screen.getByTestId("task-tracker")).getByTestId("task-current").textContent).toBe("Finish the draft, verify submission access and resolve any account lock before Friday, 17:00.");
+    expect(within(screen.getByTestId("task-tracker")).getByTestId("task-current").textContent).toBe("Open the saved student portal and check your account");
     expect(rig.store().getState().world.missions["m01.missing-access"].status).toBe("completed");
   });
 
@@ -208,7 +232,7 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(screen.getByTestId("desktop-icon-device-mail").getAttribute("data-task-target")).toBe("true");
     expect(screen.getByTestId("desktop-icon-thesis").getAttribute("data-task-target")).toBeNull();
     // The laptop retains its own device clock, without the room HUD crossing the title bar.
-    expect(screen.getByTestId("desktop-clock")).toBeTruthy();
+    expect(screen.queryByTestId("desktop-clock")).toBeNull();
   });
 
   it("brings the carried phone up with P, low on the right, and puts it away with P", () => {

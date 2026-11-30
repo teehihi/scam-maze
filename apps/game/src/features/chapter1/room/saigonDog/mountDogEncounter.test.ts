@@ -52,10 +52,13 @@ describe("chapter outside-world dog mount", () => {
     routeOutsideDogInteraction(engine, dog);
     expect(engine.interact).toHaveBeenCalledTimes(3);
     expect(dog.hud.marker).not.toBeNull();
+    expect(getCityStrayPose(stray)?.gait).toBe("idle"); // Synchronous, before the next animation frame.
     engine.feet.x = 206;
     dog.update(.1, true);
+    expect(getCityStrayPose(stray)?.gait).toBe("idle");
+    for (let frame = 0; frame < 14; frame++) dog.update(.1, true);
     expect(getCityStrayPose(stray)?.gait).toBe("run");
-    engine.feet.x = 221;
+    engine.feet.x = 228;
     dog.update(.1, true);
     expect(dog.hud.marker).toBeNull();
     expect(dog.hud.result?.outcome).toBe("escaped");
@@ -67,14 +70,14 @@ describe("chapter outside-world dog mount", () => {
 
   it("blocks pursuit and a bite through ground walls even when they are missing from citySolids", () => {
     const { engine, stray, dog, settle } = fixture();
-    engine.street.solids.push({ x0: 200.8, x1: 200.85, z0: -93, z1: -87 });
+    engine.street.solids.push({ x0: 200.8, x1: 200.85, z0: -104, z1: -76 });
     dog.update(.1, true);
     expect(dog.interact()).toBe(false);
     engine.feet.x = 198;
     dog.update(.1, true);
     expect(dog.interact()).toBe(true);
     engine.feet.x = 201.1;
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 24; i++) {
       dog.update(.1, true);
       expect(getCityStrayPose(stray)?.x ?? stray.position.x).toBeLessThanOrEqual(200.101);
     }
@@ -134,10 +137,10 @@ describe("chapter outside-world dog mount", () => {
     expect(settle).not.toHaveBeenCalled();
 
     setPaused(false);
-    for (let frame = 0; frame < 10; frame++) dog.update(.05, true);
-    expect(dog.hud.marker).not.toEqual(marker);
+    for (let frame = 0; frame < 24; frame++) dog.update(.05, true);
+    expect(dog.hud.marker).toEqual(marker);
     expect(settle).not.toHaveBeenCalled();
-    for (let frame = 0; frame < 20; frame++) dog.update(.05, true);
+    for (let frame = 0; frame < 14; frame++) dog.update(.05, true);
     expect(dog.hud.result?.outcome).toBe("bitten");
     expect(settle).toHaveBeenCalledTimes(1);
     dog.dispose();

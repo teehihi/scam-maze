@@ -6,6 +6,40 @@ type DirectStopDialogue = ActiveStoryNpcDialogue & { presentation: "super-cub-di
 export function isSuperCubStopDialogue(dialogue: ActiveStoryNpcDialogue | null): dialogue is DirectStopDialogue {
   return dialogue !== null && "presentation" in dialogue && dialogue.presentation === "super-cub-direct";
 }
+export const DRIVER_TAKE_RIDE = "driver_take_ride";
+export const DRIVER_ASK_FARE = "driver_ask_fare";
+export const DRIVER_BOARD_LINE_SECONDS = 1.55;
+type DriverReply = StoryNpcDialogueTurn["replies"][number];
+const FARE: DriverReply = {
+  id: DRIVER_ASK_FARE, tone: "inquire", nextMood: "persuasive",
+  label: { en: "Is 60,000₫ all the way to the market?", vi: "60 ngàn là tới chợ luôn hả anh?" },
+  response: { en: "Sixty, cash. I'll find a spot to let you off near the market. Hop on now and you'll make it in time.", vi: "Sáu chục tiền mặt thôi em. Tới gần chợ anh kiếm chỗ tấp cho em xuống. Lên đi, giờ này còn kịp đó." },
+};
+const ACCEPT: DriverReply = {
+  id: DRIVER_TAKE_RIDE, tone: "support", nextMood: "calm",
+  label: { en: "I'll ride with you. 60,000₫ to District 5.", vi: "Dạ, anh chở em đi Quận 5. 60 ngàn nha." },
+  response: { en: "Alright, hop on and hold on tight.", vi: "Rồi, lên xe đi em, bám cho chắc nghen." },
+};
+
+/** No non-functional acceptance button if the bike isn't ready, the fare is unavailable, or the trip is used. */
+export function chapterDriverReplies(dialogue: ActiveStoryNpcDialogue, rideReady: boolean) {
+  if (dialogue.closing) return [];
+  const original = dialogue.turn.replies;
+  const leaves = original.filter(reply => reply.tone === "leave");
+  if (dialogue.askedReplyIds.some(id => ["driver_ask_app", "driver_ask_plate", DRIVER_ASK_FARE].includes(id))) {
+    return [...(rideReady ? [ACCEPT] : []), ...leaves];
+  }
+  const questions = original.filter(reply => reply.id === "driver_ask_app" || reply.id === "driver_ask_plate");
+  return [...questions, FARE, ...leaves];
+}
+
+/** Lines without recordings stay subtitles; never play a different old take over them. */
+export function chapterDriverCustomResponse(dialogue: ActiveStoryNpcDialogue, reply: DriverReply, lineKey: number): ActiveStoryNpcDialogue {
+  return { ...dialogue, currentText: reply.response, lastPlayerReply: reply.label,
+    currentVoiceId: null, lastPlayerReplyVoiceId: null, currentMood: reply.nextMood,
+    askedReplyIds: [...dialogue.askedReplyIds, reply.id], closing: reply.id === DRIVER_TAKE_RIDE, lineKey };
+}
+
 const OPENING = {
   en: "I'm dropping you here. The alley's too tight. Give me another 30,000 and I'll take you around to the market entrance.",
   vi: "Tới đây thôi em. Hẻm nhỏ quá, xe vô không được. Đưa anh thêm ba chục, anh chạy vòng ra cổng chợ cho.",

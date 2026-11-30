@@ -3,7 +3,7 @@
 // the game state changes when a call connects and when Alex takes a turn in it.
 // The tab and the open contact are held by the overlay, so leaving the app and coming back finds
 // them as they were. A call in progress ends when the app is left.
-import React, { useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import { ArrowLeft, Phone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ClaimId, DeviceActionId } from "../../../../game/narrative/chapter1/ids";
@@ -14,7 +14,7 @@ import { UI } from "../../theme";
 import { CallHistoryApp } from "../CallHistoryApp";
 import { ChatAvatar } from "../messages/ChatThread";
 import { PHONE_COLORS, phoneThemeFor } from "../phoneTheme";
-import { CallScreen } from "./CallScreen";
+import { CallScreen, type DeviceCallSettings } from "./CallScreen";
 import { Dialer } from "./Dialer";
 import { callsMade, contactsOf, findContactByNumber } from "./callModel";
 
@@ -43,6 +43,9 @@ export interface CallsAppProps {
    * ringing again. Read when the app opens.
    */
   answeredCallId?: string | null;
+  dialogueHost?: HTMLElement | null;
+  onCallScreenChange?: (open: boolean) => void;
+  callSettings?: DeviceCallSettings;
 }
 
 export const CallsApp: React.FC<CallsAppProps> = ({
@@ -58,6 +61,9 @@ export const CallsApp: React.FC<CallsAppProps> = ({
   onContact,
   ringMs,
   answeredCallId = null,
+  dialogueHost,
+  onCallScreenChange,
+  callSettings,
 }) => {
   const { t: translate } = useTranslation("chapter1");
   const t = translate as unknown as Tx;
@@ -67,10 +73,16 @@ export const CallsApp: React.FC<CallsAppProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const contacts = view === undefined ? [] : contactsOf(view);
   const callee = calling === null ? null : (contacts.find((item) => item.id === calling) ?? null);
+  const callOpen = callee !== null && onUseItem !== undefined;
+  useLayoutEffect(() => {
+    onCallScreenChange?.(callOpen);
+    return () => { if (callOpen) onCallScreenChange?.(false); };
+  }, [callOpen, onCallScreenChange]);
 
   if (callee !== null && onUseItem !== undefined) {
     const answered = callee.id === answeredCallId;
-    return <CallScreen key={callee.id} contact={callee} onUseItem={onUseItem} onLeave={() => setCalling(null)} ringMs={answered ? 0 : ringMs} />;
+    return <CallScreen key={callee.id} contact={callee} onUseItem={onUseItem} onLeave={() => setCalling(null)}
+      ringMs={ringMs} answered={answered} dialogueHost={dialogueHost} settings={callSettings} />;
   }
 
   const startCall = (item: DeviceItemView) => {

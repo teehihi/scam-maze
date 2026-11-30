@@ -50,18 +50,24 @@ const reached = (actions: CoreAction[]): Mission02AlexCue[] => reachedMission02A
 
 describe("Mission 02 Alex lines: triggers", () => {
   it("realises what Section 3.3 still needs after Minh's call, or after his message when the call was declined", () => {
-    const DRAFT: CoreAction = { type: "COMPLETE_THESIS_TASK", taskId: "draft.final" };
-    expect(reached([START, DRAFT])).toEqual([]);
-    expect(reached([START, DRAFT, use("contact.minh", "call")])).toEqual(["m02Briefed"]);
+    expect(reached([START])).toEqual([]);
+    const answered = [START, use("contact.minh", "call")];
+    const declined = [START, use("contact.minh", "decline")];
+    expect(run(answered).world.missions["m02.the-ride"].status).toBe("open");
+    expect(reached(answered)).toEqual(["m02Briefed"]);
     // Declining alone is not hearing it: the line waits until Minh's message is read.
-    expect(reached([START, DRAFT, use("contact.minh", "decline")])).toEqual([]);
-    expect(reached([START, DRAFT, use("contact.minh", "decline"), open("msg.m02-minh-reminder")])).toEqual(["m02Briefed"]);
+    expect(run(declined).world.missions["m02.the-ride"].status).toBe("open");
+    expect(reached(declined)).toEqual([]);
+    expect(reached([...declined, open("msg.m02-minh-reminder")])).toEqual(["m02Briefed"]);
     // Once Alex is at the market office the reminder no longer fits.
-    expect(reached([START, DRAFT, use("contact.minh", "call"), OPEN_AT, ...BUS])).not.toContain("m02Briefed");
+    expect(reached([...answered, OPEN_AT, ...BUS])).not.toContain("m02Briefed");
   });
-  it("says nothing before the mission opens, then marks the mission's start", () => {
+  it("holds the Eleven o'clock line until the travel window, even when the mission opens early", () => {
     expect(reached([START])).toEqual([]);
     expect(reached([START, OPEN_AT])).toEqual(["m02Open"]);
+    const answered = [START, use("contact.minh", "call")];
+    expect(reached([...answered, advance(MISSION_02_CONFIG.travelFromMinute - 1)])).toEqual(["m02Briefed"]);
+    expect(reached([...answered, advance(MISSION_02_CONFIG.travelFromMinute)])).toEqual(["m02Briefed", "m02Open"]);
   });
 
   it("reacts to what the player prepares before leaving", () => {

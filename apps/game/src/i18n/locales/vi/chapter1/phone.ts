@@ -127,6 +127,7 @@ const phone: LocaleShape<typeof en> = {
       backspace: "Xóa số cuối",
       notInService: "Không liên lạc được với số này. Hãy kiểm tra lại số.",
       calling: "Đang gọi {{name}}",
+      dialing: "Đang gọi…",
       connected: "Đã kết nối",
       speaking: "{{name}} đang nói",
       ended: "Cuộc gọi đã kết thúc",

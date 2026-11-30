@@ -161,7 +161,7 @@ describe("PhoneCallScreen", () => {
         expectCommonRules(section, locale);
       });
 
-      it("shows exactly the active items with avatar, name, number, status and timer", () => {
+      it("shows the active timer, caller and controls without the ringing profile panel", () => {
         switchLocale(locale);
         const { callerName, number } = callData(locale);
         renderScreen({
@@ -171,7 +171,7 @@ describe("PhoneCallScreen", () => {
         const section = screen.getByRole("region", { name: text.callPresentation.screenLabel });
         expect(section.dataset.testid).toBe("call-screen");
 
-        expect(within(section).getByTestId("call-screen-avatar").querySelector("svg")).not.toBeNull();
+        expect(within(section).queryByTestId("call-screen-avatar")).toBeNull();
         expect(within(section).getByText(callerName)).toBeTruthy();
         expect(within(section).getByTestId("call-screen-number").textContent).toBe(number);
         expect(within(section).getByText(text.call.status)).toBeTruthy();

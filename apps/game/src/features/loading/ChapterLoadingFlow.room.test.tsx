@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CHAPTER_ID, getChapter } from "../../game/chapters/chapterRegistry";
+import type { RoomEntryStatus } from "../chapter1/room/RoomChapterPage";
+import type { ChapterSession } from "../../game/chapters/chapterSession";
 import type { ChapterLoadRequest } from "../../game/loading/chapterLoader";
 import { AssetLoadError } from "../../game/loading/loadingErrors";
 import { SAVE_CONTENT_VERSION, SAVE_FORMAT_VERSION_V3 } from "../../game/saves/saveGame";
 import { createTestDeps } from "../../test/fakeAssets";
 import { ROOM_ENTRY_TIMEOUT_MS } from "../roomv2/game/roomEntryTimeout";
-import { discardRoomPreload, getRoomPreloadStatus, peekReadyRoom } from "../chapter1/room/roomPreloader";
+import { consumeRoomPreload, discardRoomPreload, getRoomPreloadStatus, peekReadyRoom } from "../chapter1/room/roomPreloader";
 import { ChapterLoadingFlow } from "./ChapterLoadingFlow";
 import { CHAPTER_LOADING_MIN_DISPLAY_MS } from "./loadingHold";
 
@@ -88,6 +90,37 @@ describe("direct room entry loading gate", () => {
       origin: kind === "continue" ? "saved-game" : "new-game",
     }));
     expect(peekReadyRoom("low", "en")).not.toBeNull();
+  });
+
+  it("stages Continue under the original opaque curtain, lets it adopt the renderer, and fades only once after the exterior frame", async () => {
+    const onEnterChapter = vi.fn(), onStageResume = vi.fn();
+    const request = successfulRequest("continue");
+    const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, {
+      getChapter,
+      save: { ...saved, save: { ...saved.save, progress: { ...saved.save.progress, actions: [] } } },
+    });
+    const flow = (resumeStatus?: RoomEntryStatus) => <ChapterLoadingFlow request={request} prepareRoom={room}
+      onStageResume={onStageResume} resumeStatus={resumeStatus} onEnterChapter={onEnterChapter} onBackToMenu={() => {}} deps={deps} />;
+    const view = render(flow());
+    await settle();
+    await advance(0);
+    const layer = screen.getByTestId("scene-transition");
+    expect(layer.getAttribute("data-state")).toBe("visible");
+    expect(onStageResume).toHaveBeenCalledOnce();
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    const chosen: ChapterSession = onStageResume.mock.lastCall?.[0];
+
+    act(() => { expect(consumeRoomPreload(peekReadyRoom("low", "en")!.engine)).toBe(true); });
+    view.rerender(flow({ phase: "street", error: null }));
+    await advance(100);
+    expect(screen.getByTestId("scene-transition")).toBe(layer);
+    expect(layer.getAttribute("data-state")).toBe("visible");
+    expect(onEnterChapter).not.toHaveBeenCalled();
+
+    view.rerender(flow({ phase: "ready", error: null }));
+    await advance(0);
+    expect(layer.getAttribute("data-state")).toBe("hidden");
+    expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
   });
 
   it("reports and retries a renderer creation failure without entering a broken room", async () => {

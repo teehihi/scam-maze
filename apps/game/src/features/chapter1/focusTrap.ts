@@ -12,7 +12,15 @@ const FOCUSABLE_SELECTOR = [
 
 /** Elements inside `container` that Tab can reach, in document order. */
 export function getTabbable(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+  // A phone dialog can own a sibling reply surface in viewport space; its keyboard focus is
+  // still part of this modal even though the projected glass is a separate DOM subtree.
+  const roots = [container];
+  for (const id of container.getAttribute("aria-owns")?.trim().split(/\s+/) ?? []) {
+    const owned = id ? container.ownerDocument.getElementById(id) : null;
+    if (owned && !container.contains(owned)) roots.push(owned);
+  }
+  const items = new Set(roots.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))));
+  return Array.from(items).filter(
     (element) => !element.closest("[hidden], [inert]"),
   );
 }
@@ -47,7 +55,7 @@ export function trapTabKey(dialog: HTMLElement, event: KeyboardEvent): void {
   const last = items[items.length - 1];
   const active = document.activeElement;
 
-  if (!(active instanceof HTMLElement) || !dialog.contains(active)) {
+  if (!(active instanceof HTMLElement) || (!dialog.contains(active) && !items.includes(active))) {
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
     return;

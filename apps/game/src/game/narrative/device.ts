@@ -92,6 +92,8 @@ export interface DeviceActionView {
   /** True when doing the action adds lines to the conversation (a reply in a chat or a turn of a call). */
   speaks: boolean;
   draftText?: string;
+  /** The exact authored words Alex will say for a contact-action choice. */
+  spokenText?: string;
 }
 
 export interface DeviceItemView {
@@ -189,6 +191,9 @@ function actionView(state: ChapterState, scenario: ScenarioDefinition, item: Dev
   else if (action.callId !== undefined && (state.call.current !== null || state.conversation !== null)) blocked = "call";
   // Preview only the player’s outgoing line, never the other side’s answer.
   const draftText = item.app === "messages" ? action.transcript?.find((line) => line.speaker === "alex")?.text : undefined;
+  const spokenText = item.app === "contacts"
+    ? action.transcript?.filter((line) => line.speaker === "alex").map((line) => line.text).join("\n") || undefined
+    : undefined;
   return {
     id: action.id,
     label: action.label,
@@ -199,6 +204,7 @@ function actionView(state: ChapterState, scenario: ScenarioDefinition, item: Dev
     placesCall: action.callId !== undefined,
     speaks: action.transcript !== undefined && action.transcript.length > 0,
     ...(draftText === undefined ? {} : { draftText }),
+    ...(spokenText === undefined ? {} : { spokenText }),
   };
 }
 

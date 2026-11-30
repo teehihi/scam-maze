@@ -37,6 +37,8 @@ export interface LaptopDesktopProps {
   onClose: () => void;
   /** Game time of day, already formatted. */
   clockText?: string;
+  /** The story draft reveals time only after the player returns to the room. */
+  hideClock?: boolean;
   /** UI state to start from, so the open windows survive closing and reopening the laptop. */
   initialState?: DesktopState;
   onStateChange?: (state: DesktopState) => void;
@@ -58,7 +60,7 @@ function iconFor(id: string): TabIcon {
 const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8fe0e8]";
 const BAR_BUTTON = `relative flex h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-xs font-medium motion-safe:transition-colors ${FOCUS_RING}`;
 
-export const LaptopDesktop: React.FC<LaptopDesktopProps> = ({ apps, onClose, clockText, initialState, onStateChange, registerEscape, taskAppId = null }) => {
+export const LaptopDesktop: React.FC<LaptopDesktopProps> = ({ apps, onClose, clockText, hideClock = false, initialState, onStateChange, registerEscape, taskAppId = null }) => {
   const { t } = useTranslation("chapter1");
   const baseId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -433,9 +435,11 @@ export const LaptopDesktop: React.FC<LaptopDesktopProps> = ({ apps, onClose, clo
                 </button>
               );
             })}
-            <span className="ml-auto text-sm tabular-nums" data-testid="desktop-clock" style={{ color: DESKTOP_COLORS.textMuted }}>
-              {clockText ?? t("laptop.clock")}
-            </span>
+            {hideClock ? <span className="ml-auto" aria-hidden="true" /> : (
+              <span className="ml-auto text-sm tabular-nums" data-testid="desktop-clock" style={{ color: DESKTOP_COLORS.textMuted }}>
+                {clockText ?? t("laptop.clock")}
+              </span>
+            )}
             <button
               type="button"
               data-testid="desktop-close-laptop"

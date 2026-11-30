@@ -7,7 +7,7 @@ export function stepPlace(t: Tx, step: Pick<MissionStepView, "target" | "app">):
   if (step.target === null) return null;
   const device = t(`taskSystem.where.${step.target}`);
   if (step.app === null) return device;
-  const app = step.app === "thesis" ? t("laptop.apps.thesis") : t(`device.apps.${step.app}`);
+  const app = step.app === "thesis" || step.app === "browser" ? t(`laptop.apps.${step.app}`) : t(`device.apps.${step.app}`);
   return `${device} · ${app}`;
 }
 

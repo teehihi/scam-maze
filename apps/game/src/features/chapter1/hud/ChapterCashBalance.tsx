@@ -54,9 +54,9 @@ export function ChapterCashBalance({ cash }: { cash: number }) {
   return (
     <p className={`relative pointer-events-none flex h-full items-center gap-2 ${SHADOW}`} data-testid="resource-cash" role="group"
       aria-label={`${t("hud.status.cash")}: ${money.format(cash)} ${t("hud.status.cashUnit")}`}>
-      {gain && <span aria-hidden="true" key={gain.id} className="chapter-cash-gain-outline" />}
+      {gain && <span aria-hidden="true" key={`outline-${gain.id}`} className="chapter-cash-gain-outline" />}
       <img src={CASH_ICON} alt="" aria-hidden="true" draggable={false} className="h-full w-auto select-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
-      <span key={gain?.id ?? "rest"} className={`font-menu text-xl font-bold leading-none tracking-[0.06em] tabular-nums ${cash < 0 ? "text-[#f07a6a]" : "text-[#f3efe4]"}${gain ? " chapter-cash-gain-number" : ""}`}
+      <span key={gain ? `number-${gain.id}` : "rest"} className={`font-menu text-xl font-bold leading-none tracking-[0.06em] tabular-nums ${cash < 0 ? "text-[#f07a6a]" : "text-[#f3efe4]"}${gain ? " chapter-cash-gain-number" : ""}`}
         data-testid="chapter-cash-amount" aria-hidden="true">
         {money.format(shown)}
       </span>{" "}

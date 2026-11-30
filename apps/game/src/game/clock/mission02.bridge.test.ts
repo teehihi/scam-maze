@@ -1,4 +1,4 @@
-// The bridge from Mission 01 to Mission 02: once the draft is done, Minh calls about the last interview.
+// Minh offers Mission 02 at the start of Chapter 1, independent of the draft.
 // Answering, calling back later or declining all leave the same reminder, and nothing is forced.
 import { describe, expect, it, vi } from "vitest";
 import { LAST_SUBMISSION_SCENARIO } from "../narrative/chapter1/lastSubmission";
@@ -6,6 +6,7 @@ import { selectDeviceView, validateDeviceContent } from "../narrative/device";
 import { LAST_SUBMISSION_NARRATIVE_VI } from "../../i18n/narrative/lastSubmission.vi";
 import { narrativeTextEntries } from "../narrative/localize";
 import { chapterReducer, createInitialState } from "../narrative/reducer";
+import { selectOpenMissions } from "../narrative/world";
 import type { ChapterState, CoreAction } from "../narrative/types";
 
 // The test setup swaps this overlay for the parked story; this file checks the real one.
@@ -29,20 +30,24 @@ const arrived = (state: ChapterState, id: string) => Object.hasOwn(state.device.
 const ringing = (state: ChapterState) => arrived(state, "contact.minh") && !state.device.items["contact.minh"].done.some((id) => id === "call" || id === "decline");
 const minh = (state: ChapterState) => selectDeviceView(state, S, "phone").apps.contacts.find((item) => item.id === "contact.minh");
 
-describe("Minh's call after the draft", () => {
+describe("Minh's independent booking call", () => {
   it("is valid device content", () => {
     expect(validateDeviceContent(S)).toEqual([]);
   });
 
-  it("does not exist before the draft is done, and calls once it is", () => {
+  it("calls at chapter start and opens the early appointment independently of the draft", () => {
     const before = run([START]);
-    expect(arrived(before, "contact.minh")).toBe(false);
-    expect(ringing(before)).toBe(false);
-    const after = run([DRAFT], before);
-    expect(arrived(after, "contact.minh")).toBe(true);
-    expect(ringing(after)).toBe(true);
-    // The draft itself is unchanged by the call: no time is spent until Alex picks up.
-    expect(after.resources.timeMinutes).toBe(before.resources.timeMinutes - 60);
+    expect(arrived(before, "contact.minh")).toBe(true);
+    expect(ringing(before)).toBe(true);
+    expect(selectOpenMissions(before, S).find((m) => m.id === "m02.the-ride")).toBeUndefined();
+    const booked = run([use("contact.minh", "call")], before);
+    expect(booked.persistent.draftFinished).toBe(false);
+    expect(booked.resources.timeMinutes).toBe(before.resources.timeMinutes);
+    expect(selectOpenMissions(booked, S).find((m) => m.id === "m02.the-ride")).toMatchObject({ path: "booking", current: { id: "confirm" } });
+    const checked = run([use("contact.coba", "confirm")], booked);
+    expect(selectOpenMissions(checked, S).find((m) => m.id === "m02.the-ride")).toMatchObject({ path: "booking-confirmed", current: { id: "arrive" } });
+    expect(chapterReducer(checked, use("interview.coba", "start"), S).accepted).toBe(false);
+    expect(run([DRAFT], checked).persistent.draftFinished).toBe(true);
   });
 
   it("answering plays Minh's recorded reminder, then the Section 3.3 question, and leaves the note", () => {
@@ -60,13 +65,15 @@ describe("Minh's call after the draft", () => {
   });
 
   it("declining costs nothing, leaves Minh's message and the same note, and Alex can still call back", () => {
-    const before = run([START, DRAFT]);
+    const before = run([START]);
     const declined = run([use("contact.minh", "decline")], before);
     expect(ringing(declined)).toBe(false);
     expect(declined.resources.timeMinutes).toBe(before.resources.timeMinutes);
     expect(declined.resources.cash).toBe(before.resources.cash);
     expect(arrived(declined, "msg.m02-minh-reminder")).toBe(true);
     expect(arrived(declined, "file.m02-section-3-3")).toBe(true);
+    expect(declined.persistent.draftFinished).toBe(false);
+    expect(selectOpenMissions(declined, S).find((m) => m.id === "m02.the-ride")).toMatchObject({ path: "booking" });
     const calledBack = run([use("contact.minh", "call")], declined);
     expect(minh(calledBack)!.conversation[0].voiceId).toBe("m02.minh.setup");
   });

@@ -12,10 +12,10 @@ const START: CoreAction = { type: "START_CHAPTER" };
 const DRAFT: CoreAction = { type: "COMPLETE_THESIS_TASK", taskId: "draft.final" };
 
 describe("pendingIncomingCaller", () => {
-  it("is nobody before the draft, Minh after it, and nobody once he was answered or declined", () => {
-    expect(pendingIncomingCaller(run([START]), S)).toBeNull();
-    const after = run([START, DRAFT]);
+  it("queues Minh at chapter start, independent of the draft, until he was answered or declined", () => {
+    const after = run([START]);
     expect(pendingIncomingCaller(after, S)).toBe("contact.minh");
+    expect(pendingIncomingCaller(run([DRAFT], after), S)).toBe("contact.minh");
     expect(pendingIncomingCaller(run([{ type: "USE_DEVICE_ITEM", itemId: "contact.minh", actionId: "call" }], after), S)).toBeNull();
     expect(pendingIncomingCaller(run([{ type: "USE_DEVICE_ITEM", itemId: "contact.minh", actionId: "decline" }], after), S)).toBeNull();
   });

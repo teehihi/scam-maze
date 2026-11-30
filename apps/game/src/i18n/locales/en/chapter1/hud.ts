@@ -2,6 +2,21 @@
 const hud = {
   // Opening screen of a chapter. It never names the chapter, so the player is not told what is
   // coming. The voice is a friendly guide greeting an old acquaintance.
+  roomCare: {
+    urgent: "Urgent rest",
+    break: "Take a break",
+    fridgeGoal: "Check the fridge",
+    napGoal: "Take a short rest",
+    sleepGoal: "Go to sleep",
+    homeHint: "Head back to your room first.",
+    fridgeHint: "Open the fridge. There's a meal you can eat if you want.",
+    eatHint: "Eat the leftovers to get some energy back, or close the fridge and leave them for later.",
+    napHint: "Rest on the bed before getting back to work.",
+    sleepHint: "Alex is exhausted. Get some sleep before going back to work.",
+    eatAction: "Eat the leftovers ({{minutes}} min)",
+    napAction: "Take a nap ({{minutes}} min)",
+    sleepAction: "Sleep ({{minutes}} min)",
+  },
   intro: {
     heading: "Welcome back",
     preparing: "Getting the room ready",
@@ -203,14 +218,17 @@ const hud = {
       objectiveCompleted: "Objective complete: {{objective}}",
     },
   },
-  busRide: { fastForward: "Fast-forward the ride", superCubBoard: "Ride with the driver · 60,000₫", superCubTalk: "Talk to the driver" },
+  busRide: { notEnoughFare: "Not enough for the 7,000₫ fare", fastForward: "Fast-forward the ride", superCubBoard: "Ride with the driver · 60,000₫", superCubTalk: "Talk to the driver" },
   dogEncounter: {
     provoke: "Provoke the stray dog",
     missionTitle: "You Can Run, But So Can the Dog",
+    headStart: "You got the dog mad!",
     warning: "The stray dog is chasing you!",
     escapeHint: "You picked a fight with the wrong dog. Run for it!",
     escaped: "You got away. +{{amount}} VND",
     bitten: "The dog caught you. −{{amount}} VND",
+    retryEscaped: "You got away.",
+    retryBitten: "The dog caught you.",
   },
 };
 export default hud;

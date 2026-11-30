@@ -15,6 +15,31 @@ import { installChapterBusRide } from "./chapterBusRide";
 import { ChapterTimeline } from "../world/chapterTimeline";
 
 describe("Chapter 1 scheduled Bus 06 service", () => {
+  it("allows a Tuesday public fare without recording or consuming the interview ride", () => {
+    const scenario = LAST_SUBMISSION_SCENARIO;
+    const store = createChapterStore(createInitialState(scenario), scenario);
+    store.dispatch({ type: "START_CHAPTER" });
+    const transit = chapterTransit(store, scenario);
+    const bridge = new RoomStoryBridge();
+    bridge.attach(transit);
+    const route = new BusRouteController({ ...bridge.transitHost, onEvent: (event) => bridge.transit(event) });
+    installChapterBusRide(route, bridge.transitHost, { passengerSeated: () => true, replan: vi.fn() });
+    const before = store.getState();
+    route.phase = "boarding"; // The route is at the stop; exercise the exact E seat path.
+    expect(route.pay(true)).toBe(true);
+    expect(route.seated(true)).toBe(true);
+    expect(route.phase).toBe("departing");
+    expect(transit.transitIsMissionTrip?.()).toBe(false);
+    transit.onTransit?.({ route: ROUTE.number, type: "transfer-complete", at: 0 });
+    expect(store.getState().resources.cash).toBe(before.resources.cash - ROUTE.fare);
+    expect(store.getState().resources.timeMinutes).toBe(before.resources.timeMinutes);
+    expect(store.getState().device.items["travel.bus06"].done).toEqual([]);
+    expect(store.getState().persistent.interviewArrived).not.toBe(true);
+    expect(transit.transitCanStart?.()).toBe(true);
+    expect(transit.transitDebit?.(ROUTE.fare)).toBe(true);
+    expect(store.getState().resources.cash).toBe(before.resources.cash - 2 * ROUTE.fare);
+  });
+
   it("departs staging on the first timetable slot, then keeps the native service cycling without a rider", () => {
     let now = 0;
     const route = new BusRouteController({ chapterSeconds: () => now });
@@ -66,13 +91,14 @@ describe("Chapter 1, Route 06 and the optional parcel", () => {
     { parcel: true },
     { parcel: false, bite: 338_000 },
     { parcel: false, bite: 538_000 },
+    { parcel: false, bite: 538_000, moreBites: [538_000, 338_000] },
     { parcel: false, bite: 538_000, prepaid: true },
     { parcel: false, bite: 538_000, phoneOnly: true },
     { parcel: false, fastForwardAtMs: 5_500 },
     { parcel: false, fastForwardAtMs: 0, paused: true },
     { parcel: false, msPerGameMinute: 20_000, stopForSignal: true },
     { parcel: false, msPerGameMinute: 20_000, stopForSignal: true, fastForwardAtMs: 2_000 },
-  ])("allows the interview without Long ($parcel, bite: $bite, prepaid: $prepaid, phone: $phoneOnly, ff: $fastForwardAtMs, rate: $msPerGameMinute)", ({ parcel, bite, prepaid, phoneOnly, fastForwardAtMs, paused, msPerGameMinute = 6000, stopForSignal }) => {
+  ])("allows the interview without Long ($parcel, bite: $bite, further: $moreBites, prepaid: $prepaid, phone: $phoneOnly, ff: $fastForwardAtMs, rate: $msPerGameMinute)", ({ parcel, bite, moreBites, prepaid, phoneOnly, fastForwardAtMs, paused, msPerGameMinute = 6000, stopForSignal }) => {
     const scenario = {
       ...LAST_SUBMISSION_SCENARIO,
       gameplay: { ...LAST_SUBMISSION_SCENARIO.gameplay, msPerGameMinute },
@@ -123,9 +149,13 @@ describe("Chapter 1, Route 06 and the optional parcel", () => {
     expect(store.getState().persistent.rideVerifiedIndependently).toBe(true);
     if (prepaid) use("travel.bus06", "pay-fare");
     if (bite !== undefined) {
-      const result = store.dispatch({ type: "RESOLVE_SAIGON_STRAY_DOG", outcome: "bitten", amount: bite });
-      expect(result.accepted).toBe(true);
-      expect(store.getState().resources.cash).toBe(300_000 - bite - (prepaid ? ROUTE.fare : 0));
+      let expected = 300_000 - (prepaid ? ROUTE.fare : 0);
+      for (const amount of [bite, ...(moreBites ?? [])]) {
+        const result = store.dispatch({ type: "RESOLVE_SAIGON_STRAY_DOG", outcome: "bitten", amount });
+        expect(result.accepted).toBe(true);
+        expected -= amount;
+      }
+      expect(store.getState().resources.cash).toBe(expected);
     }
     if (phoneOnly) {
       const fare = selectDeviceView(store.getState(), scenario, "phone").apps.map

@@ -51,6 +51,9 @@ export interface WritingModeProps {
   commitTime: string;
   /** Thesis percent one committed sprint adds (the work session's gain). */
   gainPercent?: number;
+  /** The story draft completes each sentence automatically, without a time-purchase button. */
+  autoDraft?: boolean;
+  onCloseLaptop?: () => void;
   /** Thesis progress and time left now, to show what the commit actually changed. */
   progress?: number;
   timeLeftMinutes?: number;
@@ -125,7 +128,7 @@ function renderSentence(target: readonly string[], typed: readonly TypedChar[], 
 }
 
 export const WritingMode: React.FC<WritingModeProps> = (props) => {
-  const { sprintKey, sprintText, relaxed, onDraft, onKey, onCommit, onExit } = props;
+  const { sprintKey, sprintText, relaxed, onDraft, onKey, onCommit, onExit, autoDraft, onCloseLaptop } = props;
   const { t } = useTranslation("chapter1");
   const comfort = useComfort();
   const osReduced = usePrefersReducedMotion();
@@ -231,6 +234,15 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
     setDone({ chars: finished.typed, target: finished.target, heading, stats: typingStats(finished), before });
   };
 
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  const lastAutoCommit = useRef<typeof session | null>(null);
+  useEffect(() => {
+    if (!autoDraft || done || draft.key !== sprintKey || lastAutoCommit.current === session || !typingStats(session).complete) return;
+    lastAutoCommit.current = session;
+    commitRef.current();
+  }, [autoDraft, done, draft.key, session, sprintKey]);
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Escape and Tab are handled by the desktop; the shortcuts with Ctrl or Cmd stay with the browser.
     if (event.key === "Escape" || event.key === "Tab") return;
@@ -258,7 +270,7 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
       event.preventDefault();
       if (event.repeat) return;
       onKey("enter");
-      commit();
+      if (!autoDraft) commit();
       return;
     }
     // A held key types once: repeats add nothing and make no sound.
@@ -337,9 +349,9 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
             <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-sm border ${relaxed ? "border-[#3a63c2] bg-[#3a63c2]" : "border-[#a9a294]"}`} />
             {t("laptop.thesisDesk.writing.relaxed")}
           </button>
-          <button type="button" className={ICON_BUTTON} onClick={togglePause} disabled={done !== null} data-testid="writing-pause" aria-label={paused ? t("laptop.thesisDesk.writing.resume") : t("laptop.thesisDesk.writing.pause")} title={paused ? t("laptop.thesisDesk.writing.resume") : t("laptop.thesisDesk.writing.pause")}>
+          {!autoDraft && <button type="button" className={ICON_BUTTON} onClick={togglePause} disabled={done !== null} data-testid="writing-pause" aria-label={paused ? t("laptop.thesisDesk.writing.resume") : t("laptop.thesisDesk.writing.pause")} title={paused ? t("laptop.thesisDesk.writing.resume") : t("laptop.thesisDesk.writing.pause")}>
             {paused ? <Play className="h-3.5 w-3.5" aria-hidden="true" /> : <Pause className="h-3.5 w-3.5" aria-hidden="true" />}
-          </button>
+          </button>}
           <button type="button" className={ICON_BUTTON} onClick={onExit} data-testid="writing-exit" aria-label={t("laptop.thesisDesk.writing.exit")} title={t("laptop.thesisDesk.writing.exit")}>
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -397,24 +409,24 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
               <span className="tabular-nums" aria-label={t("laptop.thesisDesk.writing.written")}>
                 <strong className="text-[#2b2620]" data-testid="writing-progress">{stats.progress}%</strong>
               </span>
-              <span className="tabular-nums">
+              {!autoDraft && <span className="tabular-nums">
                 {t("laptop.thesisDesk.writing.accuracy")} <strong className="text-[#2b2620]" data-testid="writing-accuracy">{stats.accuracy}%</strong>
-              </span>
+              </span>}
               {stats.complete ? (
                 <>
                   <span data-testid="writing-complete" className="sr-only" role="status">
-                    {t("laptop.thesisDesk.writing.complete")}
+                    {t(autoDraft ? "laptop.thesisDesk.draft.sentenceComplete" : "laptop.thesisDesk.writing.complete")}
                   </span>
-                  <button
+                  {!autoDraft && <button
                     type="button"
                     className="inline-flex items-center gap-1.5 rounded-md bg-[#17624a] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#12523d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3a63c2]"
                     data-testid="writing-commit"
                     onClick={commit}
                   >
                     {t("laptop.thesisDesk.writing.commit", { reward })}
-                  </button>
+                  </button>}
                 </>
-              ) : (
+              ) : autoDraft ? null : (
                 <span className="rounded-full bg-[#e9eefb] px-2 py-0.5 font-medium text-[#2c4f9e]" data-testid="writing-reward">
                   {reward}
                 </span>
@@ -424,11 +436,15 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
             <div data-testid="writing-done" className={`flex flex-wrap items-center gap-2 text-xs ${motion} ${revealed ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"}`}>
               <CheckCircle2 className="h-4 w-4 shrink-0 text-[#17624a]" aria-hidden="true" />
               <span className="font-semibold text-[#17624a]" role="status" data-testid="writing-result">
-                {result
-                  ? t("laptop.thesisDesk.writing.result", { progress: result.to })
-                  : t("laptop.thesisDesk.writing.committed")}
+                {autoDraft ? t("laptop.thesisDesk.draft.saved") :
+                  result ? t("laptop.thesisDesk.writing.result", { progress: result.to }) :
+                    t("laptop.thesisDesk.writing.committed")}
               </span>
-              {result && format && result.spent > 0 && (
+              {autoDraft && props.progress !== undefined && (
+                <strong className="tabular-nums text-[#17624a]" data-testid="writing-thesis-progress"
+                  aria-label={t("laptop.thesisDesk.progressLabel")}>{result?.to ?? props.progress}%</strong>
+              )}
+              {!autoDraft && result && format && result.spent > 0 && (
                 <span className="rounded-full bg-[#eee9df] px-2 py-0.5 text-[11px] font-medium text-[#5c5547]" data-testid="writing-time-cut">
                   {result.spent === 60
                     ? t("laptop.thesisDesk.writing.oneHourLater")
@@ -447,10 +463,13 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
                   <span className="max-w-[12rem] truncate">{t("laptop.thesisDesk.writing.issue", { task: props.issue.label })}</span>
                 </button>
               )}
-              <button type="button" className={ACTION_BUTTON} onClick={next} data-testid="writing-next">
-                {t("laptop.thesisDesk.writing.next")}
+              <button type="button" className={ACTION_BUTTON}
+                onClick={autoDraft ? onCloseLaptop ?? onExit : next}
+                data-testid={autoDraft ? "writing-finish" : "writing-next"}>
+                {autoDraft ? t("laptop.thesisDesk.draft.closeLaptop") : t("laptop.thesisDesk.writing.next")}
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+              {autoDraft && <p className="basis-full text-[11px] text-[#5c5547]">{t("laptop.thesisDesk.draft.followTasks")}</p>}
             </div>
           )}
         </footer>

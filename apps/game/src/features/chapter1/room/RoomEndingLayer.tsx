@@ -47,6 +47,8 @@ export interface RoomEndingLayerProps {
   decideRequest: number;
   /** Voice player dependencies for the aftermath narration (a non-owning port). */
   narrationDeps?: VoicePlaybackDeps;
+  narrationPaused?: boolean;
+  onVoiceAudible?: (audible: boolean) => void;
   /** Where Replay clears the saved progress. */
   saveSource: SaveGameSource;
   onReturnToMenu?: () => void;
@@ -68,6 +70,8 @@ export const RoomEndingLayer: React.FC<RoomEndingLayerProps> = ({
   free,
   decideRequest,
   narrationDeps,
+  narrationPaused,
+  onVoiceAudible,
   saveSource,
   onReturnToMenu,
 }) => {
@@ -140,6 +144,7 @@ export const RoomEndingLayer: React.FC<RoomEndingLayerProps> = ({
     scenario,
     sequence,
     active: endingOpen && !busy,
+    paused: narrationPaused,
     settings: {
       soundEnabled: settings.soundEnabled,
       sfxVolume: settings.sfxVolume,
@@ -151,6 +156,8 @@ export const RoomEndingLayer: React.FC<RoomEndingLayerProps> = ({
     },
     deps: narrationDeps,
   });
+  const voiceAudible = narration.snapshot.audible;
+  useEffect(() => { onVoiceAudible?.(voiceAudible); }, [onVoiceAudible, voiceAudible]);
 
   // --- Handlers -----------------------------------------------------------------------------------
   const closeDecision = useCallback(() => removeOverlay("decision"), [removeOverlay]);

@@ -135,7 +135,7 @@ export const TaskTracker: React.FC<TaskTrackerProps> = ({ mission, distance = nu
               {where}
             </span>
           )}
-          {mission.objective !== "" && (
+          {step && mission.objective.trim() !== "" && mission.objective.trim() !== step.label.trim() && (
             <p data-testid="task-objective" className="mt-1 max-w-sm font-menu text-sm leading-snug text-zinc-300">
               {mission.objective}
             </p>

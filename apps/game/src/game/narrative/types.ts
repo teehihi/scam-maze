@@ -70,8 +70,8 @@ export type CoreAction =
   | { type: "REST"; mode: RestMode }
   /** Answers a pending event with one of its responses: act on it, postpone it or ignore it. */
   | { type: "RESPOND_EVENT"; eventId: string; response: string }
-  /** Completes one thesis task (optionally using a deliberate review approach). Costs its time and adds its progress. */
-  | { type: "COMPLETE_THESIS_TASK"; taskId: string; approachId?: string }
+  /** Completes one thesis task. Live draft writing has already used the world clock; older actions can still replay the authored duration. */
+  | { type: "COMPLETE_THESIS_TASK"; taskId: string; approachId?: string; usedLiveClock?: true }
   /** Opens a message, email, listing, file or appointment on the phone or laptop. The first time it marks it read. Reading costs no time. */
   | { type: "OPEN_DEVICE_ITEM"; itemId: string }
   /** Uses one action of a device item: reply, pay, travel, apply, submit, call. Costs time and cash as the item says. */
@@ -211,6 +211,8 @@ export interface WorldState {
   missions: Record<string, MissionState>;
   /** Minutes slept since the last night check. Absent in old states (0). */
   sleptMinutes?: number;
+  /** The single cooked meal visible in Alex's fridge, restored by replaying REST. */
+  fridgeMealTaken?: true;
   /** Night checks already made (see `FatigueConfig.nightChecksAtMinute`). Absent in old states (0). */
   nightsChecked?: number;
 }
@@ -700,7 +702,7 @@ export interface GameEventDef {
 /** Where a mission step happens in the room: the HUD marker points at this prop. */
 export type MissionStepTarget = "laptop" | "phone";
 /** The app on the target device that a step names ("Laptop · Mail"). `thesis` is the laptop's Thesis window. */
-export type MissionStepApp = DeviceAppId | "thesis";
+export type MissionStepApp = DeviceAppId | "thesis" | "browser";
 /**
  * One concrete step of a mission path, shown in the task tracker and the task list. Steps are
  * guidance only: they read state and never change it, and the mission still completes on its own

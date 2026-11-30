@@ -96,20 +96,21 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 
 ### 4.0 `m02.alex.briefed`: after Minh's call
 
-- Trigger: Alex has taken Minh's call after finishing the draft (the line waits until Minh has
-  spoken), or he declined it and opened Minh's message. Only before he reaches the market office.
+- Trigger: Alex has taken Minh's call (the line waits until Minh has spoken), or he declined it
+  and opened Minh's message. The draft may still be unfinished. Only before he reaches the market office.
 - File EN: `audio/mission02/en/alex_m02_briefed_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_briefed_vi.mp3`
-- Direction: relieved for the first half, then focused. The second line is a note to himself.
+- Direction: focused. The second line is a question to himself.
 - Status: new.
 
 | EN | VI |
 |---|---|
-| Chapter 3 is done, but Section 3.3 still has a gap.<br>I need Cô Ba's answer: how shopkeepers spot a fake transfer receipt. | Chương 3 xong rồi, nhưng Mục 3.3 vẫn còn thiếu.<br>Mình cần câu trả lời của Cô Ba: tiểu thương nhận ra biên lai chuyển khoản giả thế nào. |
+| I still need Cô Ba's answer for Section 3.3.<br>How do shopkeepers spot a fake transfer receipt? | Mục 3.3 còn thiếu câu trả lời của Cô Ba.<br>Tiểu thương nhận ra biên lai chuyển khoản giả bằng cách nào ta? |
 
 ### 4.1 `m02.alex.open`: mission introduction
 
-- Trigger: Mission 02 "THE RIDE" opens, Wednesday 11:00 on the story clock.
+- Trigger: the travel window for Mission 02 "THE RIDE" opens, Wednesday 11:00 on the story
+  clock, even if Alex received the mission earlier.
 - File EN: `audio/mission02/en/alex_m02_open_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_open_vi.mp3`
 - Direction: focused and a little tense. The first line is a time check, the second a promise to

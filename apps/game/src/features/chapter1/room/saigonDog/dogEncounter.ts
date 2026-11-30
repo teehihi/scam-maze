@@ -1,13 +1,16 @@
-import { stepDogToward, type DogTraversal } from "../../../citymap/dogStaticCollision";
+import type { DogTraversal } from "../../../citymap/dogStaticCollision";
 import {
   DOG_BITE_COST_VND, DOG_ESCAPE_REWARD_VND, type DogEncounterOutcome,
 } from "../../../../game/narrative/saigonDogLedger";
 
+import { DogRoute } from "./dogRoute";
+
 export interface DogPoint { x: number; z: number }
 export interface EncounterDog { id: string; position: DogPoint }
-export interface DogEncounterPose extends DogPoint { yaw: number; gait: "walk" | "run" }
+export interface DogEncounterPose extends DogPoint { yaw: number; gait: "idle" | "walk" | "run" }
 export interface DogEncounterHud {
   canProvoke: boolean;
+  headStart?: boolean;
   marker: DogPoint | null;
   result: { outcome: DogEncounterOutcome; amount: number } | null;
 }
@@ -34,7 +37,8 @@ const CHASE_SPEED = 6.30; // Faster than 4.2 m/s sidewalk walk, slower than the 
 const BITE_RANGE = .83;
 const ESCAPE_RANGE = 14;
 const TERRITORY_RADIUS = 24;
-const START_GRACE = .70;
+export const DOG_HEAD_START_SECONDS = 1.3;
+const MAX_CHASE_SECONDS = 50;
 const BARK_PERIOD = .85;
 const RETURN_SPEED = 2.2;
 const OUTCOME_SECONDS = 4;
@@ -49,6 +53,8 @@ interface Active {
   elapsed: number;
   nextBarkAt: number;
   stuck: number;
+  route: DogRoute;
+  trail: DogPoint[];
 }
 
 export class DogEncounter {
@@ -59,7 +65,6 @@ export class DogEncounter {
   private returning: Active | null = null;
   private result: DogEncounterHud["result"] = null;
   private resultSeconds = 0;
-  private paid = false;
   private readonly bark: (dogId: string) => void;
   private readonly cash: () => void;
   private readonly random: () => number;
@@ -75,7 +80,8 @@ export class DogEncounter {
 
   get hud(): DogEncounterHud {
     return {
-      canProvoke: this.approach !== null && !this.chasing && !this.returning && !this.paid && this.host.available(),
+      canProvoke: this.approach !== null && !this.chasing && !this.returning && this.host.available(),
+      headStart: this.chasing !== null && this.chasing.elapsed < DOG_HEAD_START_SECONDS,
       marker: this.chasing ? { x: this.chasing.pose.x, z: this.chasing.pose.z } : null,
       result: this.result,
     };
@@ -91,10 +97,11 @@ export class DogEncounter {
     const origin = { ...this.approach.position };
     const player = this.frame.player;
     this.chasing = {
-      dog: this.approach, origin, elapsed: 0, nextBarkAt: BARK_PERIOD, stuck: 0,
-      pose: { ...origin, yaw: Math.atan2(player.x - origin.x, player.z - origin.z), gait: "run" },
+      dog: this.approach, origin, elapsed: 0, nextBarkAt: BARK_PERIOD, stuck: 0, route: new DogRoute(), trail: [origin],
+      pose: { ...origin, yaw: Math.atan2(player.x - origin.x, player.z - origin.z), gait: "idle" },
     };
     this.approach = null;
+    this.result = null;
     this.bark(this.chasing.dog.id);
     return true;
   }
@@ -109,39 +116,54 @@ export class DogEncounter {
     this.approach = null;
 
     if (this.returning) {
-      const returning = this.returning, point = stepDogToward(returning.pose, returning.origin, RETURN_SPEED * step, canTravel);
-      const moved = distance(point, returning.pose);
-      returning.stuck = moved < .001 ? returning.stuck + step : 0;
-      if (moved > .001) returning.pose = { ...point, yaw: Math.atan2(point.x - returning.pose.x, point.z - returning.pose.z), gait: "walk" };
-      if (distance(returning.pose, returning.origin) < .34 || returning.stuck > 1.7) this.returning = null;
+      const dog = this.returning;
+      // Reverse the actually walked path whenever a direct line home is obstructed.
+      while (dog.trail.length > 1 && distance(dog.pose, dog.trail.at(-1)!) < .025) dog.trail.pop();
+      let goal = dog.origin;
+      if (!canTravel(dog.pose, goal)) {
+        for (let i = 1; i < dog.trail.length; i++) {
+          if (canTravel(dog.pose, dog.trail[i])) {
+            goal = dog.trail[i];
+            dog.trail.length = i + 1;
+            break;
+          }
+        }
+      }
+      const point = dog.route.step(dog.pose, goal, RETURN_SPEED * step, step, canTravel);
+      dog.stuck = this.move(dog, point, "walk") ? 0 : dog.stuck + step;
+      if (distance(dog.pose, dog.origin) < .05 || dog.stuck > 3) this.returning = null;
     }
 
     if (this.chasing) {
       const chase = this.chasing;
-      if (!frame.outdoors) { this.returning = chase; this.chasing = null; return; }
-      if (!frame.interactable) return; // No ticking/bite/reward during a story interaction.
-      const separation = distance(chase.pose, frame.player);
-      if (separation >= ESCAPE_RANGE || distance(chase.origin, frame.player) >= TERRITORY_RADIUS) {
-        this.finish("escaped");
-        return;
-      }
+      if (!frame.outdoors) { this.returnHome(chase); return; }
+      if (!frame.interactable) return; // Pause behind story, never tick a bite or reward there.
+      const before = chase.elapsed;
       chase.elapsed += step;
-      const next = stepDogToward(chase.pose, frame.player, CHASE_SPEED * step, canTravel);
-      if (distance(next, chase.pose) > .001) {
-        chase.pose = { ...next, yaw: Math.atan2(next.x - chase.pose.x, next.z - chase.pose.z), gait: "run" };
-        chase.stuck = 0;
-      } else if (separation > BITE_RANGE || !canSee(chase.pose, frame.player)) chase.stuck += step;
-      if (chase.elapsed >= START_GRACE && distance(chase.pose, frame.player) <= BITE_RANGE &&
-        canSee(chase.pose, frame.player)) {
-        this.finish("bitten");
-        return;
-      }
-      // A blocked path must not leave an infinite barking NPC or fabricate a reward.
-      if (chase.stuck > 4) { this.returning = chase; this.chasing = null; return; }
       if (chase.elapsed >= chase.nextBarkAt) {
         this.bark(chase.dog.id);
         chase.nextBarkAt += BARK_PERIOD;
       }
+      if (chase.elapsed <= DOG_HEAD_START_SECONDS) {
+        chase.pose.yaw = Math.atan2(frame.player.x - chase.pose.x, frame.player.z - chase.pose.z);
+        return;
+      }
+      const pursuitStep = Math.min(step, chase.elapsed - Math.max(before, DOG_HEAD_START_SECONDS));
+      if (distance(chase.pose, frame.player) >= ESCAPE_RANGE || distance(chase.origin, frame.player) >= TERRITORY_RADIUS) {
+        this.finish("escaped");
+        return;
+      }
+      const next = chase.route.step(chase.pose, frame.player, CHASE_SPEED * pursuitStep, pursuitStep, canTravel);
+      if (this.move(chase, next, "run")) {
+        chase.trail.push({ x: next.x, z: next.z });
+        chase.stuck = 0;
+      } else chase.stuck += pursuitStep;
+      if (distance(chase.pose, frame.player) <= BITE_RANGE && canSee(chase.pose, frame.player)) {
+        this.finish("bitten");
+        return;
+      }
+      // Fully trapped or circling too long: end without a wallet outcome, never cross the solid.
+      if (chase.stuck > 4 || chase.elapsed > MAX_CHASE_SECONDS) this.returnHome(chase);
       return;
     }
 
@@ -165,20 +187,33 @@ export class DogEncounter {
     }
   }
 
+  private move(dog: Active, point: DogPoint, gait: "walk" | "run") {
+    if (distance(point, dog.pose) < .001) { dog.pose.gait = "idle"; return false; }
+    dog.pose = { ...point, yaw: Math.atan2(point.x - dog.pose.x, point.z - dog.pose.z), gait };
+    return true;
+  }
+
+  private returnHome(dog: Active) {
+    this.chasing = null;
+    this.returning = dog;
+    dog.route = new DogRoute();
+    dog.stuck = 0;
+    dog.pose.gait = "idle";
+  }
+
   private finish(outcome: DogEncounterOutcome) {
     const active = this.chasing;
     if (!active) return;
-    this.chasing = null;
-    this.returning = active;
+    // A chase cannot settle again after entering the return phase, even in the same frame.
+    this.returnHome(active);
     const [min, max] = outcome === "escaped" ? DOG_ESCAPE_REWARD_VND : DOG_BITE_COST_VND;
     const roll = this.random();
     const unit = Number.isFinite(roll) ? Math.max(0, Math.min(1 - Number.EPSILON, roll)) : .5;
     const magnitude = min + Math.floor(unit * (max - min + 1));
     const applied = this.host.settle(outcome, magnitude);
-    if (applied === null) return;
-    this.paid = true;
-    this.result = { outcome, amount: Math.abs(applied) };
+    // Use the money actually applied to the wallet, not the proposed amount.
+    this.result = { outcome, amount: Math.abs(applied ?? 0) };
     this.resultSeconds = OUTCOME_SECONDS;
-    if (outcome === "escaped") this.cash();
+    if (outcome === "escaped" && applied !== null && applied > 0) this.cash();
   }
 }

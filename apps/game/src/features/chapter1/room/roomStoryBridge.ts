@@ -10,6 +10,14 @@ import type { RoomPropId, RoomStoryCommands, RoomStoryPort } from "../../roomv2/
  * Structural copy: this pure module must not import the narrative or street modules at runtime.
  */
 export interface StoryContextPatch {
+  chapterStreetPeers?: {
+    minhPhone: boolean;
+    linhPhone: "none" | "details" | "declined";
+    minhReply: string | null;
+    linhReply: string | null;
+    minhReplies?: readonly string[];
+    linhReplies?: readonly string[];
+  };
   flags?: Record<string, boolean>;
 }
 
@@ -44,6 +52,7 @@ export interface RoomStoryHandlers extends Partial<RoomStoryPort> {
   transitDebit?(amount: number): boolean;
   transitPlayable?(): boolean;
   transitCanStart?(): boolean;
+  transitIsMissionTrip?(): boolean;
   transitGameRate?(): number;
   transitStarted?(): void;
   transitCancelled?(): void;
@@ -77,6 +86,7 @@ export class RoomStoryBridge implements RoomStoryPort {
   readonly transitHost = {
     chapterSeconds: () => this.handlers?.transitSeconds?.(),
     ridePlayable: () => this.handlers?.transitPlayable?.() ?? false,
+    isMissionTrip: () => this.handlers?.transitIsMissionTrip?.() ?? true,
     canStartRide: () => this.handlers?.transitCanStart?.() ?? false,
     gameSecondsPerRealSecond: () => this.handlers?.transitGameRate?.() ?? 1,
     startRide: () => this.handlers?.transitStarted?.(),
@@ -123,6 +133,10 @@ export class RoomStoryBridge implements RoomStoryPort {
 
   onInspectKey(id: RoomPropId, key: string): boolean {
     return this.handlers?.onInspectKey?.(id, key) ?? false;
+  }
+
+  onFridgeOpen(open: boolean): void {
+    this.handlers?.onFridgeOpen?.(open);
   }
 
   label(id: string): string | null {

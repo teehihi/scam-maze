@@ -7,8 +7,7 @@
 import React, { useEffect, useRef } from "react";
 import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ScreenDeviceId } from "../../roomv2/game/screenProjection";
-import type { TaskMarker as TaskMarkerState } from "../../roomv2/game/outside";
+import type { RoomTaskMarkerId, TaskMarker as TaskMarkerState } from "../../roomv2/game/outside";
 import { SHADOW } from "../../prologue/PrologueHud";
 import type { Tx } from "../device/deviceFormat";
 import { formatMeters } from "./taskText";
@@ -19,10 +18,10 @@ const ICON_PX = 30;
 const NEAR_M = 1.2;
 
 /** Where the marker reads its placement from: the engine's `watchTaskMarker`. Returns the unsubscribe. */
-export type TaskMarkerSource = (prop: ScreenDeviceId, listener: (marker: TaskMarkerState | null) => void) => () => void;
+export type TaskMarkerSource = (prop: RoomTaskMarkerId, listener: (marker: TaskMarkerState | null) => void) => () => void;
 
 export interface TaskMarkerProps {
-  target: ScreenDeviceId;
+  target: RoomTaskMarkerId;
   source: TaskMarkerSource;
   /** Whole metres to the prop, or null while the marker is hidden. Called only when the value changes. */
   onDistance?: (metres: number | null) => void;

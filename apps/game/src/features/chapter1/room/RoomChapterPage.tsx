@@ -30,7 +30,15 @@ import { OutsideHud, useOutsideWorld } from "./useOutsideWorld";
 
 const RoomV2Page = lazy(() => import("../../roomv2").then((module) => ({ default: module.RoomV2Page })));
 
+export interface RoomEntryStatus {
+  phase: "room" | "street" | "ready";
+  error: LoadingError | null;
+}
+
 export interface RoomChapterPageProps {
+  /** The app keeps its original loading curtain over this very instance until preparation finishes. */
+  entryCurtain?: boolean;
+  onEntryStatus?: (status: RoomEntryStatus) => void;
   session: ChapterSession;
   settings: GameSettings;
   onUpdateSettings: (updates: Partial<GameSettings>) => void;
@@ -48,6 +56,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   onHoverSound,
   onReturnToMenu,
   saveSource,
+  entryCurtain = false,
+  onEntryStatus,
 }) => {
   // One bridge per page, created once, so the engine and the layer always share the same port.
   // A room built ahead on the main menu (same quality and language) is adopted; its bridge is the one
@@ -102,6 +112,9 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   );
   const restoringStreet = Boolean(outsidePose && !outside.resumeSettled);
   const readyToPlay = engineReady && !restoringStreet;
+  useEffect(() => {
+    onEntryStatus?.({ phase: readyToPlay ? "ready" : engineReady && restoringStreet ? "street" : "room", error: entryError });
+  }, [engineReady, entryError, onEntryStatus, readyToPlay, restoringStreet]);
   const returnToMenu = useCallback(() => {
     bridge.saveCheckpoint?.();
     onReturnToMenu();
@@ -116,10 +129,18 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
       bridge.commands = engine;
       if (outsidePose) engine.holdStreetCheckpoint?.(outsidePose);
       else if (savedPose?.placement.space === "room-607") engine.finishCheckpointRestore?.(savedPose);
-      setEngineReady(true);
-      setRoomEngine(engine);
+      const publishReady = () => {
+        if (engineRef.current !== engine || engine.disposed) return;
+        setEngineReady(true);
+        setRoomEngine(engine);
+      };
+      // The exterior host itself waits after applying the saved street camera. For an indoor save,
+      // the first live frame at the actual restored angle is enough.
+      if (entryCurtain && !outsidePose && engine.waitForCheckpointFrame) {
+        void engine.waitForCheckpointFrame().then(publishReady);
+      } else publishReady();
     },
-    [bridge, outsidePose, savedPose],
+    [bridge, entryCurtain, outsidePose, savedPose],
   );
 
   const handleEntryError = useCallback((error: unknown) => {
@@ -129,10 +150,10 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
 
   const soundOn = settings.soundEnabled;
   useEffect(() => {
-    engineRef.current?.audio.setMuted(!soundOn);
-  }, [soundOn, engineReady]);
+    engineRef.current?.audio.setMuted(entryCurtain || !soundOn);
+  }, [entryCurtain, soundOn, engineReady]);
 
-  const playing = readyToPlay && !!roomUI?.started && !roomUI.ended;
+  const playing = !entryCurtain && readyToPlay && !!roomUI?.started && !roomUI.ended;
 
   const openPause = useCallback(() => {
     dogPaused.current = true;
@@ -200,6 +221,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
           onBackToMenu={returnToMenu}
           embedded
           prepareEntry
+          entryCurtain={entryCurtain}
           onPreparationError={handleEntryError}
           story={bridge}
           preloaded={entryAttempt === 0 ? preloaded?.engine : undefined}
@@ -214,7 +236,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               settings={settings}
               bridge={bridge}
               saveSource={saveSource}
-              engineReady={readyToPlay}
+              engineReady={readyToPlay && !entryCurtain}
               clockPaused={paused || settingsOpen}
               timeline={timeline}
               onOpenSettings={openPause}
@@ -233,7 +255,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
 
       {/* Normally the menu's chapter loader already staged the renderer. This also covers a lost
           preload context or a direct chapter mount without one, with the same retry/menu paths. */}
-      {((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet) && (
+      {!entryCurtain && ((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet) && (
         <div className="absolute inset-0 z-50">
           <LoadingScreen
             eyebrow={tLoading(session.origin === "saved-game" ? "continueEyebrow" : "newGameEyebrow")}

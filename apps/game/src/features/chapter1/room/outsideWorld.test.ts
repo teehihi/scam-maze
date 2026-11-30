@@ -1,7 +1,10 @@
 import { Quaternion, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { attachOutsideWorld, type OutsideWorldHooks } from "./outsideWorld";
-import type { OpenWorldEngine } from "../../testbus/openworld/world/OpenWorldEngine";
+import { attachOutsideWorld, prewarmStreetCheckpoint, type OutsideWorldHooks } from "./outsideWorld";
+import { RoomStoryBridge } from "./roomStoryBridge";
+import { resolveStoryNpcDialogue } from "../../../game/narrative/chapter1/storyCast";
+import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
+import type { OpenWorldEngine, OpenWorldSnapshot } from "../../testbus/openworld/world/OpenWorldEngine";
 
 type ExternalHost = NonNullable<ConstructorParameters<typeof OpenWorldEngine>[2]>;
 type Room = Parameters<typeof attachOutsideWorld>[0];
@@ -19,14 +22,22 @@ const mocks = vi.hoisted(() => ({
   interact: vi.fn(),
   confirm: vi.fn(),
   mute: vi.fn(),
+  mountCub: vi.fn(),
+  nativeDialogue: vi.fn(),
+  selectNativeReply: vi.fn(),
+  closeNativeDialogue: vi.fn(),
 }));
 
 vi.mock("../../khupho/world/streetFurniture", () => ({ loadStreetFurniture: mocks.furniture }));
+vi.mock("./chapterSuperCub", () => ({ mountChapterSuperCub: mocks.mountCub }));
 vi.mock("../../citymap/mountSaigonCity", () => ({ mountSaigonCity: mocks.mount }));
 vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
   OpenWorldEngine: class {
     atmosphere = { state: { nightFactor: .4, rainIntensity: .1 } };
     backdrop = { texture: "street" };
+    storyNpcs = { getActiveDialogue: mocks.nativeDialogue };
+    selectStoryReply = mocks.selectNativeReply;
+    closeStoryDialogue = mocks.closeNativeDialogue;
     stepView = mocks.stepView;
     stepPlay = mocks.stepPlay;
     enterPlay = mocks.enterPlay;
@@ -51,6 +62,8 @@ const makeRoom = () => {
     setOutside: vi.fn((next: OutsideView | null) => { active = next; }),
     toggleOutsideDoor: vi.fn(),
     outsideThunder: vi.fn(),
+    finishCheckpointRestore: vi.fn(() => true),
+    waitForCheckpointFrame: vi.fn<Room["waitForCheckpointFrame"]>(() => Promise.resolve()),
   };
   return { room, container, attach: (hooks: OutsideWorldHooks) => attachOutsideWorld(room as unknown as Room, hooks),
     view: () => active! };
@@ -61,6 +74,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     vi.useFakeTimers();
     vi.stubGlobal("requestIdleCallback", undefined);
     vi.clearAllMocks();
+    mocks.furniture.mockResolvedValue(undefined);
     mocks.mount.mockReturnValue({ update: mocks.update, dispose: mocks.disposeCity });
     mocks.stepPlay.mockReturnValue({ moved: .3, inRoom: false, position: new Vector3() });
   });
@@ -93,7 +107,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.mount).not.toHaveBeenCalled();
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(40);
-    expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(host.world);
+    expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(host.world, { recoverAuthoredTraffic: true });
     const pose: Parameters<OutsideView["stepView"]>[1] = {
       ...sampleLens, position: new Vector3(1, 2, 3), quaternion: new Quaternion(),
       yaw: 1, pitch: .3, door: 1, window: 0, backdrop: true,
@@ -120,6 +134,74 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.disposeCity).toHaveBeenCalledOnce();
     expect(mocks.disposeWorld).toHaveBeenCalledOnce();
     expect(mocks.disposeCity.mock.invocationCallOrder[0]).toBeLessThan(mocks.disposeWorld.mock.invocationCallOrder[0]);
+  });
+
+  it("shares the exterior prewarm and resolves a saved street resume only after terrain, pose and the live composited frame", async () => {
+    const fixture = makeRoom();
+    await prewarmStreetCheckpoint();
+    expect(mocks.furniture).toHaveBeenCalledOnce();
+    expect(mocks.mount).not.toHaveBeenCalled();
+
+    let paint!: () => void;
+    fixture.room.waitForCheckpointFrame.mockImplementation(() => new Promise<void>((resolve) => { paint = resolve; }));
+    const controller = new AbortController();
+    const pose = { position: [408.2806, .16, -187.1525], yaw: 1.83, placement: { version: 1, space: "saigon", pitch: -.24 } } as NonNullable<OutsideWorldHooks["resumePose"]>;
+    const finished = vi.fn();
+    const pending = fixture.attach({ onSnapshot: vi.fn(), resumePose: pose, signal: controller.signal }).then((host) => { finished(host); return host; });
+    await vi.dynamicImportSettled();
+    expect(mocks.furniture).toHaveBeenCalledOnce();
+    expect(mocks.mount).toHaveBeenCalledOnce();
+    expect(fixture.room.finishCheckpointRestore).toHaveBeenCalledExactlyOnceWith(pose);
+    expect(mocks.mount.mock.invocationCallOrder[0]).toBeLessThan(fixture.room.finishCheckpointRestore.mock.invocationCallOrder[0]);
+    expect(fixture.room.waitForCheckpointFrame).toHaveBeenCalledExactlyOnceWith(controller.signal);
+    expect(finished).not.toHaveBeenCalled();
+    paint();
+    const handle = await pending;
+    expect(finished).toHaveBeenCalledOnce();
+    handle?.dispose();
+  });
+
+  it("answers the chosen driver question, rejects stale double-clicks, and only boards after explicit consent", async () => {
+    const fixture = makeRoom();
+    const turn = resolveStoryNpcDialogue("unverified_driver", { elapsedMinutes: 190, thesisProgress: 60, fatigue: 0, money: 2500000, flags: {} });
+    const native: ActiveStoryNpcDialogue = { npcId: "unverified_driver", turn, closing: false, lineKey: 1,
+      currentText: turn.lines[0], currentMood: turn.mood, activeInsight: null, askedReplyIds: [] };
+    mocks.nativeDialogue.mockReturnValue(native);
+    const start = vi.fn(() => true);
+    const board = vi.fn(() => true);
+    mocks.mountCub.mockReturnValue({ active: false, mayTalk: () => false, mayBoard: board, dialogue: null, start, talk: () => false, step: vi.fn(), updateDialogue: vi.fn(), dispose: vi.fn() });
+    const onSnapshot = vi.fn();
+    const host = (await fixture.attach({ onSnapshot, cubBridge: new RoomStoryBridge() }))!;
+    const emit = mocks.constructor.mock.calls[0][1] as (snap: OpenWorldSnapshot) => void;
+    emit({ onBus: false, storyDialogue: native, prompt: null } as OpenWorldSnapshot);
+    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.turn.replies.map((r: { id: string }) => r.id)).toEqual([
+      "driver_ask_app", "driver_ask_plate", "driver_ask_fare", "driver_wait_bus",
+    ]);
+    fixture.view().interact();
+    expect(mocks.interact).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    host.selectStoryReply!(2); // quoted fare question has its own reply and no side effect
+    host.selectStoryReply!(0); // no new branch shown: an old queued click cannot pay
+    expect(mocks.selectNativeReply).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    emit({ onBus: false, storyDialogue: native, prompt: null } as OpenWorldSnapshot);
+    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.currentText.vi).toContain("Sáu chục tiền mặt");
+    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.turn.replies.map((r: { id: string }) => r.id)).toEqual(["driver_take_ride", "driver_wait_bus"]);
+    host.selectStoryReply!(0);
+    expect(start).not.toHaveBeenCalled();
+    emit({ onBus: false, storyDialogue: native, prompt: null } as OpenWorldSnapshot);
+    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.currentText.vi).toContain("lên xe đi em");
+    const input = { ...sampleLens, yaw: 0, pitch: 0, door: 1, keys: new Set<string>() };
+    fixture.view().stepPlay(1, input);
+    expect(start).not.toHaveBeenCalled();
+    fixture.view().stepPlay(.6, input);
+    expect(start).toHaveBeenCalledOnce();
+    fixture.view().stepPlay(2, input);
+    expect(start).toHaveBeenCalledOnce();
+    board.mockReturnValue(false);
+    emit({ onBus: false, storyDialogue: native, prompt: null } as OpenWorldSnapshot);
+    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.turn.replies.map((r: { id: string }) => r.id)).not.toContain("driver_take_ride");
+    host.dispose();
   });
 
   it("does not mount a queued expansion after the player leaves the chapter", async () => {

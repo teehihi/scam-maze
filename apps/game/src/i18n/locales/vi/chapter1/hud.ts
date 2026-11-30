@@ -1,6 +1,21 @@
 import type en from "../../en/chapter1/hud";
 import type { LocaleShape } from "../../../types";
 const hud: LocaleShape<typeof en> = {
+  roomCare: {
+    urgent: "Cần nghỉ gấp",
+    break: "Nghỉ một chút",
+    fridgeGoal: "Mở tủ lạnh",
+    napGoal: "Nằm nghỉ một lát",
+    sleepGoal: "Đi ngủ",
+    homeHint: "Về phòng trước đã.",
+    fridgeHint: "Trong tủ có một phần đồ ăn. Đói thì lấy ra ăn nhé.",
+    eatHint: "Ăn phần đồ ăn để lấy lại sức, hoặc đóng tủ để dành sau.",
+    napHint: "Nằm nghỉ trên giường một lát rồi hãy làm tiếp.",
+    sleepHint: "Alex kiệt sức rồi. Ngủ một giấc rồi hãy làm tiếp.",
+    eatAction: "Ăn phần đồ ăn ({{minutes}} phút)",
+    napAction: "Chợp mắt ({{minutes}} phút)",
+    sleepAction: "Ngủ ({{minutes}} phút)",
+  },
   intro: {
     heading: "Chào mừng trở lại",
     preparing: "Đang chuẩn bị căn phòng",
@@ -196,14 +211,17 @@ const hud: LocaleShape<typeof en> = {
       objectiveCompleted: "Đã hoàn thành mục tiêu: {{objective}}",
     },
   },
-  busRide: { fastForward: "Tua nhanh chuyến xe", superCubBoard: "Lên xe · 60.000đ", superCubTalk: "Nói chuyện với tài xế" },
+  busRide: { notEnoughFare: "Không đủ 7.000đ tiền vé", fastForward: "Tua nhanh chuyến xe", superCubBoard: "Lên xe · 60.000đ", superCubTalk: "Nói chuyện với tài xế" },
   dogEncounter: {
     provoke: "Chọc chó hoang",
     missionTitle: "Chạy trời không khỏi chó",
+    headStart: "Chó hoang nổi giận rồi!",
     warning: "Chó hoang đang đuổi theo bạn!",
     escapeHint: "Lỡ đắc tội rồi, nhanh chân thoát khỏi nó!",
     escaped: "Bạn đã thoát. +{{amount}} đồng",
     bitten: "Bạn bị chó cắn. −{{amount}} đồng",
+    retryEscaped: "Bạn đã chạy thoát.",
+    retryBitten: "Bạn bị chó tóm rồi.",
   },
 };
 export default hud;

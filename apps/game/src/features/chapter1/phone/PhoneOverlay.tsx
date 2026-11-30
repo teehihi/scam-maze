@@ -17,7 +17,7 @@ import type { BlockedTransfer } from "../../../game/narrative/blocked";
 import { ScreenSurface } from "../room/ScreenSurface";
 import { PhoneScreenHost } from "../call/PhoneScreenHost";
 import { PhoneCallScreen } from "../call/PhoneCallScreen";
-import { heldPhoneLayout } from "../call/callLayout";
+import { heldPhoneLayout, SCREEN_ASPECT } from "../call/callLayout";
 import type { PhoneScreenSink } from "../call/phoneScreenSink";
 import { useViewport } from "../call/useViewport";
 import { MailClient } from "../room/desktop/apps/MailClient";
@@ -33,6 +33,8 @@ import { DeviceApp, type DeviceAppProps } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
 import type { Tx } from "../device/deviceFormat";
 import { CallsApp, type CallsTab } from "./calls/CallsApp";
+import type { DeviceCallSettings } from "./calls/CallScreen";
+import { CALL_GLASS_BACKGROUND } from "./calls/callAppearance";
 import { PhoneReplyLayer } from "./messages/PhoneReplyLayer";
 import { MessagesHub } from "./messages/MessagesHub";
 import { PhoneAppTile } from "./PhoneAppIcon";
@@ -89,6 +91,7 @@ export interface PhoneOverlayProps {
   startLocked?: boolean;
   /** How long a call to a contact rings, in milliseconds. Tests use a short time. */
   callRingMs?: number;
+  callSettings?: DeviceCallSettings;
   /** Turns on the phone's Mail, Bank, Files and Browser (they share the laptop's apps and the game state). */
   mobile?: PhoneMobileFacts;
   /** The browser's tabs, bookmarks and history, kept by the layer while the phone is put down. */
@@ -122,6 +125,8 @@ const WEEKDAY_KEYS = [
   "hud.status.weekday.7",
 ] as const;
 
+const CALL_FALLBACK_GLASS_STYLE = { "--call-screen-aspect": SCREEN_ASPECT } as React.CSSProperties;
+
 /** Keys of the per-app memory: the open message of Messages and the open item of each device app. */
 const MESSAGE_KEY = "phone:messages";
 const CALLS_TAB_KEY = "phone:calls-tab";
@@ -139,6 +144,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   initialRoute = "home",
   startLocked,
   callRingMs,
+  callSettings,
   mobile,
   browserState,
   onBrowserState,
@@ -160,6 +166,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
     onBrowserStateRef.current?.(browser);
   }, [browser]);
   const [replyHost, setReplyHost] = useState<HTMLDivElement | null>(null);
+  const [callScreenOpen, setCallScreenOpen] = useState(false);
   const replyHostId = useId();
   const phoneFrame = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -298,6 +305,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
         onContact={(id) => remember(CALLS_CONTACT_KEY, id)}
         ringMs={callRingMs}
         answeredCallId={answeredCallId}
+        dialogueHost={replyHost}
+        onCallScreenChange={setCallScreenOpen}
+        callSettings={callSettings}
       />
     );
   } else if (route === "voicemail") {
@@ -315,7 +325,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   const theme = phoneThemeFor(appKey ?? "");
   // The phone's Mail, Bank, Files and Browser draw their own surface edge to edge and scroll inside.
   const messagesOpen = route === "messages" && !locked && !incomingCall;
-  const fullBleed = messagesOpen || (device !== undefined && mobile !== undefined && (route === "browser" || deviceApp === "mail" || deviceApp === "bank" || deviceApp === "files"));
+  const deviceCallOpen = route === "calls" && !locked && !incomingCall && callScreenOpen;
+  const fullBleed = deviceCallOpen || messagesOpen || (device !== undefined && mobile !== undefined && (route === "browser" || deviceApp === "mail" || deviceApp === "bank" || deviceApp === "files"));
+  const phoneBackground = deviceCallOpen ? CALL_GLASS_BACKGROUND : messagesOpen ? "#000" : PHONE_COLORS.wallpaper;
   let screen: ReactNode;
   if (incomingCall) {
     const { caller } = incomingCall;
@@ -382,9 +394,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
       <div
         className="flex min-h-0 flex-1 flex-col motion-safe:animate-[phoneAppIn_180ms_ease-out_both]"
         data-testid={`phone-screen-${appKey}`}
-        style={{ background: messagesOpen ? "#000" : theme.bodyBg }}
+        style={{ background: deviceCallOpen ? "transparent" : messagesOpen ? "#000" : theme.bodyBg }}
       >
-        <div className={messagesOpen ? "sr-only" : "flex shrink-0 items-center gap-2.5 px-3 py-2"} style={{ background: theme.headerBg }}>
+        <div className={messagesOpen || deviceCallOpen ? "sr-only" : "flex shrink-0 items-center gap-2.5 px-3 py-2"} style={{ background: theme.headerBg }}>
           <PhoneAppTile app={appKey ?? ""} size={30} />
           <h2
             ref={headingRef}
@@ -394,7 +406,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
           >
             {title}
           </h2>
-          {!messagesOpen && <PhoneCloseButton onClose={onClose} />}
+          {!messagesOpen && !deviceCallOpen && <PhoneCloseButton onClose={onClose} />}
         </div>
         <div
           className={fullBleed ? "relative flex min-h-0 flex-1 flex-col overflow-hidden text-[#f7f5ff]" : "flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-[#f7f5ff]"}
@@ -403,13 +415,14 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
         >
           <DesktopNavProvider value={phoneNav}>{content}</DesktopNavProvider>
         </div>
-        <PhoneHomeIndicator onHome={goHome} swipeOnly={messagesOpen} />
+        {!deviceCallOpen && <PhoneHomeIndicator onHome={goHome} swipeOnly={messagesOpen} />}
       </div>
     );
   }
 
   const threadOpen = messagesOpen && openItems[deviceKey("messages")] != null;
-  const choices = threadOpen ? <PhoneReplyLayer id={replyHostId} phoneFrame={phoneFrame} onHost={setReplyHost} /> : null;
+  const ownsWorldDialogue = threadOpen || deviceCallOpen;
+  const choices = ownsWorldDialogue ? <PhoneReplyLayer id={replyHostId} phoneFrame={phoneFrame} onHost={setReplyHost} placement={deviceCallOpen ? "call" : "message"} /> : null;
 
   if (held) {
     return (
@@ -417,12 +430,12 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
         <PhoneScreenHost mode={held.mode} layout={heldLayout} screenSink={held.screenSink}>
           <div
             ref={phoneFrame}
-            aria-owns={threadOpen ? replyHostId : undefined}
+            aria-owns={ownsWorldDialogue ? replyHostId : undefined}
             role="dialog"
             aria-modal="true"
             aria-label={t("phone.overlay.name")}
             className="pointer-events-auto flex h-full w-full flex-col overflow-hidden text-[#f2f7fb]"
-            style={{ background: messagesOpen ? "#000" : PHONE_COLORS.wallpaper, borderRadius: "inherit" }}
+            style={{ background: phoneBackground, borderRadius: "inherit" }}
             data-phone-frame
             data-phone-locked={locked ? "true" : "false"}
           >
@@ -436,10 +449,10 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
     );
   }
   return (
-    <ScreenSurface layout={layout} device="phone" overlay={choices} panelWrapperClassName="fixed inset-0 z-40 flex items-center justify-center bg-[#0a1220]/70 sm:p-4">
+    <ScreenSurface layout={layout} device="phone" overlay={choices} panelWrapperClassName={`fixed inset-0 z-40 flex items-center justify-center sm:p-4 ${deviceCallOpen ? "bg-[#0a1220]/35" : "bg-[#0a1220]/70"}`}>
       <div
         ref={phoneFrame}
-        aria-owns={threadOpen ? replyHostId : undefined}
+        aria-owns={ownsWorldDialogue ? replyHostId : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={t("phone.overlay.name")}
@@ -448,9 +461,10 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
             ? "flex h-full w-full flex-col overflow-hidden text-[#f2f7fb]"
             : "flex h-full max-h-full w-full flex-col overflow-hidden text-[#f2f7fb] shadow-xl sm:h-[min(720px,100%)] sm:max-w-[380px] sm:rounded-[2rem] sm:border-4 sm:border-[#0b1624]"
         }
-        style={{ background: messagesOpen ? "#000" : PHONE_COLORS.wallpaper }}
+        style={{ background: phoneBackground, ...(deviceCallOpen && !onScreen ? CALL_FALLBACK_GLASS_STYLE : null) }}
         data-phone-frame
         data-message-thread={threadOpen && !onScreen ? "true" : undefined}
+        data-device-call-frame={deviceCallOpen && !onScreen ? "true" : undefined}
         data-phone-locked={locked ? "true" : "false"}
       >
         {!incomingCall && <PhoneTopBar time={time} island={!onScreen} />}

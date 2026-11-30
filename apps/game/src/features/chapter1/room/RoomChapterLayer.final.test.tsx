@@ -91,9 +91,17 @@ async function goToBookmark(rig: Rig, url: string) {
   return laptop;
 }
 
-/** One free work session on the Thesis desk. */
+/** Play the actual draft once instead of buying a time-skip from the old free-work button. */
 function workOnThesis(laptop: HTMLElement) {
-  fireEvent.click(within(laptop).getByTestId("thesis-work"));
+  expect(within(laptop).queryByTestId("thesis-work")).toBeNull();
+  fireEvent.click(within(laptop).getByTestId("thesis-draft-start"));
+  fireEvent.click(screen.getByTestId("writing-relaxed"));
+  const editor = screen.getByTestId("writing-input");
+  for (let key = 0; key < 250 && !screen.queryByTestId("writing-done"); key += 1) {
+    fireEvent.input(editor, { target: { value: "a" } });
+  }
+  expect(screen.getByTestId("writing-done")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("writing-exit"));
 }
 
 beforeEach(() => {

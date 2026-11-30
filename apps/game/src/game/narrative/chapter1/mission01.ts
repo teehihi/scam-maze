@@ -274,8 +274,9 @@ export const MISSION_01_DEVICE_ITEMS: DeviceItemDef[] = [
         timeCostMinutes: M.officeCall,
         once: true,
         transcript: [
-          { speaker: "other", text: "Training Office, good afternoon. How can I help you?" },
+          { speaker: "other", text: "Training Office, good afternoon." },
           { speaker: "alex", text: "Hello, this is Alex, a final-year international student. I am calling the number from my student handbook." },
+          { speaker: "other", text: "Hello, Alex. How can we help you today?" },
         ],
       },
       {
@@ -733,11 +734,19 @@ const BANK_STEP: MissionStepDef = {
   app: "contacts",
   doneWhen: [done("contact.bank", "report-fraud")],
 };
+const CHECK_SAVED_PORTAL_STEP: MissionStepDef = {
+  id: "check-saved-portal",
+  label: "Open the saved student portal and check your account",
+  target: "laptop",
+  app: "browser",
+  visibleWhen: [{ kind: "thesisTaskDone", taskId: "draft.final" }, flag("schoolAccessVerified", false)],
+  doneWhen: [flag("schoolAccessVerified")],
+};
 const SUBMIT_THESIS_STEP: MissionStepDef = {
   id: "submit-thesis",
   label: "Submit the final thesis through the saved portal and keep the receipt",
   target: "laptop",
-  app: "files",
+  app: "browser",
   visibleWhen: [
     { kind: "thesisTaskDone", taskId: "draft.final" },
     flag("schoolAccessVerified"),
@@ -800,10 +809,16 @@ export const MISSION_01_MISSIONS: MissionDef[] = [
         steps: [SUBMIT_THESIS_STEP],
       },
       {
+        id: "verify-account",
+        when: [{ kind: "thesisTaskDone", taskId: "draft.final" }, flag("schoolAccessVerified", false), flag("accountCompromised", false)],
+        objective: "Your draft is saved. Check that you can sign in before submitting.",
+        steps: [CHECK_SAVED_PORTAL_STEP, SUBMIT_THESIS_STEP],
+      },
+      {
         id: "blocked",
         when: [],
         objective: "Finish the draft, verify submission access and resolve any account lock before Friday, 17:00.",
-        steps: [SUBMIT_THESIS_STEP],
+        steps: [CHECK_SAVED_PORTAL_STEP, SUBMIT_THESIS_STEP],
       },
     ],
   },

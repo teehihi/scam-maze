@@ -1,6 +1,6 @@
 import type { Object3D } from "three";
 
-export interface CityStrayPose { x: number; z: number; yaw: number; gait: "walk" | "run" }
+export interface CityStrayPose { x: number; z: number; yaw: number; gait: "idle" | "walk" | "run" }
 export const CITY_STRAY_ACTOR = "q10-stray-dog";
 
 const poses = new WeakMap<Object3D, CityStrayPose>();

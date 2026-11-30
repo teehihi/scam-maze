@@ -1,0 +1,120 @@
+[data-phone-frame][data-device-call-frame="true"] {
+  inline-size: min(calc(100% - 24px), calc(82dvh * var(--call-screen-aspect)), calc(700px * var(--call-screen-aspect)));
+  block-size: auto;
+  aspect-ratio: var(--call-screen-aspect);
+  border: 0;
+  box-shadow: 0 0 0 4px #0b1624, 0 16px 26px #0005;
+  border-radius: 28px;
+  margin-inline-start: auto;
+  margin-inline-end: 6vw;
+}
+@media (orientation: portrait) {
+  [data-phone-frame][data-device-call-frame="true"] {
+    align-self: flex-start;
+    margin-block-start: max(12px, env(safe-area-inset-top));
+    margin-inline: auto;
+    inline-size: min(calc(100% - 24px), calc(47dvh * var(--call-screen-aspect)), calc(550px * var(--call-screen-aspect)));
+    border-radius: clamp(14px, 5dvh, 25px);
+  }
+}
+
+.device-contact-call {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  min-block-size: 0;
+  text-align: center;
+  padding: clamp(10px, 4dvh, 34px) 12px clamp(10px, 3dvh, 30px);
+  color: #faf4ff;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+.device-contact-call-id {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-inline-size: 0;
+}
+.device-contact-call-id h3 {
+  max-inline-size: 100%;
+  font-size: clamp(1.08rem, 2.6dvh, 1.95rem);
+  line-height: 1.1;
+  font-weight: 670;
+  overflow-wrap: anywhere;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+}
+.device-contact-call-id time, .device-contact-call-status {
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+  color: #e1bedf;
+  text-wrap: balance;
+}
+.device-contact-call[data-phase="ringing"] .device-contact-call-id h3 { color: #f7b2f7; }
+.device-contact-call-controls { display: grid; justify-items: center; gap: 10px; }
+.device-contact-call-hangup {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  cursor: pointer;
+  border-radius: 12px;
+}
+.device-contact-call-hangup > span {
+  display: grid;
+  place-items: center;
+  inline-size: clamp(38px, 8dvh, 62px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #e5192b;
+  color: #fff;
+  box-shadow: 0 6px 18px #2407106b;
+}
+.device-contact-call-hangup:enabled:hover > span { background: #f22d3f; }
+.device-contact-call-hangup:disabled { opacity: .5; cursor: not-allowed; }
+.device-contact-call-hangup > small { font-size: .82rem; }
+.device-contact-call-ended-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+.device-contact-call-ended-actions button {
+  border: 1px solid #ffffff32;
+  border-radius: 17px;
+  background: #ffffff24;
+  padding: 5px 11px;
+  cursor: pointer;
+  font-size: .8rem;
+}
+.device-contact-call button:focus-visible { outline: 2px solid #e2bcff; outline-offset: 4px; }
+.device-call-world-layer {
+  position: fixed;
+  z-index: 45;
+  visibility: hidden;
+  pointer-events: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.device-call-world-layer:empty { display: none; }
+.device-call-world-dialogue {
+  padding: 4px;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2.7dvh, 25px);
+}
+.device-call-subtitle:empty { display: none; }
+.device-call-caption-name {
+  color: #c8b4fc;
+  border-bottom: 1px solid #baabed57;
+  font-weight: 700;
+  font-size: clamp(1.02rem, 2.5dvh, 1.4rem);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 10px #000;
+}
+.device-call-caption-line {
+  font-size: clamp(.94rem, 2.18dvh, 1.16rem);
+  line-height: 1.35;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: #faf8ff;
+  text-shadow: 0 1px 3px #000, 0 3px 12px #000;
+}
+.device-call-reply-list { list-style: none; display: grid; gap: 6px; max-inline-size: min(100%, 480px); }
+.device-call-blocked { padding: 1px 12px; color: #cebad8; font-size: .78rem; }

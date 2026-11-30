@@ -133,7 +133,13 @@ const laptop = {
       heading: "Your thesis draft",
       reviewRejected: "The draft did not accept this now. Read the note below the button, then try again.",
       focusLabel: "Focus",
+      nap: "Take a nap",
+      sleep: "Go to sleep",
       draft: {
+        sentenceComplete: "Sentence complete.",
+        saved: "Draft saved.",
+        closeLaptop: "Put laptop away",
+        followTasks: "Open Tasks (T) to see what to do next. You can go outside after putting the laptop away.",
         section: "Draft",
         summary: "Type two short sentences of your thesis in Writing Mode. Backspace fixes a mistake.",
         start: "Start typing",

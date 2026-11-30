@@ -127,6 +127,7 @@ const phone = {
       backspace: "Delete last digit",
       notInService: "This number cannot be reached. Check the number and try again.",
       calling: "Calling {{name}}",
+      dialing: "Calling…",
       connected: "Connected",
       speaking: "{{name}} is speaking",
       ended: "Call ended",

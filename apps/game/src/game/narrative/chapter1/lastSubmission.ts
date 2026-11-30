@@ -30,6 +30,7 @@ import {
 } from "./mission01Offers";
 import { PARCEL_EVENTS, PARCEL_DEVICE_ITEMS, PARCEL_LEDGER_LABELS, PARCEL_INTERACTABLES } from "./parcel";
 import type { NpcId } from "./ids";
+import { CHAPTER_STREET_PEER_ITEMS } from "./chapterStreetPeers";
 
 /** English title and subtitle. The Vietnamese text lives in `i18n/narrative/lastSubmission.vi.ts`. */
 export const LAST_SUBMISSION_TITLE = "LAST SUBMISSION: 72 GIỜ CUỐI";
@@ -92,7 +93,7 @@ export const LAST_SUBMISSION_SCENARIO: ScenarioDefinition = {
   events: [...MISSION_01_EVENTS, MISSION_01_LATE_RECOVERY_EVENT, ...MISSION_01_OFFERS_EVENTS, ...MISSION_02_EVENTS, ...PARCEL_EVENTS],
   missions: [...MISSION_01_MISSIONS, ...MISSION_01_OFFERS_MISSIONS, ...MISSION_02_MISSIONS],
   thesisTasks: MISSION_01_THESIS_TASKS,
-  deviceItems: [...MISSION_01_DEVICE_ITEMS, ...MISSION_01_OFFERS_DEVICE_ITEMS, ...MISSION_02_DEVICE_ITEMS, ...PARCEL_DEVICE_ITEMS],
+  deviceItems: [...MISSION_01_DEVICE_ITEMS, ...MISSION_01_OFFERS_DEVICE_ITEMS, ...MISSION_02_DEVICE_ITEMS, ...PARCEL_DEVICE_ITEMS, ...CHAPTER_STREET_PEER_ITEMS],
   ledgerLabels: { ...MISSION_01_LEDGER_LABELS, ...MISSION_01_OFFERS_LEDGER_LABELS, ...MISSION_02_LEDGER_LABELS, ...PARCEL_LEDGER_LABELS,
     [SAIGON_DOG_ESCAPED_LABEL]: "Stray dog challenge reward",
     [SAIGON_DOG_BITTEN_LABEL]: "Stray dog bite cost",

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { installSaigonDaySky, SAIGON_DAY_SKY_URL } from "./saigonDaySky";
+import { installSaigonDaySky, SAIGON_FAR_CLOUD_HEIGHT_M, SAIGON_NEAR_CLOUD_HEIGHT_M, SAIGON_DAY_SKY_URL } from "./saigonDaySky";
 
 describe("visible daytime sky", () => {
   it("keeps live night and weather uniforms, degrades without a texture, and restores the shared dome", () => {
     const original = new THREE.ShaderMaterial({
-      uniforms: {uNight:{value:0.95},uRain:{value:0.2}},
+      uniforms: {uNight:{value:0.95},uRain:{value:0.2},uTime:{value:15},uCloudCover:{value:.18}},
       fragmentShader:"void main(){ gl_FragColor = vec4(col, 1.0); }",
     });
     const sky = new THREE.Mesh(new THREE.SphereGeometry(),original);
@@ -23,10 +23,25 @@ describe("visible daytime sky", () => {
     expect(material).not.toBe(original);
     expect(material.uniforms.uNight).toBe(original.uniforms.uNight);
     expect(material.uniforms.uRain).toBe(original.uniforms.uRain);
+    expect(material.uniforms.uTime).toBe(original.uniforms.uTime);
+    expect(material.uniforms.uCloudCover).toBe(original.uniforms.uCloudCover);
+    expect(texture.generateMipmaps).toBe(false);
+    expect(texture.minFilter).toBe(THREE.LinearFilter);
     expect(material.uniforms.uSaigonDaySkyReady.value).toBe(0);
     loaded?.(texture);
     expect(material.uniforms.uSaigonDaySkyReady.value).toBe(1);
     expect(material.fragmentShader).toContain("1.0 - smoothstep(0.09, 0.4, uNight)");
+    expect(material.fragmentShader).toContain("1.0 - smoothstep(0.0, 0.17, uRain)");
+    expect(material.fragmentShader).toContain("saigonCloudMatte(x + period, v, nearLayer)");
+    expect(material.fragmentShader).toContain("mix(outgoing, incoming, smoothstep(0.0, overlap, x))");
+    expect(SAIGON_FAR_CLOUD_HEIGHT_M).toBeGreaterThan(SAIGON_NEAR_CLOUD_HEIGHT_M * 2);
+    expect(material.fragmentShader).toContain("direction.xz * (height / max(direction.y, 0.002))");
+    expect(material.fragmentShader).toContain("point - wind * elapsed");
+    expect(material.fragmentShader).toContain(`saigonWindProjectedCloudUV(d, ${SAIGON_FAR_CLOUD_HEIGHT_M.toFixed(1)}`);
+    expect(material.fragmentShader).toContain(`saigonWindProjectedCloudUV(d, ${SAIGON_NEAR_CLOUD_HEIGHT_M.toFixed(1)}`);
+    expect(material.fragmentShader).toContain("sampleSaigonCloudLayer(farUV.x, farUV.y, 0.0)");
+    expect(material.fragmentShader).toContain("sampleSaigonCloudLayer(nearUV.x, nearUV.y, 1.0)");
+    expect(material.fragmentShader).toContain("vec3 blue = saigonClearBlue(panoV)");
     expect(original.fragmentShader).not.toContain("uSaigonDaySky");
     restore();
     expect(sky.material).toBe(original);

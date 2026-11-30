@@ -64,6 +64,14 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
     }
   };
 
+  const syncPose = () => {
+    const posed = encounter.pose;
+    const next = posed ? dogs.get(posed.dogId) : undefined;
+    if (controlled && controlled !== next) setCityStrayPose(controlled, null);
+    if (next && posed) setCityStrayPose(next, posed.pose);
+    controlled = next;
+  };
+
   return {
     get hud() {
       const hud = encounter.hud;
@@ -79,7 +87,7 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
       if (outdoors) findDogs(dt);
       const snap = world.lastSnapshot;
       const groundedStreet = outdoors && !world.onBus && world.feet.y < 1.2;
-      const eligible = groundedStreet && world.playing && !snap?.activeModal && !snap?.storyDialogue;
+      const eligible = groundedStreet && host.available() && world.playing && !snap?.activeModal && !snap?.storyDialogue;
       const visibleDogs = [];
       for (const [id, actor] of dogs) {
         const p = actor.position;
@@ -89,17 +97,18 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
       }
       const wasChasing = Boolean(encounter.hud.marker);
       encounter.update(dt, { outdoors: groundedStreet, player: world.feet, interactable: eligible, dogs: visibleDogs, canTravel, hasLineOfSight });
-      const posed = encounter.pose;
-      const next = posed ? dogs.get(posed.dogId) : undefined;
-      if (controlled && controlled !== next) setCityStrayPose(controlled, null);
-      if (next && posed) setCityStrayPose(next, posed.pose);
-      controlled = next;
+      syncPose();
       if (!groundedStreet || (wasChasing && !encounter.hud.marker)) {
         if (barkingActor) bark.pause();
         clearBarkPose();
       }
     },
-    interact() { return !isPaused() && encounter.interact(); },
+    interact() {
+      if (isPaused() || !encounter.interact()) return false;
+      // Lock the bracing pose immediately, before the next ambient wildlife frame.
+      syncPose();
+      return true;
+    },
     setMuted(value: boolean) {
       muted = value;
       if (value) { bark.pause(); cash.pause(); }

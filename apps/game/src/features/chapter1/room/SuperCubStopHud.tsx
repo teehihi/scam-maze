@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChoicePill } from "../../../components/ui/ChoicePill";
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
+import { DRIVER_TAKE_RIDE } from "./chapterSuperCubDialogue";
 
 interface Props {
   language: "vi" | "en";
@@ -15,6 +16,7 @@ export function SuperCubStopHud({ language, dialogue, onSelectReply, onClose }: 
   const replies = dialogue.closing ? [] : dialogue.turn.replies;
   const count = replies.length;
   const vi = language === "vi";
+  const waitingToBoard = dialogue.closing && dialogue.askedReplyIds.at(-1) === DRIVER_TAKE_RIDE;
   useEffect(() => { setIndex(0); }, [dialogue.lineKey, count]);
   useEffect(() => {
     if (!count) return;
@@ -37,7 +39,7 @@ export function SuperCubStopHud({ language, dialogue, onSelectReply, onClose }: 
   return <>
     <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-[38vh] bg-gradient-to-t from-black/90 via-black/60 to-transparent" />
     <div data-testid="cinema-npc-dialogue" className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex flex-col items-center gap-3 px-5 sm:px-6">
-      {(count > 0 || dialogue.closing) && (
+      {(count > 0 || (dialogue.closing && !waitingToBoard)) && (
         <ul aria-label={vi ? "Câu trả lời" : "Replies"} data-testid="cinema-reply-list" className="pointer-events-auto flex w-full max-w-md flex-col gap-2 sm:mr-[clamp(0rem,6vw,6rem)] sm:self-end">
           {dialogue.closing
             ? <li><ChoicePill selected keyHint="E" onClick={() => onClose?.()}>{vi ? "Tiếp tục" : "Continue"}</ChoicePill></li>
@@ -56,6 +58,9 @@ export function SuperCubStopHud({ language, dialogue, onSelectReply, onClose }: 
         <p role="status" data-testid="super-cub-direct-subtitle" className="text-pretty whitespace-normal text-base leading-snug text-white">
           {dialogue.currentText[language]}
         </p>
+        {dialogue.activeInsight && !dialogue.closing && <p className="mt-2 text-xs text-amber-100/85">
+          {dialogue.activeInsight[language]}
+        </p>}
       </div>
     </div>
   </>;

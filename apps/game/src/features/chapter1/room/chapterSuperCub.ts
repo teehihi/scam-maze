@@ -138,9 +138,9 @@ export function mountChapterSuperCub(world: OpenWorldEngine, story: SuperCubStor
     ready = true;
   });
 
-  function mayBoard() {
+  function mayBoard(fromOffer = false) {
     return ready && phase === "idle" && world.playing && !world.onBus &&
-      world.feet.y < .65 && world.feet.distanceTo(HOME) < 3.3 && story.canStart();
+      world.feet.y < .65 && world.feet.distanceTo(HOME) < (fromOffer ? 9.5 : 3.3) && story.canStart();
   }
   function step(dt: number, userYaw: number, userPitch: number) {
     if (phase === "idle") return null;
@@ -262,7 +262,7 @@ export function mountChapterSuperCub(world: OpenWorldEngine, story: SuperCubStor
       return yaw + Math.atan2(Math.sin(face - yaw), Math.cos(face - yaw)) * (1 - Math.exp(-dt * 8));
     },
     start() {
-      if (!mayBoard() || !driver) return false;
+      if (!mayBoard(true) || !driver) return false;
       world.closeStoryDialogue();
       start.copy(world.feet);
       path = PATH; length = path.getLength(); destination = DROP; extraLeg = false;

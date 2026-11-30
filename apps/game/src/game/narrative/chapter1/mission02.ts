@@ -15,6 +15,7 @@
 // No verdict is attached to an offer; the player reads the costs and decides.
 import { minutesFromStart, type PersistentFlagId } from "../resources";
 import type { Condition, DeviceItemDef, GameEventDef, MissionDef, MissionStepDef } from "../types";
+import { STREET_PEER_ITEM } from "./chapterStreetPeers";
 
 export const MISSION_02_CONFIG = {
   /** Wednesday 11:00: the mission opens, one hour before the appointment. */
@@ -60,23 +61,21 @@ export const MISSION_02_LEDGER_LABELS: Record<string, string> = {
   "ledger.unofficial-extra": "Extra cash asked for at a stop that was not the meeting point",
 };
 
-/** The thesis task whose completion makes Minh call (the draft of Mission 01). */
-const DRAFT_DONE: Condition = { kind: "thesisTaskDone", taskId: "draft.final" };
 const MINH_CALLED = done("contact.minh", "call");
 const MINH_DECLINED = done("contact.minh", "decline");
+const MINH_BOOKING_KNOWN: Condition = { kind: "anyOf", conditions: [MINH_CALLED, MINH_DECLINED, done(STREET_PEER_ITEM.minh, "minh_m02_route"), done(STREET_PEER_ITEM.minh, "minh_m02_coba")] };
+const BEFORE_MARKET_TRAVEL: Condition = { kind: "not", condition: travelAllowed };
 
 export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
-  // --- The bridge from Mission 01: Minh calls once the draft is done ---------------------------
-  // No "mission complete" screen: the draft is saved, the phone rings, and Minh reminds Alex of the
-  // last interview. Answering, calling back or declining all leave the same reminder (the call, or
-  // his message), so nothing is lost by not picking up.
+  // Minh brings up the last interview independently from the room's unfinished draft. Picking up
+  // or declining (SMS fallback) opens the same mission and prep, so neither path blocks the other.
   {
     id: "contact.minh",
     app: "contacts",
     title: "Minh",
     detail: "+000 200 0101",
     body: "Minh, from the thesis group.",
-    arrives: { when: [DRAFT_DONE] },
+    arrives: { atMinute: 0 },
     incomingCall: true,
     actions: [
       {
@@ -148,7 +147,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
     title: "Section 3.3 — data still missing",
     body:
       "Section 3.3 needs first-hand data: how small shopkeepers recognise a fake transfer receipt before they hand over goods. Source: the interview with Cô Ba, Wednesday 11:30, at the Chợ Lớn market (District 5).",
-    arrives: { when: [{ kind: "anyOf", conditions: [MINH_CALLED, MINH_DECLINED] }] },
+    arrives: { when: [MINH_BOOKING_KNOWN] },
   },
 
   // --- The appointment and the two ways to reach it ----------------------------------------------
@@ -298,6 +297,46 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
   // the player physically talks to Cô Ba and asks a question. The world's own clock carries the
   // 34 minutes while the bus drives, so neither step charges that time again.
   // Without the 3D street (a browser that cannot start it) both steps stay on the phone.
+  // The meeting starts when Alex walks up to Cô Ba, including after walking
+  // across the city or taking an earlier non-mission bus. No visible map button.
+  {
+    id: "travel.coba-office",
+    app: "map",
+    devices: [],
+    title: "Chợ Lớn market office entrance",
+    body: "Alex reached the meeting point in person.",
+    actions: [{
+      id: "arrive",
+      label: "Reach Cô Ba in person",
+      requires: [
+        { kind: "missionStatus", missionId: "m02.the-ride", status: "open" },
+        { kind: "elapsedAtLeast", minutes: MISSION_02_CONFIG.interviewStartMinute },
+        { kind: "not", condition: { kind: "elapsedAtLeast", minutes: MISSION_02_CONFIG.missionDeadlineMinute } },
+        persistent("interviewCanceled", false),
+        persistent("interviewCompleted", false),
+        { kind: "anyOf", conditions: [persistent("interviewMissed", false), persistent("interviewRescheduled")] },
+      ],
+      moveTo: "district5",
+      effects: [{ kind: "setPersistent", flag: "interviewArrived", value: true }],
+      once: true,
+    }],
+  },
+  // Public transport is available before the interview and after its story ride. These
+  // physical-only tickets never trigger an interview arrival or charge a second mission fare.
+  {
+    id: "travel.bus06-local",
+    app: "map",
+    devices: [],
+    title: "Ride Bus 06",
+    body: "A regular Bus 06 trip.",
+    actions: [{
+      id: "pay-fare",
+      label: "Pay the Bus 06 fare",
+      cashCost: MISSION_02_CONFIG.busFareVnd,
+      ledgerLabel: "ledger.bus06-fare",
+      counterparty: "Bus 06",
+    }],
+  },
   {
     id: "travel.bus06",
     app: "map",
@@ -364,6 +403,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
         id: "start",
         label: "Meet Cô Ba at the market office entrance",
         requires: [
+          travelAllowed,
           { kind: "atLocation", placeId: "district5" },
           persistent("interviewArrived"),
           persistent("interviewStarted", false),
@@ -683,9 +723,7 @@ const CONFIRM = step({
 });
 const ARRIVE = step({
   id: "arrive",
-  label: "Meet Cô Ba and complete the interview at the market office",
-  target: "phone",
-  app: "files",
+  label: "Meet Cô Ba at the main entrance of the Chợ Lớn market office",
   doneWhen: [persistent("interviewCompleted")],
 });
 
@@ -694,7 +732,8 @@ export const MISSION_02_MISSIONS: MissionDef[] = [
     id: "m02.the-ride",
     title: "THE RIDE",
     optional: false,
-    opensWhen: { atMinute: MISSION_02_CONFIG.opensAtMinute },
+    // The authored time remains a fallback for older saves and players who never returned the call.
+    opensWhen: { when: [{ kind: "anyOf", conditions: [MINH_BOOKING_KNOWN, travelAllowed] }] },
     deadlineAtMinute: MISSION_02_CONFIG.missionDeadlineMinute,
     // Missing the original appointment is recoverable. Only the face-to-face interview completes
     // the mission; the 14:00 deadline remains the terminal failure branch.
@@ -718,6 +757,18 @@ export const MISSION_02_MISSIONS: MissionDef[] = [
         when: [persistent("interviewMissed")],
         objective: "You missed the interview. Open Messages on your phone and ask Cô Ba if she can still meet.",
         steps: [{ id: "request", label: "Message Cô Ba to ask for another time", target: "phone", app: "messages" }],
+      },
+      {
+        id: "booking-confirmed",
+        when: [BEFORE_MARKET_TRAVEL, persistent("rideVerifiedIndependently")],
+        objective: "Your interview is Wednesday at 11:30. You can check the route before going to the market.",
+        steps: [CHECK_ROUTE, ARRIVE],
+      },
+      {
+        id: "booking",
+        when: [BEFORE_MARKET_TRAVEL],
+        objective: "Minh set up an interview for Wednesday at 11:30. Confirm where to meet Cô Ba.",
+        steps: [CHECK_ROUTE, CONFIRM, ARRIVE],
       },
       {
         id: "verified",
