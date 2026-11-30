@@ -1,9 +1,12 @@
+import { isPcxPumpSocket } from "./cityPcxStation";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { City, CityRect } from "./cityGen";
 import type { CitySurface } from "./citySurface";
 import { mountPechonimexCharging } from "./cityPechonimexCharging";
 import { mountPechonimexFuel } from "./cityPechonimexFuel";
+import type { FuelDepartureHost } from "./cityFuelDeparture";
+import { fuelHosePath, fuelPumpOutlet, isActivePumpSocket, makeFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
 import { rectHitsRealWorld } from "./realWorldFootprint";
 
 /** The first vacant north-side parcel past the authored Đại lộ 3/2 handoff. */
@@ -88,7 +91,7 @@ function concreteTexture(){
   const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(7,7);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
 }
 
-export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySurface, software:boolean, protectedSolids:readonly CityRect[], register:(solid:CityRect)=>void) {
+export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySurface, software:boolean, protectedSolids:readonly CityRect[], register:(solid:CityRect)=>void|(()=>void), departure?:FuelDepartureHost) {
   if(!petrolimexLotClear(city,surface,protectedSolids)) return null;
   const lot=PETROLIMEX_LOT,cx=(lot.x0+lot.x1)/2,cz=(lot.z0+lot.z1)/2;
   const g=new T.Group();g.name="saigon-petrolimex-d32";g.position.set(cx,.148,cz);
@@ -140,6 +143,8 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
   for(const z of [-4.61,-3.86,-3.11,-2.36,-1.61,-.86,-.11,.64,1.39,2.14,2.89])box(white,0,4.302,z,14.31,.019,.035);
   for(const x of [-4.8,0,4.8])for(const z of [-3.2,1.65])box(fixtures,x,4.287,z,1.44,.031,.26);
 
+  const stowedPistol=makeFuelPistol();
+  const nozzleRed=mat("#bc302a",.41,.04);
   g.userData.pumpCount = PETROLIMEX_ISLAND_X.length * PETROLIMEX_PUMP_ROWS.length;
   for(const x of PETROLIMEX_ISLAND_X){
     const z=-1.15;
@@ -159,11 +164,16 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
       face(pumpSign,x,1.374,zz-.299,1.01,.71,Math.PI);
       box(dark,x,.829,zz,1.04,.046,.598);
       solid(x,zz,1.11,.63);
-      for(const s of [-1,1]){
+      for(const s of [-1,1] as const){
         box(dark,x+s*.543,1.27,zz,.021,.56,.28);
-        const points=[[.52,1.40,.08],[.71,.98,.10],[.72,.59,.06],[.67,.48,-.11],[.63,1.18,-.17]].map(([dx,y,dz])=>new T.Vector3(x+s*dx,y,zz+dz));
-        add(new T.TubeGeometry(new T.CatmullRomCurve3(points),software?12:19,.018,5,false),rubber,0,0,0);
-        box(s<0?orange:darkBlue,x+s*.636,1.235,zz-.16,.12,.25,.085);
+        const outlet=fuelPumpOutlet(x,zz,s);
+        add(new T.CylinderGeometry(.028,.028,.036,8),alloy,outlet.x,outlet.y,outlet.z,0,0,Math.PI/2);
+        if(isActivePumpSocket(x,zz,s)||isPcxPumpSocket(x,zz,s)) continue;
+        const pistol=stowedFuelPistol(x,zz,s);
+        add(stowedPistol.red.clone().applyMatrix4(pistol.matrix),nozzleRed,0,0,0);
+        add(stowedPistol.steel.clone().applyMatrix4(pistol.matrix),alloy,0,0,0);
+        add(stowedPistol.black.clone().applyMatrix4(pistol.matrix),rubber,0,0,0);
+        add(makeFuelHose(fuelHosePath(outlet,pistol,new T.Vector3(s,0,0),false),software),rubber,0,0,0);
       }
     }
     for(const d of [-1.98,1.98]){
@@ -171,6 +181,8 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
       solid(x,z+d,.18,.18);
     }
   }
+
+  Object.values(stowedPistol).forEach(geometry=>geometry.dispose());
 
   // Back office, lit service windows and sliding glass door. It is scenic, not an enterable store.
   box(wall,1.15,1.37,-6.69,11.85,2.73,3.43);solid(1.15,-6.69,11.85,3.43);
@@ -208,7 +220,7 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
   }
   parent.add(g);
   const charging = mountPechonimexCharging(parent, city, surface, software, protectedSolids, register);
-  const fuel = mountPechonimexFuel(g, software, register);
+  const fuel = mountPechonimexFuel(g, software, register, departure);
   return {
     root:g,
     update:(night:number,cameraX?:number,cameraZ?:number,dt?:number)=>{
