@@ -25,12 +25,13 @@ export interface BenchSeat {
   z: number;
   /** Seat surface height (m). */
   top: number;
-  stopZ: number;
+  /** Optional authored pose for outdoor benches facing a direction other than the bus stop. */
+  pose?: { yaw: number; standX: number; standZ: number };
 }
 
 /** Every bench seat of the route's stops, in world coordinates. */
-export function buildBenchSeats(stopZs: readonly number[] = [ROUTE.originZ, ROUTE.destinationZ]): BenchSeat[] {
-  const seats: BenchSeat[] = [];
+export function buildBenchSeats(stopZs: readonly number[] = [ROUTE.originZ, ROUTE.destinationZ]): (BenchSeat & { stopZ: number })[] {
+  const seats: (BenchSeat & { stopZ: number })[] = [];
   for (const stopZ of stopZs) {
     BENCH_LOCAL_Z.forEach((bench, b) => {
       BENCH_PLACES.forEach((place, p) => {
@@ -69,5 +70,5 @@ export function seatedFeetY(seat: BenchSeat, eyeHeight: number): number {
 
 /** Where the player stands when getting up: in front of the bench, on the pavement side of the road. */
 export function benchStandPosition(seat: BenchSeat): { x: number; z: number } {
-  return { x: seat.x - BENCH_STAND_OFFSET, z: seat.z };
+  return seat.pose ? { x: seat.pose.standX, z: seat.pose.standZ } : { x: seat.x - BENCH_STAND_OFFSET, z: seat.z };
 }

@@ -7,9 +7,17 @@ export const SAIGON_FAR_CLOUD_HEIGHT_M = 2150;
 export const SAIGON_NEAR_CLOUD_HEIGHT_M = 740;
 const AZIMUTH_OVERLAP = .105;
 
+/** A soft local sky grade for the illuminated Sông Xanh district, never the whole city. */
+export function songXanhNightSkyWeight(x:number,z:number) {
+  const distance=Math.hypot((x-198.4)*.99,(z-87.1)*.83);
+  return 1-THREE.MathUtils.smoothstep(distance,31,115);
+}
+
 const photoSkySampler = /* glsl */ `
   uniform sampler2D uSaigonDaySky;
   uniform float uSaigonDaySkyReady;
+  uniform float uSaigonSkyHeight;
+  uniform float uSongXanhNightSky;
 
   // Clear-sky colors sampled from open blue patches of the approved reference.
   // They vary by altitude only, so blowing clouds cannot drag the blue gradient.
@@ -71,7 +79,11 @@ const dayTextureShader = /* glsl */ `
     * smoothstep(0.12, 0.42, uSunDir.y)
     * (1.0 - smoothstep(0.0, 0.17, uRain))
     * (1.0 - smoothstep(0.44, 0.68, uCloudCover));
-  if (photoDay * uSaigonDaySkyReady > 0.001 && d.y > -0.02) {
+  // From the upper floors, humid air still shows just below the optical horizon.
+  // Blend only the low-angle palette: directional clouds, sunset and storms are unchanged.
+  float heightView = smoothstep(20.0, 80.0, uSaigonSkyHeight);
+  float hazeStart = mix(-0.02, -0.22, heightView);
+  if (photoDay * uSaigonDaySkyReady > 0.001 && d.y > hazeStart) {
     float altitude = asin(clamp(d.y, 0.0, 1.0)) / 1.5707963;
     float panoV = 0.035 + 0.93 * altitude;
     vec2 farUV = saigonWindProjectedCloudUV(d, ${SAIGON_FAR_CLOUD_HEIGHT_M.toFixed(1)}, vec2(2.7, 0.94), uTime, 10.0);
@@ -83,13 +95,21 @@ const dayTextureShader = /* glsl */ `
     vec3 photoSky = clamp(blue + farCloud.rgb * (1.0 - overlapCloud) + nearCloud.rgb, 0.0, 1.0);
     // The dome's projection pinches at the very top. Fade just the clouds into continuous blue.
     photoSky = mix(photoSky, blue, smoothstep(0.982, 0.9999, d.y));
-    float horizonBlend = smoothstep(-0.02, 0.065, d.y);
+    float horizonBlend = smoothstep(hazeStart, mix(0.065, 0.018, heightView), d.y);
+    // Negative rays blend the humid base only; don't paste low clouds below the horizon.
+    photoSky = mix(blue, photoSky, smoothstep(-0.009, 0.028, d.y));
     // Keep the approved plate's palette only where that photographic layer is visible.
     // Direct rendering (including the original reference capture) already shows the right colors.
     if (uSaigonSkyPresentation > 1.5) photoSky = saigonChapterSkyInput(photoSky);
     else if (uSaigonSkyPresentation > 0.5) photoSky = saigonPreviewSkyInput(photoSky);
     col = mix(col, photoSky, photoDay * horizonBlend * uSaigonDaySkyReady);
   }
+  // Grade the existing nighttime dome locally, preserving the original weather and stars.
+  float sxNightMix=smoothstep(.55,.94,uNight)*uSongXanhNightSky*
+     smoothstep(-.08,.025,d.y)*(1.0-.78*smoothstep(.08,.54,uRain));
+  float sxAltitude=smoothstep(0.0,.64,d.y);
+  vec3 sxUrbanBlue=mix(vec3(.061,.120,.188),vec3(.018,.044,.082),sxAltitude);
+  col=mix(col,max(col,sxUrbanBlue),sxNightMix*.88);
 `;
 
 /** Only dress the visible Saigon dome. The original atmosphere, PMREM and night uniforms
@@ -108,7 +128,9 @@ export function installSaigonDaySky(
   const ready = { value: 0 };
   const colorLut = createSaigonSkyColorLut();
   const mode = { value: 0 };
+  const height = { value: 0 };
   const exposure = { value: 1 };
+  const nightGrade = { value: 0 };
   let disposed = false;
   const image = loader.load(SAIGON_DAY_SKY_URL, () => {
     if (!disposed) ready.value = 1;
@@ -121,14 +143,16 @@ export function installSaigonDaySky(
   image.minFilter = THREE.LinearFilter;
   sky.uniforms = {
     ...original.uniforms, // retain references to live sun, weather and night states
-    uSaigonDaySky: { value: image }, uSaigonDaySkyReady: ready,
+    uSaigonDaySky: { value: image }, uSaigonDaySkyReady: ready, uSaigonSkyHeight: height, uSongXanhNightSky:nightGrade,
     uSaigonSkyColorLut: { value: colorLut }, uSaigonSkyPresentation: mode, uSaigonSkyExposure: exposure,
   };
   sky.fragmentShader = photoSkySampler + skyColorShader +
     original.fragmentShader.replace(output, dayTextureShader + output);
   const previousRender = skyMesh.onBeforeRender;
-  skyMesh.onBeforeRender = function (renderer, ...args) {
-    previousRender.call(this, renderer, ...args);
+  skyMesh.onBeforeRender = function (renderer, scene, camera, ...args) {
+    previousRender.call(this, renderer, scene, camera, ...args);
+    height.value = camera.matrixWorld.elements[13];
+    nightGrade.value=songXanhNightSkyWeight(camera.matrixWorld.elements[12],camera.matrixWorld.elements[14]);
     const target = renderer.getRenderTarget();
     // Offscreen reflections / direct software rendering don't run the full-screen color grade.
     const gameplayPass = target?.texture.type === THREE.HalfFloatType && target.depthTexture !== null;

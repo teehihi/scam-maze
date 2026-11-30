@@ -1,3 +1,5 @@
+import { addSongXanhFacadeBounce, songXanhStreetLightWeight } from "./citySongXanhNight";
+import { mountSouthBackdrop } from "./citySouthSkyline";
 import { insideVinfastLot, vinfastLotClear } from "./vinfastShowroomSite";
 import { PARK_TURF_CELL_METERS, parkTurfGeometry, parkTurfProfile, planParkTurf } from "./cityParkTurf";
 import { mountParkModels } from "./cityParkModels";
@@ -116,6 +118,8 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   let towerSkin: THREE.MeshStandardMaterial | null = null;
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
+  const sxSurroundings={value:0};
+  const sxShopMaterial=new THREE.MeshStandardMaterial({color:"#ffffff",emissive:"#ffc37c",emissiveIntensity:0,roughness:.70});
   let cityRoadMaterial: THREE.MeshStandardMaterial | null = null;
   let sidewalkLandingMaterial: THREE.MeshStandardMaterial | null = null;
   let sidewalkApronMaterial: THREE.MeshStandardMaterial | null = null;
@@ -216,27 +220,6 @@ const gableGeometry = (): THREE.BufferGeometry => {
   g.setAttribute("position", new THREE.BufferAttribute(v, 3));
   g.computeVertexNormals();
   return g;
-};
-
-/** Vân mái: bê tông/tôn xám có vệt, để mặt trên không phải một ô màu phẳng. */
-const roofTexture = (): THREE.Texture => {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext("2d");
-  if (g) {
-    g.fillStyle = "#d9d6d0";
-    g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 40; i += 1) {
-      g.fillStyle = `rgba(70,68,66,${0.03 + Math.random() * 0.08})`;
-      g.fillRect(0, Math.random() * 64, 64, 1 + Math.random() * 3);
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  return t;
 };
 
 const addInstanced = (
@@ -494,7 +477,11 @@ const addChunked = (
       };
       return m;
     };
-    const roofMat = new THREE.MeshLambertMaterial({ map: roofTexture() });
+    const newRoofMap=new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/saigon/textures/skyline-terrace.webp`);
+    newRoofMap.colorSpace=THREE.SRGBColorSpace;
+    newRoofMap.wrapS=newRoofMap.wrapT=THREE.RepeatWrapping;
+    newRoofMap.anisotropy=SOFT_GL?1:4;
+    const roofMat = new THREE.MeshLambertMaterial({ map: newRoofMap });
     // BoxGeometry có 6 nhóm mặt: +x, -x, +y, -y, +z, -z
     // Keep the scanned wall palette restrained and assign it by neighborhood-sized cells rather
     // than per building. This avoids the patchwork color noise of randomly mixed facade finishes.
@@ -528,6 +515,7 @@ const addChunked = (
         emissiveMap: map,
         emissiveIntensity: 0,
       }));
+      if(city.apartmentClearance)addSongXanhFacadeBounce(material,sxSurroundings);
       nightFacadeMaterials.push(material);
       return material;
     });
@@ -547,6 +535,22 @@ const addChunked = (
       const m = facadeMats[i];
       addShadowChunks(facadeCube, parts, CITY_DETAIL_CULL_METERS + 80, { materials: [m, roofMat], receiveShadow: true });
     });
+    // The outlook from Sông Xanh uses shared scans, true geometric glazing and a low-cost
+    // south backdrop. No collision, navigable streets or river geometry is added by the backdrop.
+    const concreteMap=new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/saigon/textures/skyline-concrete.webp`);
+    concreteMap.colorSpace=THREE.SRGBColorSpace;
+    concreteMap.wrapS=concreteMap.wrapT=THREE.RepeatWrapping;
+    concreteMap.anisotropy=SOFT_GL?1:4;
+    const skylineConcrete=facadeUvPatch(new THREE.MeshStandardMaterial({map:concreteMap,color:"#f5f0e6",roughness:.89,metalness:.01,emissive:"#5a544d",emissiveIntensity:0}));
+    if(city.apartmentClearance)addSongXanhFacadeBounce(skylineConcrete,sxSurroundings);
+    nightFacadeMaterials.push(skylineConcrete);
+    const windowGlass=new THREE.MeshStandardMaterial({color:"#cad5db",roughness:.26,metalness:.44,envMapIntensity:.73});
+    const trimMat=new THREE.MeshLambertMaterial();
+    addShadowChunks(facadeCube,meshData.southSkyline.walls,CITY_DETAIL_CULL_METERS+80,{materials:[skylineConcrete,roofMat],receiveShadow:true});
+    addCityChunks(cube,meshData.southSkyline.windows,{materials:windowGlass,castShadow:false});
+    addCityChunks(cube,meshData.southSkyline.trims,{materials:trimMat,castShadow:false});
+    addCityChunks(cube,meshData.southSkyline.roofs,{materials:roofMat,castShadow:false});
+    if(opts.reserveVinfastShowroom) mountSouthBackdrop(root,city,skylineConcrete,roofMat);
     if (meshData.facadePanels.length) {
       const atlas = facadeLoader.load("/assets/saigon/textures/q10-shophouses-albedo.webp");
       atlas.colorSpace = THREE.SRGBColorSpace;
@@ -555,6 +559,7 @@ const addChunked = (
         map: atlas, emissiveMap: atlas, emissive: "#5d554b", emissiveIntensity: 0,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
       });
+      if(city.apartmentClearance)addSongXanhFacadeBounce(shophouseMaterial,sxSurroundings);
       const byRegion = new Map<number, typeof meshData.facadePanels>();
       const kinds: FacadeBandKind[] = ["full", "ground", "upper"];
       for (const panel of meshData.facadePanels) {
@@ -878,6 +883,7 @@ const addChunked = (
       castShadow: false,
     });
     towerSkin = makeCityTowerSkin();
+    if(city.apartmentClearance)addSongXanhFacadeBounce(towerSkin,sxSurroundings);
     addShadowChunks(prism, meshData.prisms, CITY_DETAIL_CULL_METERS + 80, {
       materials: [towerSkin, roofMat, roofMat], receiveShadow: true,
     });
@@ -1024,7 +1030,11 @@ const addChunked = (
     }
 
     litFrontageMaterial = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#a06532", roughness: 0.68 });
-    addDistanceChunks(cube, meshData.litFrontages, 210, { materials: litFrontageMaterial, castShadow: false });
+    const shopLights=city.apartmentClearance?meshData.litFrontages.filter(p=>songXanhStreetLightWeight(p.x,p.z)>.45):[];
+    const districtLights=new Set(shopLights);
+    addDistanceChunks(cube, meshData.litFrontages.filter(p=>!districtLights.has(p)), 210,
+      { materials: litFrontageMaterial, castShadow: false });
+    if(shopLights.length)addDistanceChunks(cube,shopLights,245,{materials:sxShopMaterial,castShadow:false});
 
     // Surface lamps are rendered as shared geometry, while a small authored list feeds the engine's
     // fixed day/night point-light pool so nearby streets are actually illuminated after dark.
@@ -1110,6 +1120,8 @@ const addChunked = (
         mesh.visible=(center.x-cameraX)**2+(center.z-cameraZ)**2 < max*max;
       }
       const lampLit = THREE.MathUtils.smoothstep(nightFactor, 0.18, 0.72);
+      sxSurroundings.value=lampLit;
+      sxShopMaterial.emissiveIntensity=lampLit*.74;
       const lampIntensity = lampLit * (42 + wetness * 35);
       for (const light of lightSpecs) light.intensity = lampIntensity;
       for (const light of parkLights) light.intensity = parkLampsMounted ? lampLit * (26 + wetness * 7) : 0;

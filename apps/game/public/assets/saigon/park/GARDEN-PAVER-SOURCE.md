@@ -1,0 +1,3 @@
+Garden paver albedo incorporates the existing Sông Xanh `saigon/residences/warm-limestone.webp` stone texture. The paving joints, bond arrangement, set-by-set stone tones, and detail normals are authored for the courtyard. The park reference image informed the layout and lighting; its pixels and watermark are not used.
+
+The matching grayscale roughness map shares the authored paver/grout mask and stone surface variation. The garden loam maps reuse fine detail from the local CC0 ambientCG Grass 005 photograph (see the park CREDITS) and the residence stone texture above, recolored and blended for weathered soil and decomposing leaf litter. No third-party reference-image pixels are baked into any map.

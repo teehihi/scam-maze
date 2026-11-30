@@ -200,7 +200,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     },
     enterPlay: (eye, yaw, pitch) => world.enterPlay(eye, yaw, pitch),
     checkpointFeet: () => checkpointStreetFeet(world, cub?.active === true),
-    restoreCheckpoint: (pose) => restoreStreetFeet(world, pose),
+    restoreCheckpoint: (pose) => restoreStreetFeet(world, pose, city?.city?.apartmentClearance?.parcel),
     stepPlay: (dt, input) => {
       const delta = activeDelta(dt);
       if (driverResponse?.boardIn !== undefined && cub) {

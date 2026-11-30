@@ -229,6 +229,8 @@ export interface PlayResult {
   inRoom: boolean;
   /** Metres walked this frame (footsteps). */
   moved: number;
+  /** One-time facing when taking an authored seat; after that the player can look around. */
+  lookOverride?: { yaw: number; pitch: number };
 }
 export class OpenWorldEngine {
   private container: HTMLElement;
@@ -244,7 +246,7 @@ export class OpenWorldEngine {
   private extWin = 0;
   private backdropShadowT = 0;
   private readonly _bdSize = new T.Vector2();
-  private readonly playOut = { position: new T.Vector3(), inRoom: false, moved: 0 };
+  private readonly playOut: PlayResult = { position: new T.Vector3(), inRoom: false, moved: 0 };
   public renderer: T.WebGLRenderer;
   public scene: T.Scene;
   private exteriorGroup = new T.Group();
@@ -307,6 +309,17 @@ export class OpenWorldEngine {
    */
   public cityBounds: { x0: number; x1: number; z0: number; z1: number } | null = null;
   public citySolids: Solid[] = [];
+  /** Optional multilevel extension. Vanilla TestBus retains its original movement and actions. */
+  public cityStructure: {
+    floorAt(x: number, z: number, y: number): number | undefined;
+    resolve(x: number, z: number, feet: T.Vector3): { x: number; z: number } | undefined;
+    step(dt: number, feet: T.Vector3): void;
+    prompt(feet: T.Vector3, yaw: number, pitch: number): string | undefined;
+    interact(feet: T.Vector3, yaw: number, pitch: number): boolean;
+    checkpoint(x: number, y: number, z: number): boolean | undefined;
+    benchAt?(x: number, y: number, z: number): BenchSeat | null;
+  } | null = null;
+
   private audio: AudioEngine;
   private bumpVx = 0;
   private bumpVz = 0;
@@ -346,8 +359,9 @@ export class OpenWorldEngine {
    */
   private busLocal = { x: 1.0, z: -4.4 };
   private busSeat: PassengerSeat | null = null;
-  /** The bench seat at a bus shelter the player sits on (null while standing). */
+  /** The outdoor bench seat the player sits on (null while standing). */
   private benchSeat: BenchSeat | null = null;
+  private benchLook?: NonNullable<PlayResult["lookOverride"]>;
   private readonly benchSeats: readonly BenchSeat[] = buildBenchSeats();
   /** Metres the player walked inside the bus this frame (not the bus's own motion). */
   private busWalked = 0;
@@ -1218,6 +1232,8 @@ export class OpenWorldEngine {
   }
 
   private getFloorHeight(x: number, z: number, curY: number): number {
+    const structureFloor = this.cityStructure?.floorAt(x,z,curY);
+    if (structureFloor !== undefined) return structureFloor;
     // Seamless staircase ramp zone (X: 14.2 .. 19.2, Z: -14.55 .. -12.55)
     if (x >= STAIR.xBottom - 0.35 && x <= STAIR.xTop + 0.05 && z >= STAIR.z0 - 0.22 && z <= STAIR.z1 + 0.22) {
       const t = T.MathUtils.clamp((x - STAIR.xBottom) / (STAIR.xTop - STAIR.xBottom), 0, 1);
@@ -1239,6 +1255,8 @@ export class OpenWorldEngine {
     playerSpeed = 0,
     dt = 0.016,
   ): { x: number; z: number } {
+    const structureCollision = this.cityStructure?.resolve(nx,nz,this.feet);
+    if (structureCollision) return structureCollision;
     const r = 0.26;
     let x = nx;
     let z = nz;
@@ -1486,6 +1504,11 @@ export class OpenWorldEngine {
       return;
     }
 
+    if (this.benchSeat) {
+      this.standFromBench();
+      return;
+    }
+    if (this.cityStructure?.interact(this.feet,this.yaw,this.pitch)) return;
     if (this.feet.y < 1.2) {
       const targetNpc = this.storyNpcs.nearestInteractable(this.feet);
       if (targetNpc) {
@@ -1499,12 +1522,8 @@ export class OpenWorldEngine {
         return;
       }
     }
-    // Benches under the shelter: E sits down, E again stands up.
-    if (this.benchSeat) {
-      this.standFromBench();
-      return;
-    }
-    const nearBench = this.onBus || this.isInsideRoom(this.feet.x, this.feet.y, this.feet.z) ? null : nearestBenchSeat(this.feet.x, this.feet.z, this.feet.y, this.benchSeats);
+    // E sits down, E again stands up.
+    const nearBench = this.nearbyGroundBench();
     if (nearBench) {
       this.sitOnBench(nearBench);
       return;
@@ -1588,6 +1607,16 @@ export class OpenWorldEngine {
       }
       return;
     }
+    if (this.benchSeat) {
+      this.currentPrompt = tr("prompt.standUpBench");
+      return;
+    }
+    const structurePrompt = !this.storyNpcs.getActiveDialogue()
+      ? this.cityStructure?.prompt(this.feet,this.yaw,this.pitch) : undefined;
+    if (structurePrompt !== undefined) {
+      this.currentPrompt = structurePrompt;
+      return;
+    }
     if (this.feet.y < 1.2 && !this.storyNpcs.getActiveDialogue()) {
       const targetNpc = this.storyNpcs.nearestInteractable(this.feet);
       if (targetNpc) {
@@ -1602,11 +1631,7 @@ export class OpenWorldEngine {
       }
     }
 
-    if (this.benchSeat) {
-      this.currentPrompt = tr("prompt.standUpBench");
-      return;
-    }
-    if (this.feet.y < 1.2 && nearestBenchSeat(this.feet.x, this.feet.z, this.feet.y, this.benchSeats)) {
+    if (this.nearbyGroundBench()) {
       this.currentPrompt = tr("prompt.sitBench");
       return;
     }
@@ -1670,6 +1695,7 @@ export class OpenWorldEngine {
   public moveToWaypoint(wp: LandmarkWaypoint) {
     this.onBus = false;
     this.benchSeat = null;
+    this.benchLook = undefined;
     this.activeModal = null;
     if (wp === "room") {
       this.feet.set(ROOM_ANCHOR.x + 1.3, ROOM_ANCHOR.y, ROOM_ANCHOR.z + 1.55);
@@ -1742,12 +1768,22 @@ export class OpenWorldEngine {
     }
     return best;
   }
-  /** Sits on a bench of the bus shelter, looking out at the road. */
+  private nearbyGroundBench(): BenchSeat | null {
+    const { x, y, z } = this.feet;
+    if (this.onBus || this.isInsideRoom(x, y, z)) return null;
+    return this.cityStructure?.benchAt?.(x, y, z) ?? nearestBenchSeat(x, z, y, this.benchSeats);
+  }
+
+  /** Sit facing out into the walking area. */
   private sitOnBench(seat: BenchSeat) {
     this.benchSeat = seat;
     this.feet.set(seat.x, seatedFeetY(seat, this.eyeHeight), seat.z);
-    this.yaw = BENCH_SEATED_YAW;
+    this.yaw = seat.pose?.yaw ?? BENCH_SEATED_YAW;
     this.pitch = -0.05;
+    if (seat.pose) {
+      this.bob = 0;
+      if (this.external) this.benchLook = { yaw: this.yaw, pitch: this.pitch };
+    }
     this.bumpVx = 0;
     this.bumpVz = 0;
   }
@@ -1757,11 +1793,12 @@ export class OpenWorldEngine {
     const seat = this.benchSeat;
     if (!seat) return;
     this.benchSeat = null;
+    this.benchLook = undefined;
     const out = benchStandPosition(seat);
-    this.feet.set(out.x, CURB_HEIGHT, out.z);
+    this.feet.set(out.x, seat.pose ? this.getFloorHeight(out.x, out.z, CURB_HEIGHT) : CURB_HEIGHT, out.z);
   }
 
-  /** True while the player sits on a bus shelter bench. */
+  /** True while the player sits on an outdoor bench. */
   public get benchSeated(): boolean {
     return this.benchSeat !== null;
   }
@@ -2055,6 +2092,8 @@ export class OpenWorldEngine {
     if (!this.external || this.disposed) return;
     this.viewMode = false;
     this.onBus = false;
+    this.benchSeat = null;
+    this.benchLook = undefined;
     this.activeModal = null;
     this.feet.set(ROOM_ANCHOR.x + eye.x, ROOM_ANCHOR.y, ROOM_ANCHOR.z + eye.z);
     this.yaw = yaw;
@@ -2074,6 +2113,7 @@ export class OpenWorldEngine {
   public stepPlay(dt: number, input: PlayInput): PlayResult {
     const out = this.playOut;
     out.moved = 0;
+    out.lookOverride = undefined;
     if (this.disposed || !this.external) {
       out.inRoom = true;
       return out;
@@ -2082,8 +2122,10 @@ export class OpenWorldEngine {
     this.elapsed += dt;
     this.keys.clear();
     input.keys.forEach((k) => this.keys.add(k));
-    this.yaw = input.yaw;
-    this.pitch = input.pitch;
+    const look = this.benchLook;
+    this.benchLook = undefined;
+    this.yaw = look?.yaw ?? input.yaw;
+    this.pitch = look?.pitch ?? input.pitch;
     this.extDoor = input.door;
     this.applyLens(input);
     const fx = this.feet.x;
@@ -2091,6 +2133,7 @@ export class OpenWorldEngine {
     this.wantBackdrop = true;
     this.backdropPortal = null;
     this.frame(dt);
+    if (look && this.benchSeat) out.lookOverride = look;
     out.moved = this.onBus ? this.busWalked : Math.hypot(this.feet.x - fx, this.feet.z - fz);
     out.inRoom = !this.onBus && this.isInsideRoom(this.feet.x, this.feet.y, this.feet.z);
     out.position.copy(this.camera.position).sub(ROOM_ANCHOR);
@@ -2142,6 +2185,7 @@ export class OpenWorldEngine {
       (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0);
 
     this.busWalked = 0;
+    if (!viewMode && !this.onBus) this.cityStructure?.step(dt,this.feet);
     // Walking into the open front door at the stop steps straight up onto the bus.
     if (!viewMode && !this.onBus && !this.activeModal && (forward !== 0 || strafe !== 0)) this.tryWalkOnBus(forward, strafe, dt);
     if (viewMode) {
@@ -2742,7 +2786,7 @@ export class OpenWorldEngine {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       this.keys.add(e.code);
       this.ensureAudio();
-      if (e.code === "KeyE") this.tryInteract();
+      if (e.code === "KeyE" && !e.repeat) this.tryInteract();
       if (e.code === "KeyF" && !e.repeat) this.confirmRide();
       if (e.code === "Escape") {
         if (this.activeModal) this.activeModal = null;

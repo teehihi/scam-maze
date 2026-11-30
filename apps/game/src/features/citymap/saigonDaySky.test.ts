@@ -42,6 +42,8 @@ describe("visible daytime sky", () => {
     expect(material.fragmentShader).toContain("sampleSaigonCloudLayer(farUV.x, farUV.y, 0.0)");
     expect(material.fragmentShader).toContain("sampleSaigonCloudLayer(nearUV.x, nearUV.y, 1.0)");
     expect(material.fragmentShader).toContain("vec3 blue = saigonClearBlue(panoV)");
+    expect(material.fragmentShader).toContain("smoothstep(20.0, 80.0, uSaigonSkyHeight)");
+    expect(material.fragmentShader).toContain("smoothstep(-0.009, 0.028, d.y)");
     expect(original.fragmentShader).not.toContain("uSaigonDaySky");
     restore();
     expect(sky.material).toBe(original);
@@ -60,17 +62,24 @@ describe("visible daytime sky", () => {
       const restore = installSaigonDaySky(sky, loader, presentation);
       const renderTarget = vi.fn();
       const renderer = { getRenderTarget: renderTarget, toneMappingExposure: 1.3 } as unknown as THREE.WebGLRenderer;
-      const draw = () => sky.onBeforeRender(renderer, new THREE.Scene(), new THREE.Camera(), sky.geometry, sky.material, null as never);
+      const camera = new THREE.Camera();
+      const draw = () => {
+        camera.updateMatrixWorld();
+        sky.onBeforeRender(renderer, new THREE.Scene(), camera, sky.geometry, sky.material, null as never);
+      };
 
       draw();
       expect(sky.material.uniforms.uSaigonSkyPresentation.value).toBe(0);
+      expect(sky.material.uniforms.uSaigonSkyHeight.value).toBe(0);
 
       const hdr = new THREE.WebGLRenderTarget(16, 16, {type:THREE.HalfFloatType});
       renderTarget.mockReturnValue(hdr);
       draw();
       expect(sky.material.uniforms.uSaigonSkyPresentation.value).toBe(0);
       hdr.depthTexture = new THREE.DepthTexture(16, 16);
+      camera.position.y = 74.96;
       draw();
+      expect(sky.material.uniforms.uSaigonSkyHeight.value).toBe(74.96);
       expect(sky.material.uniforms.uSaigonSkyPresentation.value).toBe(mode);
       expect(sky.material.uniforms.uSaigonSkyExposure.value).toBe(exposure);
       expect(onBeforeRender).toHaveBeenCalledTimes(3);
