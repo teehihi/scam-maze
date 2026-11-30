@@ -76,6 +76,23 @@ function bindHelmet(head:T.Object3D, crew:T.Object3D, geometry:T.BufferGeometry,
   return {helmet,strap};
 }
 
+/** Fit a standalone pedestrian's crown and strap using the same skinned measurements as riders. */
+export function fitCityStandingHelmet(crew:T.Object3D,style:number) {
+  const head=crew.getObjectsByProperty("isBone",true).find(o=>HEAD.test(o.name));
+  if (!head?.parent) return null;
+  crew.traverse(o=>{
+    if(o instanceof T.Mesh && o.visible && /(?:^|[_ -])hair[_ -]short/i.test(o.name)) o.visible=false;
+  });
+  const variant=HALF_HELMET_STYLES[style % HALF_HELMET_STYLES.length];
+  const geometry=createCityHalfHelmet(variant.color,variant.peak);
+  const paint=new T.MeshStandardMaterial({color:"#ffffff",vertexColors:true,roughness:.46,
+    metalness:.1,side:T.DoubleSide});
+  const pieces=bindHelmet(head,crew,geometry,paint);
+  pieces.helmet.name="pechonimex-customer-helmet";
+  pieces.strap.name="pechonimex-customer-chinstrap";
+  return pieces;
+}
+
 export function mountCityRiderHelmets(vehicles:readonly VehicleAgent[]) {
   const attached:{helmet:T.Mesh;strap:T.Mesh}[]=[];
   const tuckedHair=new Set<T.Object3D>();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fuelBayRect, PECHONIMEX_FUEL_BAYS, pechonimexFuelLiters } from "./cityPechonimexFuel";
+import { FUEL_VISITS } from "./cityFuelQuantities";
 import { PETROLIMEX_ISLAND_X, PETROLIMEX_LOT, PETROLIMEX_PUMP_ROWS } from "./cityPetrolimex";
 
 describe("Pechonimex forecourt fuel customers", () => {
@@ -22,8 +23,8 @@ describe("Pechonimex forecourt fuel customers", () => {
 
   it("delays dispensing, raises liters over time and finishes without a looping charge", () => {
     expect(pechonimexFuelLiters(1)).toBe(0);
-    expect(pechonimexFuelLiters(11.9)).toBeCloseTo(6.9);
-    expect(pechonimexFuelLiters(100)).toBe(24.6);
-    expect(pechonimexFuelLiters(500)).toBe(24.6);
+    expect(pechonimexFuelLiters(11.9)).toBeCloseTo(Math.floor(FUEL_VISITS.corolla.flowLitersPerSecond*100)/10);
+    expect(pechonimexFuelLiters(100)).toBe(FUEL_VISITS.corolla.targetLiters);
+    expect(pechonimexFuelLiters(500)).toBe(FUEL_VISITS.corolla.targetLiters);
   });
 });

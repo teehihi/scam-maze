@@ -178,8 +178,14 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     if (layer.surface) {
       const registerLotSolid = (rect: { x0:number; x1:number; z0:number; z1:number }) => {
         if (!cancelled) engine.citySolids.push(rect);
+        return () => {
+          const i=engine.citySolids.indexOf(rect);
+          if(i>=0)engine.citySolids.splice(i,1);
+        };
       };
-      petrolimex = mountCityPetrolimex(root, city, layer.surface, software, protectedSolidRects, registerLotSolid);
+      petrolimex = mountCityPetrolimex(root, city, layer.surface, software, protectedSolidRects, registerLotSolid,{
+        traffic:engine.traffic,trafficParent:engine.outdoorRoot,player:()=>engine.feet,solids:()=>engine.citySolids,onSurface:layer.surface.onSurface,
+      });
       if (layer.vinfastSiteReady) {
         vinfast = mountVinfastShowroom(root, engine.scene, software, registerLotSolid);
         vinfastStaff = mountVinfastStaff(root, layer.surface, software);
