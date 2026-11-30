@@ -125,7 +125,7 @@ afterEach(() => {
 });
 
 describe("decision panel opening", () => {
-  it("opens when Act V offers decisions and the room is free, and stays closed after Close until Decide is chosen", () => {
+  it("opens when Act V offers decisions and the room is free, and stays closed after Close until Decide is chosen from Tasks", () => {
     const rig = setup(ACT_FIVE);
     expect(screen.queryByRole("dialog", { name: DECISION.heading })).toBeNull();
     finishIntro();
@@ -140,11 +140,11 @@ describe("decision panel opening", () => {
     expect(screen.queryByRole("dialog", { name: DECISION.heading })).toBeNull();
 
     // The journal offers "Decide" and the panel opens again.
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
-    const journal = screen.getByRole("dialog", { name: /journal/i });
-    fireEvent.click(within(journal).getByRole("button", { name: "Decide" }));
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
+    const list = screen.getByRole("dialog", { name: /tasks/i });
+    fireEvent.click(within(list).getByRole("button", { name: "Decide" }));
     expect(decisionDialog()).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name: /journal/i })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /tasks/i })).toBeNull();
   });
 
   it("does not open before Act V", () => {

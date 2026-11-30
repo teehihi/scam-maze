@@ -93,7 +93,7 @@ export const RoomEndingLayer: React.FC<RoomEndingLayerProps> = ({
     if (decideRequest === lastRequestRef.current) return;
     lastRequestRef.current = decideRequest;
     if (!panel.offered) return;
-    removeOverlay("journal");
+    removeOverlay("tasks");
     openOverlay({ kind: "decision" });
   }, [decideRequest, openOverlay, panel.offered, removeOverlay]);
 

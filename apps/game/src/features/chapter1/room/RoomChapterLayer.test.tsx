@@ -277,35 +277,15 @@ describe("overlays", () => {
     expect(screen.getByRole("dialog", { name: enLaptop.laptop.dialogLabel })).toBeTruthy();
   });
 
-  it("opens and closes the journal with J without a permanent Journal chip", () => {
+  it("ignores J, K and H rather than opening removed panels or showing story hints", () => {
     setup({ restoreActions: AFTER_DECLINE });
     finishIntro();
-    expect(screen.getByTestId("hud-chip-row").querySelector('[aria-keyshortcuts="J"]')).toBeNull();
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
-    expect(screen.getByRole("dialog", { name: /journal/i })).toBeTruthy();
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("toggles the hint with H without a permanent Hint chip", () => {
-    setup({ restoreActions: AFTER_DECLINE });
-    finishIntro();
-    expect(screen.queryByTestId("hud-hints-chip")).toBeNull();
-    expect(screen.queryByTestId("room-hint")).toBeNull();
-    fireEvent.keyDown(window, { key: "h", code: "KeyH" });
-    expect(screen.getByTestId("room-hint")).toBeTruthy();
-    fireEvent.keyDown(window, { key: "h", code: "KeyH" });
-    expect(screen.queryByTestId("room-hint")).toBeNull();
-  });
-
-  it("ignores H while an overlay is open", () => {
-    setup({ restoreActions: AFTER_DECLINE });
-    finishIntro();
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    fireEvent.keyDown(window, { key: "h", code: "KeyH" });
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByTestId("room-hint")).toBeNull();
+    for (const key of ["j", "k", "h"]) {
+      fireEvent.keyDown(window, { key, code: `Key${key.toUpperCase()}` });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByTestId("room-hint")).toBeNull();
+    }
+    expect(screen.getByTestId("objective-tracker-slot")).toBeTruthy();
   });
 
   it("shows the current objective in the objective card with the quest icon", () => {

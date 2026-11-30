@@ -131,7 +131,7 @@ describe("hang up at the first node of each call", () => {
 });
 
 describe("closing overlays", () => {
-  /** Playing, Alex declined: laptop, phone and journal are usable. */
+  /** Playing, Alex declined: laptop, phone and tasks are usable. */
   function freeRoom(): LayerRig {
     const rig = setupLayer({ restoreActions: [START, ...DECLINE_ALEX] });
     finishIntro();
@@ -141,7 +141,7 @@ describe("closing overlays", () => {
 
   const laptopOpen = () => screen.queryByRole("dialog", { name: LAPTOP.dialogLabel });
   const phoneOpen = () => screen.queryByRole("dialog", { name: enPhone.phone.overlay.name });
-  const journalOpen = () => document.getElementById("evidence-journal-heading");
+  const taskListOpen = () => screen.queryByTestId("task-list");
 
   it("closes the laptop with Escape and with the close button, and leaves the inspect pose", () => {
     const rig = freeRoom();
@@ -170,17 +170,17 @@ describe("closing overlays", () => {
     expect(rig.commands.closeInspect).toHaveBeenCalledTimes(2);
   });
 
-  it("closes the journal with Escape and with the close button", () => {
+  it("closes the task list with Escape and with the close button", () => {
     freeRoom();
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
-    expect(journalOpen()).toBeTruthy();
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
+    expect(taskListOpen()).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(journalOpen()).toBeNull();
+    expect(taskListOpen()).toBeNull();
 
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
     const dialog = screen.getAllByRole("dialog").at(-1)!;
-    fireEvent.click(within(dialog).getByRole("button", { name: enStory.journal.close }));
-    expect(journalOpen()).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: /close/i }));
+    expect(taskListOpen()).toBeNull();
   });
 
   it("closes the decision panel with Escape and with the close button without deciding", () => {
@@ -191,7 +191,7 @@ describe("closing overlays", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(panel()).toBeNull();
 
-    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
     fireEvent.click(within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: enStory.journal.decide }));
     expect(panel()).toBeTruthy();
     fireEvent.click(within(panel()!).getByRole("button", { name: DECISION.close }));

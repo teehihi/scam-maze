@@ -39,26 +39,11 @@ afterEach(() => {
   Reflect.deleteProperty(document, "exitPointerLock");
 });
 
-describe("Notes chip", () => {
-  it("is the only chip in the classic HUD during an active call", () => {
-    setupLayer({ restoreActions: [START, RING_ALEX, ANSWER] });
-    finishIntro();
-    const row = screen.getByTestId("hud-chip-row");
-    const notes = screen.getByTestId("room-call-notes");
-    const chips = Array.from(row.querySelectorAll("button"));
-    expect(chips).toEqual([notes]);
-    // The row rises above the call presentation (z-40) so the chip is reachable.
-    expect(Number((row as HTMLElement).style.zIndex)).toBeGreaterThan(40);
-    // No separate floating tools group any more.
-    expect(screen.queryByTestId("room-call-tools")).toBeNull();
-  });
-
-  it("is absent outside a call", () => {
-    setupLayer({ restoreActions: AFTER_DECLINE });
-    finishIntro();
-    expect(screen.queryByTestId("room-call-notes")).toBeNull();
-    expect(screen.getByTestId("hud-chip-row").querySelectorAll("button")).toHaveLength(0);
-  });
+it("does not surface the removed Notes button during an active call", () => {
+  setupLayer({ restoreActions: [START, RING_ALEX, ANSWER] });
+  finishIntro();
+  expect(screen.getByTestId("call-presentation")).toBeTruthy();
+  expect(screen.queryByTestId("room-call-notes")).toBeNull();
 });
 
 describe("objective tracker in investigation mode", () => {
@@ -77,10 +62,10 @@ describe("objective tracker in investigation mode", () => {
     expect(screen.getByTestId("hud-chip-row")).toBeTruthy();
   });
 
-  it("is hidden while the journal is open", () => {
+  it("is hidden while the task list is open", () => {
     setupLayer({ restoreActions: AFTER_DECLINE });
     finishIntro();
-    fireEvent.keyDown(window, { code: "KeyJ" });
+    fireEvent.keyDown(window, { code: "KeyT" });
     expect(screen.getByTestId("objective-tracker-slot").style.visibility).toBe("hidden");
   });
 });

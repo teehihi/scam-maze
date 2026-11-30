@@ -4,7 +4,7 @@
 import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, X } from "lucide-react";
-import type { ClosedMissionView, MissionStepView, MissionView } from "../../../game/narrative/world";
+import type { ClosedMissionView, MissionStepView, MissionView, PendingEventView } from "../../../game/narrative/world";
 import { Accent, KEYCAP } from "../../prologue/PrologueHud";
 import { formatSpan, type Tx } from "../device/deviceFormat";
 import { stepPlace } from "./taskText";
@@ -15,6 +15,9 @@ const ICON_QUEST = "/assets/ui/hud/scammaze-quest-icon-512.png";
 export interface TaskListPanelProps {
   open: readonly MissionView[];
   closed: readonly ClosedMissionView[];
+  events?: readonly PendingEventView[];
+  onRespond?: (eventId: string, responseId: string) => void;
+  onDecide?: () => void;
   trackedId: string | null;
   /** The sub-task the tracker shows now (the mission's current step unless the player picked another). */
   trackedStepId?: string | null;
@@ -63,7 +66,7 @@ const StepRow: React.FC<{ step: MissionStepView; current: boolean; text: Tx; onP
   );
 };
 
-export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, trackedId, trackedStepId = null, onTrack, onTrackStep, onClose, onHoverSound }) => {
+export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, events = [], onRespond, onDecide, trackedId, trackedStepId = null, onTrack, onTrackStep, onClose, onHoverSound }) => {
   const { t } = useTranslation("chapter1");
   const text = t as unknown as Tx;
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -100,7 +103,33 @@ export const TaskListPanel: React.FC<TaskListPanelProps> = ({ open, closed, trac
           </button>
         </div>
         <div className="mt-4 space-y-5 overflow-y-auto overscroll-contain pr-1" onWheel={(event) => event.stopPropagation()}>
-          {open.length === 0 && closed.length === 0 && <p className="text-sm text-zinc-400">{t("taskSystem.list.empty")}</p>}
+          {onDecide && (
+            <button type="button" onClick={onDecide} className="rounded bg-[#7654d6] px-3 py-1.5 font-semibold text-white">
+              {t("journal.decide")}
+            </button>
+          )}
+          {events.length > 0 && onRespond && (
+            <ul className="space-y-2" data-testid="task-events" aria-label={t("planner.eventsHeading")}>
+              {events.map(event => (
+                <li key={event.id} data-testid={`task-event-${event.id}`} className="rounded border border-white/15 bg-white/[0.03] p-3">
+                  <h3 className="font-menu font-semibold text-[#f3efe4]">{event.title}</h3>
+                  <p className="mt-1 text-sm text-zinc-300">{event.body}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {event.responses.map(response => (
+                      <button key={response.id} type="button" onClick={() => onRespond(event.id, response.id)}
+                        data-testid={`task-response-${event.id}-${response.id}`}
+                        className="rounded border border-white/20 px-2.5 py-1 text-sm text-zinc-100 hover:border-[#b9a5f5] focus-visible:outline-[#b9a5f5]">
+                        {response.timeCostMinutes > 0
+                          ? t("planner.responseWithCost", { label: response.label, time: formatSpan(text, response.timeCostMinutes) })
+                          : response.label}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {open.length === 0 && closed.length === 0 && events.length === 0 && <p className="text-sm text-zinc-400">{t("taskSystem.list.empty")}</p>}
           {open.length > 0 && (
             <section aria-labelledby="task-list-open">
               <h3 id="task-list-open" className="font-menu text-xs font-semibold uppercase tracking-[0.3em] text-[#c9bbf7]">

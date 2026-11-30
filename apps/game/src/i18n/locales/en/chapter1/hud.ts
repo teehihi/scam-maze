@@ -189,7 +189,7 @@ const hud = {
   notice: {
     evidenceRecorded: "New evidence recorded:",
     newEvidence: "New evidence",
-    addedToJournal: "Added to the Journal",
+    addedToJournal: "Evidence saved",
   },
   resume: {
     prompt: "Click to resume",

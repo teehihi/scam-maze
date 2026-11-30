@@ -157,16 +157,14 @@ describe("Mission 01 in the phone", () => {
     expect(screen.getByTestId("task-current").textContent).toBe("Read the new email about your submission account");
   }, 40_000);
 
-  it("way C: writing the draft with the planner completes the mission and keeps the access unverified", () => {
+  it("way C: the draft remains available from the laptop without checking the suspicious mail", () => {
     const rig = mountLayer();
-    fireEvent.keyDown(window, { key: "k", code: "KeyK" });
-    const planner = screen.getByTestId("planner-overlay");
-    fireEvent.click(within(planner).getByTestId("thesis-task-draft.final"));
-    const state = rig.store().getState();
-    expect(state.resources.thesisProgress).toBe(67);
-    expect(state.world.missions["m01.missing-access"].status).toBe("completed");
-    expect(state.persistent.schoolAccessVerified).toBe(false);
-    expect(state.resources.cash).toBe(2_500_000);
+    act(() => rig.bridge.onProp("laptop", "inspect-ready"));
+    fireEvent.click(screen.getByTestId("desktop-icon-thesis"));
+    fireEvent.click(screen.getByTestId("thesis-draft-start"));
+    expect(screen.getByTestId("writing-mode")).toBeTruthy();
+    expect(rig.store().getState().persistent.schoolAccessVerified).toBe(false);
+    expect(rig.store().getState().resources.cash).toBe(2_500_000);
   });
 
   it("shows the email in Vietnamese with the Vietnamese amount", () => {
