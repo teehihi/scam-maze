@@ -1,3 +1,6 @@
+import { MinhChapterDialogue } from "./MinhChapterDialogue";
+import { isChapterStreetPeer } from "../../../game/narrative/chapter1/chapterStreetPeers";
+import { chapterStreetChoiceKeydown, chapterStreetChoicePresentation, maySelectChapterStreetPeer } from "./chapterStreetChoiceInput";
 import { SuperCubStopHud } from "./SuperCubStopHud";
 import { isSuperCubStopDialogue } from "./chapterSuperCubDialogue";
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +18,7 @@ import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/st
 import type { GameLocale } from "@scammaze/shared-types";
 import { i18n, useGameLocale } from "../../../i18n";
 import { mission02VoiceUrl } from "../voice/mission02Voice";
-import { lineVoiceKey, playLineVoice, stopLineVoice, subscribeLineVoice } from "../device/lineVoice";
+import { lineVoiceKey, playLineVoice, stopLineVoice } from "../device/lineVoice";
 import { useTranslation } from "react-i18next";
 import type { DogEncounterHud } from "./saigonDog/dogEncounter";
 
@@ -108,6 +111,7 @@ export function useOutsideWorld(
     storyContext?.fatigue,
     storyContext?.money,
     storyContext?.flags,
+    storyContext?.chapterStreetPeers,
   ]);
 
   useEffect(() => {
@@ -135,7 +139,7 @@ export function useOutsideWorld(
             const zone = outdoors ? snap.zone : null;
             const district = outdoors ? snap.district : null;
             const weather = outdoors ? snap.atmosphere.weather : null;
-            const storyDialogue = outdoors ? snap.storyDialogue : null;
+            const storyDialogue = outdoors ? chapterStreetChoicePresentation(snap.storyDialogue) : null;
             const ambientBark = outdoors ? snap.ambientBark : null;
             const crowdReaction = outdoors ? snap.crowdReaction : null;
             const radar: SaigonRadarData | null = outdoors
@@ -210,30 +214,52 @@ export function useOutsideWorld(
     };
   }, [engine, enabled, timeline, cubBridge, resumePose]);
 
-  const selectStoryReply = (index: number) => {
-    handleRef.current?.selectStoryReply?.(index);
-  };
-  const closeStoryDialogue = () => {
-    handleRef.current?.closeStoryDialogue?.();
-  };
+  const latestDialogue = useRef(state.storyDialogue);
+  latestDialogue.current = state.storyDialogue;
 
-  const isClosing = Boolean(state.storyDialogue?.closing);
+  const selectStoryReply = (index: number) => {
+    const handle = handleRef.current;
+    const shown = latestDialogue.current;
+    const live = handle?.world.storyNpcs.getActiveDialogue() ?? null;
+    if (shown && isChapterStreetPeer(shown.npcId) &&
+        (!live || !maySelectChapterStreetPeer(live, shown, index))) return;
+    handle?.selectStoryReply?.(index);
+  };
+  const closeStoryDialogue = () => handleRef.current?.closeStoryDialogue?.();
+  const latestChoiceActions = useRef({ selectStoryReply, closeStoryDialogue });
+  latestChoiceActions.current = { selectStoryReply, closeStoryDialogue };
 
   useEffect(() => {
+    if (!engine || !enabled) return;
+    const onCapture = (event: KeyboardEvent) => chapterStreetChoiceKeydown(event, {
+      live: () => {
+        if (!engine.outdoors) return null;
+        const shown = latestDialogue.current;
+        // The driver's wrong-stop exchange belongs to the chapter adapter, not the native NPC director.
+        return isSuperCubStopDialogue(shown) ? shown : handleRef.current?.world.storyNpcs.getActiveDialogue() ?? null;
+      },
+      shown: () => latestDialogue.current,
+      select: (index) => latestChoiceActions.current.selectStoryReply(index),
+      close: () => latestChoiceActions.current.closeStoryDialogue(),
+    });
+    window.addEventListener("keydown", onCapture, true);
+    return () => window.removeEventListener("keydown", onCapture, true);
+  }, [engine, enabled]);
+
+  const isClosing = Boolean(state.storyDialogue?.closing);
+  useEffect(() => {
     if (!state.outdoors || !state.storyDialogue) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
-      if (e.code === "Digit1") {
-        handleRef.current?.selectStoryReply?.(0);
-      } else if (e.code === "Digit2") {
-        handleRef.current?.selectStoryReply?.(1);
-      } else if (e.code === "Digit3") {
-        handleRef.current?.selectStoryReply?.(2);
-      } else if (e.code === "Escape") {
-        handleRef.current?.closeStoryDialogue?.();
-      } else if (e.code === "KeyE" && isClosing) {
-        e.preventDefault();
-        handleRef.current?.closeStoryDialogue?.();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      // Managed street choices never fall through to the native, linear dialogue path.
+      const npcId = latestDialogue.current?.npcId;
+      if (npcId === "unverified_driver" || (npcId && isChapterStreetPeer(npcId))) return;
+      const digit = /^Digit([1-4])$/.exec(event.code);
+      if (digit) {
+        latestChoiceActions.current.selectStoryReply(Number(digit[1]) - 1);
+      } else if (event.code === "Escape" || (event.code === "KeyE" && isClosing)) {
+        if (event.code === "KeyE") event.preventDefault();
+        latestChoiceActions.current.closeStoryDialogue();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -266,9 +292,8 @@ export interface StreetVoiceSettings {
  * always shown by `CinemaNpcHud`; a line without a recording simply stays silent, and a new line
  * replaces the one playing (one voice at a time).
  *
- * After a reply, Alex says the reply he picked first (when it is recorded) and the NPC answers when
- * he has finished: the two clips run one after the other on the one line channel, never together.
- * An unrecorded reply is the written echo only, and the NPC answers at once as before.
+ * Alex has recorded voice only in his internal monologue. In NPC conversations the selected
+ * line is text only; play the NPC's answer immediately, even if Alex has legacy voice metadata.
  */
 export function useStreetVoice(
   dialogue: ActiveStoryNpcDialogue | null,
@@ -280,7 +305,6 @@ export function useStreetVoice(
   const englishFallback = voice?.englishFallback ?? false;
   const lineKey = dialogue?.lineKey ?? null;
   const dialogueVoiceId = dialogue?.currentVoiceId ?? null;
-  const replyVoiceId = dialogue?.lastPlayerReplyVoiceId ?? null;
   const barkVoiceId = dialogue === null ? (ambientBark?.voiceId ?? null) : null;
 
   useEffect(() => {
@@ -288,43 +312,11 @@ export function useStreetVoice(
     if (lineKey === null && barkVoiceId === null) return undefined;
     const voiceId = lineKey === null ? barkVoiceId : dialogueVoiceId;
     const clipUrl = mission02VoiceUrl(voiceId, locale, englishFallback);
-    // Alex's reply belongs to a conversation line only, never to a passing bark.
-    const replyUrl = lineKey === null ? null : mission02VoiceUrl(replyVoiceId, locale, englishFallback);
-    if (clipUrl === null && replyUrl === null) return undefined;
+    if (clipUrl === null) return undefined;
     const key = lineKey === null ? `street-bark:${voiceId}` : `street-line:${lineKey}`;
-    const replyKey = `${key}:alex`;
-    let cancelled = false;
-    let unsubscribe: (() => void) | null = null;
-    const answer = () => {
-      if (cancelled || clipUrl === null) return;
-      void playLineVoice(key, "", locale, clipUrl, { synthetic: false });
-    };
-    if (replyUrl === null) answer();
-    else {
-      void playLineVoice(replyKey, "", locale, replyUrl, { synthetic: false }).then((result) => {
-        if (cancelled) return;
-        // The reply clip could not play: the NPC answers straight away.
-        if (result === "none" || lineVoiceKey() !== replyKey) {
-          if (lineVoiceKey() === null) answer();
-          return;
-        }
-        unsubscribe = subscribeLineVoice(() => {
-          const now = lineVoiceKey();
-          if (now === replyKey) return;
-          unsubscribe?.();
-          unsubscribe = null;
-          // Alex finished; another line that took the channel meanwhile keeps it.
-          if (now === null) answer();
-        });
-      });
-    }
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-      const now = lineVoiceKey();
-      if (now === key || now === replyKey) stopLineVoice();
-    };
-  }, [soundOn, englishFallback, locale, lineKey, dialogueVoiceId, replyVoiceId, barkVoiceId]);
+    void playLineVoice(key, "", locale, clipUrl, { synthetic: false });
+    return () => { if (lineVoiceKey() === key) stopLineVoice(); };
+  }, [soundOn, englishFallback, locale, lineKey, dialogueVoiceId, barkVoiceId]);
 }
 
 /** Street prompt, cinematic district arrival banner, ambient/bump whispers, and cinema Story NPC dialogue while outside. */
@@ -353,8 +345,10 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
       {prompt && !state.storyDialogue && !suppressPrompt && <StreetActionPrompt prompt={prompt} />}
 
       {/* Cinema dialogue, player-line echo, speaking cadence, and pedestrian bump whispers */}
-      {isSuperCubStopDialogue(state.storyDialogue) ? (
+      {(isSuperCubStopDialogue(state.storyDialogue) || state.storyDialogue?.npcId === "unverified_driver") ? (
         <SuperCubStopHud language={locale} dialogue={state.storyDialogue} onSelectReply={state.selectStoryReply} onClose={state.closeStoryDialogue} />
+      ) : state.storyDialogue && isChapterStreetPeer(state.storyDialogue.npcId) ? (
+        <MinhChapterDialogue language={locale} dialogue={state.storyDialogue} onSelectReply={state.selectStoryReply} onClose={state.closeStoryDialogue} />
       ) : <CinemaNpcHud
         language={language === "vi" ? "vi" : "en"}
         dialogue={state.storyDialogue}

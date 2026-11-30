@@ -32,6 +32,8 @@ function fakeCommands() {
     setLaptopFrame: vi.fn(),
     chime: vi.fn(),
     setMood: vi.fn(),
+    duckForVoice: vi.fn(),
+    setBackgroundMusicVolume: vi.fn(),
     closeInspect: vi.fn(),
     setCursorMode: vi.fn(),
   } satisfies RoomStoryCommands;
@@ -181,6 +183,21 @@ describe("the call on the phone screen", () => {
     expect(within(host).getByTestId("incoming-call-decline")).toBeTruthy();
     expect(screen.queryByTestId("call-screen-mute")).toBeNull();
     expect(screen.queryByTestId("room-call-notes")).toBeNull();
+  });
+
+  it("keeps the background ducked across ringing and answer, then restores it on hang-up", async () => {
+    const rig = setup({ manifest: manifestOf([ALEX_CLIP]), restoreActions: [START, RING_ALEX] });
+    finishIntro();
+    const commands = rig.bridge.commands!;
+    expect(commands.setBackgroundMusicVolume).toHaveBeenLastCalledWith(DEFAULT_SETTINGS.musicVolume);
+    expect(commands.duckForVoice).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByTestId("incoming-call-accept"));
+    await rig.settle();
+    expect(commands.duckForVoice).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByTestId("call-screen-hang-up"));
+    expect(commands.duckForVoice).toHaveBeenLastCalledWith(false);
+    // Foreground transitions never overwrite the saved slider.
+    expect(commands.setBackgroundMusicVolume).toHaveBeenCalledTimes(1);
   });
 
   it("declining dispatches END_CALL once and removes the call UI", () => {

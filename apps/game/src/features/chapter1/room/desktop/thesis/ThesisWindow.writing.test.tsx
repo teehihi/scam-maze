@@ -77,6 +77,36 @@ function typeSentence() {
 }
 
 describe("ThesisWindow draft: type two sentences", () => {
+  it("saves the live draft without a time offer or a new writing loop, and lets the player leave", () => {
+    const onTask = vi.fn(() => true);
+    const onCloseLaptop = vi.fn();
+    const view = render(<ThesisWindow {...props({ tasks: [DRAFT], onTask, singleDraft: true, onCloseLaptop, writing: host({ active: true }) })} />);
+    expect(screen.queryByTestId("writing-reward")).toBeNull();
+    expect(screen.queryByTestId("writing-pause")).toBeNull();
+    const editor = screen.getByTestId("writing-input");
+    const firstText = screen.getByTestId("writing-text").textContent ?? "";
+    for (const char of Array.from(firstText)) {
+      if (!char.trim()) fireEvent.input(editor, { target: { value: "a" } });
+      else fireEvent.input(editor, { target: { value: char } });
+    }
+    expect(screen.getByTestId("writing-mode").textContent).toContain("Sentence 2 of 2");
+    expect(onTask).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("writing-commit")).toBeNull();
+    for (let i = 0; i < 150 && !screen.queryByTestId("writing-done"); i++) {
+      fireEvent.input(editor, { target: { value: "a" } });
+    }
+    expect(onTask).toHaveBeenCalledExactlyOnceWith("draft.final");
+    expect(screen.getByTestId("writing-result").textContent).toBe("Draft saved.");
+    expect(screen.queryByTestId("writing-time-cut")).toBeNull();
+    expect(screen.queryByTestId("writing-next")).toBeNull();
+    fireEvent.click(screen.getByTestId("writing-finish"));
+    expect(onCloseLaptop).toHaveBeenCalledOnce();
+    view.rerender(<ThesisWindow {...props({ tasks: [{ ...DRAFT, done: true, blocked: "done" }], singleDraft: true, writing: host() })} />);
+    expect(screen.getByTestId("thesis-draft-done")).toBeTruthy();
+    expect(screen.queryByTestId("thesis-writing-start")).toBeNull();
+    expect(screen.queryByTestId("thesis-work")).toBeNull();
+  });
+
   it("offers the draft as one task and opens Writing Mode for it, without the free writing button", () => {
     const writing = host();
     render(<ThesisWindow {...props({ tasks: [DRAFT], writing })} />);

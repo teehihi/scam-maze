@@ -240,7 +240,9 @@ describe("the laptop with device content", () => {
     expect(within(laptop).queryByText("Northgate Mobile")).toBeNull();
     expect(within(laptop).queryByText("Notifications")).toBeNull();
     expect(laptop.textContent).not.toMatch(/Northgate/i);
-    expect(within(laptop).getByText("17:00")).toBeTruthy();
+    expect(within(laptop).queryByText("17:00")).toBeNull();
+    fireEvent.click(within(laptop).getByTestId("desktop-close-laptop"));
+    expect(screen.getByTestId("resource-time").textContent).toContain("17:00");
   });
 
   it("shares state with the phone: a backup made on the laptop shows in Files and in the core state", () => {

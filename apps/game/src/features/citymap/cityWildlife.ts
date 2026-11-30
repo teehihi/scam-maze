@@ -1,6 +1,7 @@
 import { CITY_STRAY_ACTOR, getCityStrayPose, stepCityStrayBark } from "./cityStrayControl";
 import { LEASHED_DOG_CLEARANCE, stepDogToward, type DogTraversal, type createDogStaticCollision } from "./dogStaticCollision";
 import { ParkLeashTangle, resolvePlayerLeashMotion, type LeashSpan, type LeashTangleFrame } from "./cityLeashPhysics";
+import { cityActorContactShadows } from "./cityActorContact";
 import { CityNpcSunglasses } from "./cityNpcSunglasses";
 import { cityFlyingAnimalScale, cityPetScale } from "./cityWildlifeScale";
 import { updateWildlifeGroupPose, wildlifeGroupSize, type GroupAnimal, type WildlifeGroupPose } from "./cityWildlifeGroups";
@@ -202,6 +203,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
   root.name = "saigon-wildlife";
   parent.add(root);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const contact = cityActorContactShadows();
   const pairs: ParkPair[] = [];
   const fauna: WildlifeInstance[] = [];
   const strays: StrayDog[] = [];
@@ -281,6 +283,8 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
         // Have Sofia begin deeper on the loop, not on top of Alan at the west entrance.
         for (let n = 0; n < 300; n++) motion.update(.05, false);
       }
+      contact.attach(owner.root, .71, .76);
+      contact.attach(animal.root, .69, 1.37, -.035);
       const leash = new DogLeash();
       const pairRoot = new THREE.Group();
       pairRoot.name = i ? "q10-dog-pair-sofia" : "q10-dog-pair-alan";
@@ -311,7 +315,10 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
           action.time = (spot.phase + member*.17) % clip.duration;
           action.setEffectiveTimeScale((kind === "dove" ? 1.26 : 1) + (member%3-1)*.055);
         }
-        if (kind === "cat") actor.root.userData.shoulderMeters = CAT_SHOULDER_METERS;
+        if (kind === "cat") {
+          actor.root.userData.shoulderMeters = CAT_SHOULDER_METERS;
+          contact.attach(actor.root, .44, .76, -.025);
+        }
         actor.root.userData.wildlifeGroup = `${kind}:${groupIndex}`;
         actor.root.userData.wildlifeMember = member;
         actor.root.visible = false;
@@ -344,6 +351,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       // This supplied rig faces +X before its parent gets turned to the game convention.
       const actor = createActor(asset, CITY_STRAY_ACTOR, 0, software, -Math.PI/2, cityPetScale("stray-dog",spot.shoulder));
       if (!actor) continue;
+      contact.attach(actor.root, .67, 1.34, -.035);
       const action = actor.mixer.clipAction(walk).play();
       action.time = spot.phase % walk.duration;
       const jaw = actor.model.getObjectByName(STRAY_JAW_BONE) instanceof THREE.Bone
@@ -455,7 +463,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
           actor.root.rotation.y = override.yaw;
           // The supplied rig has one in-place paw cycle; speed it up for the
           // brief pursuit without translating the source skeleton root.
-          action.setEffectiveTimeScale(override.gait === "run" ? 2.2 : 1.05);
+          action.setEffectiveTimeScale(override.gait === "idle" ? 0 : override.gait === "run" ? 2.2 : 1.05);
           actor.mixer.update(dt);
           actor.root.userData.gait = override.gait;
           continue;
@@ -522,6 +530,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       for (const d of strays) d.actor.mixer.stopAllAction();
       for (const g of loaded) disposeScene(g.scene);
       sunglasses?.dispose();
+      contact.dispose();
       root.clear();
       root.removeFromParent();
     },

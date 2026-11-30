@@ -1,5 +1,4 @@
-// From Mission 01 to Mission 02 in the room: the draft is saved (a small notice, no mission screen),
-// then the phone rings, and Minh reminds Alex of the last interview. jsdom, fake engine commands.
+// Minh introduces the interview without making Alex finish the draft first. jsdom, fake engine commands.
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../app/settingsStorage";
@@ -50,16 +49,16 @@ function mountLayer() {
     if (!store) throw new Error("store not ready");
     return store;
   };
-  return { store: get, ring };
+  return { store: get, ring, bridge };
 }
 const finishDraft = (store: ChapterStore) => act(() => void store.dispatch({ type: "COMPLETE_THESIS_TASK", taskId: "draft.final" }));
 const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
-describe("Minh calls once the draft is done", () => {
+describe("Minh's independent interview call", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("shows a small saved notice first, never a mission screen, then rings and vibrates", () => {
+  it("keeps the small saved notice when the player happens to write before the ring", () => {
     const rig = mountLayer();
     finishDraft(rig.store());
     expect(screen.getByTestId("progress-saved-notice").textContent).toContain("Draft saved · thesis 67%");
@@ -70,9 +69,8 @@ describe("Minh calls once the draft is done", () => {
     expect(screen.getByTestId("incoming-call-notice").textContent).toContain("Minh is calling");
   });
 
-  it("answering on the phone connects at once and plays Minh's line, and the ringing stops", () => {
+  it("answering before the draft connects and opens the interview task", () => {
     const rig = mountLayer();
-    finishDraft(rig.store());
     wait(INCOMING_RING_DELAY_MS);
     fireEvent.click(screen.getByTestId("incoming-call-notice"));
     const phone = screen.getByTestId("held-phone");
@@ -81,16 +79,22 @@ describe("Minh calls once the draft is done", () => {
     expect(rig.ring).toHaveBeenLastCalledWith(false);
     wait(10);
     expect(rig.store().getState().device.items["contact.minh"].done).toContain("call");
+    expect(rig.store().getState().persistent.draftFinished).toBe(false);
+    expect(rig.store().getState().world.missions["m02.the-ride"]?.status).toBe("open");
     // Minh's reminder is in the call, and Alex can ask what Section 3.3 still needs.
     wait(4000);
-    expect(within(phone).getByTestId("conversation-history").textContent).toContain("11:30 tomorrow");
-    expect(within(phone).getByTestId("device-action-contact.minh-ask-section")).toBeTruthy();
+    expect(screen.getByTestId("device-call-subtitles").textContent).toContain("11:30 tomorrow");
+    const reply = screen.getByTestId("device-action-contact.minh-ask-section");
+    const glass = within(phone).getByTestId("call-screen");
+    expect(glass.contains(reply)).toBe(false);
+    expect(glass.textContent).not.toContain("11:30 tomorrow");
+    expect(within(phone).getByTestId("call-duration").textContent).toMatch(/^\d{2}:\d{2}$/);
+    expect(within(phone).queryByTestId("conversation-history")).toBeNull();
     expect(screen.queryByTestId("incoming-call-notice")).toBeNull();
   });
 
-  it("declining stops the ringing and leaves Minh's message", () => {
+  it("declining leaves Minh's SMS and shows the two opening tasks to choose from", () => {
     const rig = mountLayer();
-    finishDraft(rig.store());
     wait(INCOMING_RING_DELAY_MS);
     fireEvent.click(screen.getByTestId("incoming-call-notice"));
     fireEvent.click(within(screen.getByTestId("held-phone")).getByTestId("incoming-call-decline"));
@@ -99,11 +103,40 @@ describe("Minh calls once the draft is done", () => {
     expect(state.device.items["contact.minh"].done).toEqual(["decline"]);
     expect(Object.hasOwn(state.device.items, "msg.m02-minh-reminder")).toBe(true);
     expect(Object.hasOwn(state.device.items, "file.m02-section-3-3")).toBe(true);
+    expect(state.persistent.draftFinished).toBe(false);
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
+    const panel = screen.getByTestId("task-list");
+    expect(within(panel).getByTestId("task-mission-m01.missing-access")).toBeTruthy();
+    expect(within(panel).getByTestId("task-mission-m02.the-ride")).toBeTruthy();
+    expect(within(panel).queryByTestId("task-mission-m01.final-submission")).toBeNull();
+    fireEvent.click(within(panel).getByTestId("task-mission-pick-m02.the-ride"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("task-current").textContent).toContain("Confirm the appointment");
+    fireEvent.keyDown(window, { key: "t", code: "KeyT" });
+    fireEvent.click(within(screen.getByTestId("task-list")).getByTestId("task-mission-pick-m01.missing-access"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("task-current").textContent).toBe("Type two sentences of your thesis");
+  });
+
+  it("routes a real outdoor dialogue selection through the same session and updates both task rows", () => {
+    const rig = mountLayer();
+    expect(rig.bridge.storyStart("minh")?.chapterStreetPeers?.minhPhone).toBe(false);
+    act(() => {
+      expect(rig.bridge.storyReply("minh", "linh_leave")).toBeUndefined();
+      expect(rig.bridge.storyReply("minh", "minh_m02_route")?.chapterStreetPeers?.minhReply).toBe("minh_m02_route");
+      expect(rig.bridge.storyReply("minh", "minh_m02_route")).toBeUndefined();
+    });
+    expect(rig.store().getState().device.items["street.minh"].done).toEqual(["minh_m02_route"]);
+    expect(rig.store().getState().persistent.draftFinished).toBe(false);
+    expect(rig.store().getState().world.missions["m02.the-ride"].status).toBe("open");
+    fireEvent.keyDown(window, { code: "KeyT" });
+    expect(within(screen.getByTestId("task-list")).getByTestId("task-mission-m01.missing-access")).toBeTruthy();
+    expect(within(screen.getByTestId("task-list")).getByTestId("task-mission-m02.the-ride")).toBeTruthy();
   });
 
   it("a call nobody picks up becomes a missed call, changes nothing, and can be returned", () => {
     const rig = mountLayer();
-    finishDraft(rig.store());
     wait(INCOMING_RING_DELAY_MS);
     expect(rig.ring).toHaveBeenLastCalledWith(true);
     wait(INCOMING_RING_TIMEOUT_MS);

@@ -23,7 +23,7 @@ import { formatClock, setGameElapsedSeconds } from '../../../game/clock/gameCloc
 import { DOOR_OPEN_AT_S, entranceFrame, HANDOFF } from './entranceShot';
 import { footprintMissesBox, isPlacedPlayerPose, makePlayerPlacement, type PlacedPlayerPose, type PlayerFeet } from '../../../game/saves/playerPlacement';
 import type { SavedPlayerPose } from '../../../game/saves/saveGame';
-import { isRoomPropId, type RoomOptions, type RoomStoryCommands, type TaskMarker } from './outside';
+import { isRoomPropId, type RoomOptions, type RoomStoryCommands, type RoomTaskMarkerId, type TaskMarker } from './outside';
 
 export type Caption = { text: string; voice?: boolean; id: number };
 export type UIAction = { key: string; label: string };
@@ -54,6 +54,8 @@ export interface OutsideView {
   confirm?(): void;
   /** The game's sound setting, for the outside world's own street audio. */
   setMuted?(muted: boolean): void;
+  /** Keeps the recorded street bed underneath Chapter 1 foreground audio. */
+  setDucked?(on: boolean): void;
   /** What the last step drew, or null. */
   backdrop(): { color: THREE.Texture; depth: THREE.DepthTexture; scale?: THREE.Vector2 } | null;
   /** Exposure the outside is meant to be seen at (the room's tone mapping applies on top). */
@@ -247,6 +249,8 @@ export class Engine implements RoomStoryCommands {
   private checkpointSampleAt = 0;
   private checkpointPose: SavedPlayerPose | null = null;
   private checkpointRestorePending = false;
+  private entryCovered = false;
+  private readonly checkpointFrameWaiters = new Set<() => void>();
 
   // state
   t = 0;
@@ -557,6 +561,26 @@ export class Engine implements RoomStoryCommands {
     return true;
   }
 
+  /** A staged Continue can render under the curtain but must not grab input or move the saved camera. */
+  coverEntry(covered: boolean) {
+    this.entryCovered = covered;
+    if (covered) this.keys.clear();
+  }
+
+  /** Resolve only when the world and composite renderer have drawn the restored standing camera. */
+  waitForCheckpointFrame(signal?: AbortSignal): Promise<void> {
+    if (this.disposed || signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const finish = () => {
+        this.checkpointFrameWaiters.delete(finish);
+        signal?.removeEventListener('abort', finish);
+        resolve();
+      };
+      this.checkpointFrameWaiters.add(finish);
+      signal?.addEventListener('abort', finish, { once: true });
+    });
+  }
+
   private roomCheckpointClear(x: number, z: number) {
     const r = .24;
     if (x < ROOM.x0 + r - 1e-6 || x > ROOM.x1 - r + 1e-6 ||
@@ -572,6 +596,7 @@ export class Engine implements RoomStoryCommands {
     if (!view && this.outdoors && this.opts.story) this.getCheckpointPose();
     this.outside = view;
     view?.setMuted?.(this.audio.muted);
+    view?.setDucked?.(this.foregroundVoice);
     this.audio.onMutedChange = (muted) => this.outside?.setMuted?.(muted);
     this.city.group.visible = view === null;
     // The dark hall stub only exists for the entrance shot; the real corridor replaces it.
@@ -853,7 +878,7 @@ export class Engine implements RoomStoryCommands {
 
   /* =================== INPUT =================== */
   onMouseMove = (e: MouseEvent) => {
-    if (!this.live || !this.ui.locked || this.entrance) return;
+    if (this.entryCovered || !this.live || !this.ui.locked || this.entrance) return;
     if (this.callHeld()) return;
     if (Math.abs(e.movementX) > MAX_MOUSE_STEP || Math.abs(e.movementY) > MAX_MOUSE_STEP) return;
     const s = 0.0021;
@@ -873,7 +898,7 @@ export class Engine implements RoomStoryCommands {
     return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
   }
   onKeyDown = (e: KeyboardEvent) => {
-    if (Engine.typingInField(e)) return;
+    if (this.entryCovered || Engine.typingInField(e)) return;
     if (this.ui.started && !this.ui.ended && (e.key === 'Control' || e.code === 'ControlLeft' || e.code === 'ControlRight')) {
       if (!e.repeat) this.setCursorMode(!this.ui.cursorMode);
       return;
@@ -888,12 +913,14 @@ export class Engine implements RoomStoryCommands {
     }
     if (e.code === 'KeyE') { if (this.inspect && this.inspect.dir === 1) this.endInspect(); else this.interact(); }
     if (e.code === 'KeyQ' || e.code === 'Backspace') { if (this.inspect) this.endInspect(); else if (this.seat === 'seated') this.standUp(); }
+    const careInspect = this.inspect?.id === 'bed' || this.inspect?.id === 'fridge';
+    if (careInspect && e.repeat) return;
     if (e.code === 'KeyF') this.inspectAction('F');
     if (e.code === 'KeyR') this.inspectAction('R');
   };
   onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   onMouseDown = (e: MouseEvent) => {
-    if (!this.ui.started) return;
+    if (this.entryCovered || !this.ui.started) return;
     if (!this.ui.locked && !this.ui.cursorMode) { this.lock(); return; }
     if (this.outdoors) { if (e.button === 0) { if (this.hovered === 'door') this.interact(); else this.outside?.interact(); } return; }
     if (e.button === 0) { if (this.inspect && this.inspect.dir === 1) { /* click = primary action if any */ if (!this.inspectAction('F')) this.endInspect(); } else this.interact(); }
@@ -933,6 +960,7 @@ export class Engine implements RoomStoryCommands {
     this.emit();
   }
   lock() {
+    if (this.entryCovered) return;
     try { (this.renderer.domElement.requestPointerLock() as unknown as Promise<void>)?.catch?.(() => {}); } catch { /* ignore */ }
   }
 
@@ -1102,13 +1130,16 @@ export class Engine implements RoomStoryCommands {
 
   actionsFor(id: string): UIAction[] {
     const hosted = this.opts.story?.actions(id);
-    if (hosted) return hosted;
     const back = { key: 'Q', label: tr('action.back') };
+    if (id === 'fridge') return [
+      { key: 'F', label: this.fridgeOpen ? tr('action.fridgeShut') : tr('action.fridgeUnlatch') },
+      ...(this.fridgeOpen && this.apt.fridgeMeal.visible ? hosted ?? [] : []), back,
+    ];
+    if (hosted) return id === 'bed' ? [...hosted, back] : hosted;
     if (id === 'window') return [{ key: 'F', label: this.windowOpen ? tr('action.windowClose') : tr('action.windowOpen') }, back];
     if (id === 'mug') return [{ key: 'F', label: tr('action.drink') }, back];
     // Story mode: the chapter layer owns the laptop UI, so no typing demo hint and no "sit up" (the player never sat).
     if (id === 'laptop') return this.opts.story ? [back] : [{ key: 'F', label: tr('action.type') }, { key: 'Q', label: tr('action.sitUp') }];
-    if (id === 'fridge') return [{ key: 'F', label: this.fridgeOpen ? tr('action.fridgeShut') : tr('action.fridgeUnlatch') }, { key: 'Q', label: tr('action.back') }];
     if (id === 'phone' && this.story === 'ringing') return [{ key: 'F', label: tr('action.answer') }, { key: 'R', label: tr('action.decline') }];
     return [back];
   }
@@ -1117,7 +1148,14 @@ export class Engine implements RoomStoryCommands {
     if (!this.inspect || this.inspect.dir !== 1 || this.inspect.t < 0.6) return false;
     const id = this.inspect.id;
     const port = this.opts.story;
-    if (port && isRoomPropId(id) && port.onInspectKey(id, key)) return true;
+    // Keep fridge controls physical: the meal option only works with its door open,
+    // and F still opens/closes the door in either mode.
+    const allowsStoryKey = id !== 'fridge' || key === 'R' && this.fridgeOpen && this.apt.fridgeMeal.visible;
+    if (allowsStoryKey && port && isRoomPropId(id) && port.onInspectKey(id, key)) {
+      if (id === 'fridge') this.arms.triggerInteract();
+      if (id === 'bed') this.endInspect();
+      return true;
+    }
     if (id === 'window' && key === 'F') {
       this.windowOpen = !this.windowOpen;
       this.audio.windowSlide(this.windowOpen);
@@ -1200,8 +1238,14 @@ export class Engine implements RoomStoryCommands {
     this.audio.duckCity(mood === 'tense' ? 0.25 : mood === 'quiet' ? 0.55 : 1);
   }
 
-  /** Story host: lowers the room's ambience while narration plays (true) and restores it (false). */
-  duckForVoice(on: boolean) { this.audio.duckForVoice(on); }
+  private foregroundVoice = false;
+  /** Story host: lowers the room and street ambience while foreground audio plays. */
+  duckForVoice(on: boolean) {
+    this.foregroundVoice = on;
+    this.audio.duckForVoice(on);
+    this.outside?.setDucked?.(on);
+  }
+  setBackgroundMusicVolume(volume: number) { this.audio.setBackgroundMusicVolume(volume); }
   /** Leaves the inspect pose even when the host would keep the player there. */
   closeInspect() { this.endInspect(true); }
   private phoneCarried = false;
@@ -1318,13 +1362,13 @@ export class Engine implements RoomStoryCommands {
     w.listener([_scrOut[0], _scrOut[1], _scrOut[2], _scrOut[3], _scrOut[4], _scrOut[5], _scrOut[6], _scrOut[7]]);
   }
 
-  private taskWatch: { prop: ScreenDeviceId; listener: (marker: TaskMarker | null) => void; last: TaskMarker | null; reported: boolean } | null = null;
+  private taskWatch: { prop: RoomTaskMarkerId; listener: (marker: TaskMarker | null) => void; last: TaskMarker | null; reported: boolean } | null = null;
   /**
-   * Story host: follow the task marker of the laptop or the phone (a point a little above the prop). Reports
+   * Story host: follow an indoor task marker (a point a little above the prop). Reports
    * when the placement moves by more than half a pixel, crosses the screen edge or the distance changes, and
    * null while the player is not walking. `null` as prop stops watching.
    */
-  watchTaskMarker(prop: ScreenDeviceId | null, listener?: (marker: TaskMarker | null) => void) {
+  watchTaskMarker(prop: RoomTaskMarkerId | null, listener?: (marker: TaskMarker | null) => void) {
     if (prop === null || !listener) { this.taskWatch = null; return; }
     this.taskWatch = { prop, listener, last: null, reported: false };
     this.updateTaskMarker();
@@ -1335,7 +1379,7 @@ export class Engine implements RoomStoryCommands {
     const report = (marker: TaskMarker | null) => { w.last = marker; w.reported = true; w.listener(marker); };
     if (!this.ui.started || this.inspect || this.entrance) { if (w.last !== null || !w.reported) report(null); return; }
     if (w.prop === 'phone') this.apt.phone.getWorldPosition(_taskPoint);
-    else _taskPoint.copy(this.apt.points.laptop);
+    else _taskPoint.copy(this.apt.points[w.prop]);
     _taskPoint.y += TASK_MARKER_LIFT_M;
     const cam = this.camera;
     cam.updateMatrixWorld();
@@ -1511,7 +1555,19 @@ export class Engine implements RoomStoryCommands {
     if (this.fridgeOpen === open) return;
     this.fridgeOpen = open; this.fridgeOpenT = 0; this.fridgeSaid = false; this.fridgeBeepT = 0;
     this.audio.fridgeDoor(open);
+    this.opts.story?.onFridgeOpen?.(open);
     if (this.inspect?.id === 'fridge') { this.ui.inspecting = { title: titleOf('fridge'), actions: this.actionsFor('fridge') }; this.emit(); }
+  }
+
+  setFridgeMealAvailable(available: boolean) {
+    if (this.apt.fridgeMeal.visible !== available) {
+      this.apt.fridgeMeal.visible = available;
+      this.shadowFrames = Math.max(this.shadowFrames, 1);
+    }
+    if (this.inspect?.dir === 1 && (this.inspect.id === 'fridge' || this.inspect.id === 'bed')) {
+      this.ui.inspecting = { title: titleOf(this.inspect.id), actions: this.actionsFor(this.inspect.id) };
+      this.emit();
+    }
   }
 
   /* =================== PER-FRAME =================== */
@@ -1544,9 +1600,12 @@ export class Engine implements RoomStoryCommands {
         next.x = cx + (dx / d) * R; next.z = cz + (dz / d) * R;
       }
     }
+    const walked = Math.hypot(next.x - this.pos.x, next.z - this.pos.z);
     this.pos.x = next.x; this.pos.z = next.z;
     if (this.outside && this.pos.z > ROOM.z1 + 0.25) { this.goOutdoors(); return; }
-    const sp = Math.hypot(this.vel.x, this.vel.z);
+    // Keep the short physical coast, not the stride. Key release must stop shake and steps
+    // this very frame, even though the velocity eases down for movement feel.
+    const sp = want.lengthSq() > 0 && dt > 0 ? walked / dt : 0;
     this.walkSpeed = sp;
     this.running = run && sp > 1.6;
     if (sp > 0.05) {
@@ -1558,12 +1617,12 @@ export class Engine implements RoomStoryCommands {
 
   updateCamera(dt: number) {
     const cam = this.camera;
-    const sp = Math.hypot(this.vel.x, this.vel.z);
-    const breathe = Math.sin(this.t * 1.1) * 0.004;
-    const bob = Math.abs(Math.sin(this.bobPhase)) * 0.018 * Math.min(1, sp / 1.2);
-    const sway = Math.sin(this.bobPhase) * 0.004 * Math.min(1, sp / 1.2);
+    const gait = Math.min(1, this.walkSpeed / 1.2);
+    const breathe = Math.sin(this.t * 1.1) * 0.004 * gait;
+    const bob = Math.abs(Math.sin(this.bobPhase)) * 0.018 * gait;
+    const sway = Math.sin(this.bobPhase) * 0.004 * gait;
     const walkPos = _walkPos.set(this.pos.x, this.pos.y + breathe + bob - 0.009, this.pos.z);
-    const walkQ = _walkQ.setFromEuler(_walkE.set(this.pitch + Math.sin(this.t * 0.7) * 0.003, this.yaw + sway * 0.5, Math.sin(this.bobPhase * 0.5) * 0.003, 'YXZ'));
+    const walkQ = _walkQ.setFromEuler(_walkE.set(this.pitch + Math.sin(this.t * 0.7) * 0.003 * gait, this.yaw + sway * 0.5, Math.sin(this.bobPhase * 0.5) * 0.003 * gait, 'YXZ'));
     if (this.inspect) {
       const ins = this.inspect;
       ins.t = Math.min(1, ins.t + dt / inspectDurationSec(!!this.opts.story, ins.id, ins.dir === 1 ? 1 : -1));
@@ -1862,6 +1921,7 @@ export class Engine implements RoomStoryCommands {
         this.outdoors = false;
         this.pos.set(res.position.x, HANDOFF.y, Math.min(res.position.z, ROOM.z1 + 0.2));
         this.vel.set(0, 0, 0);
+        this.walkSpeed = 0; this.running = false;
         this.updateCamera(dt);
       } else {
         this.camera.position.copy(res.position);
@@ -1971,6 +2031,7 @@ export class Engine implements RoomStoryCommands {
     if (Math.abs(turn - this.chairShadowAt) > 1e-4 && this.chairShadowWait <= 0) { this.chairShadowAt = turn; this.chairShadowWait = 6; this.shadowFrames = Math.max(this.shadowFrames, 1); }
     if (this.shadowFrames > 0) { this.shadowFrames--; r.shadowMap.needsUpdate = true; }
     this.composer.render(dt);
+    if (this.checkpointFrameWaiters.size) this.checkpointFrameWaiters.forEach((finish) => finish());
   }
 
   /** A lightning strike in the outside world (0..1, already softened): thunder follows the flash. */
@@ -2031,6 +2092,7 @@ export class Engine implements RoomStoryCommands {
     if (this.disposed) return;
     if (this.opts.story) this.getCheckpointPose();
     this.disposed = true;
+    this.checkpointFrameWaiters.forEach((finish) => finish());
     cancelAnimationFrame(this.raf);
     this.timeouts.forEach(clearTimeout);
     window.removeEventListener('mousemove', this.onMouseMove);

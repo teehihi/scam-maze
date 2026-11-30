@@ -36,6 +36,7 @@ export interface Apartment {
   phoneScreen: PhoneScreen;
   steam: THREE.Points;
   fridgeDoor: THREE.Group;
+  fridgeMeal: THREE.Group;
   fridgeCollider: Collider;
   fridge: { point: THREE.PointLight; spot: THREE.SpotLight; led: THREE.MeshBasicMaterial; mist: THREE.Points };
   chair: THREE.Group;
@@ -731,13 +732,15 @@ export function buildApartment(scene: THREE.Scene, cityTexHook: (panes: THREE.Me
     [0, 1].forEach((i) => mesh(lathe([[0, 0], [0.024, 0], [0.028, 0.05], [0.0, 0.05]], 16), new THREE.MeshStandardMaterial({ map: labelTex(64, 64, '#fff', '#c2185b', ['DÂU'], '#f06292', 0.22), roughness: 0.5 }), 0.14 + i * 0.055, 0.783, -0.06, fr));
   }
   // shelf B (0.55): covered bowl, tofu, leftovers, tomatoes
+  const fridgeMeal = new THREE.Group();
+  fridgeMeal.name = 'fridge-prepared-leftovers';
   {
     const bw = new THREE.Group(); put(bw, -0.1, 0.553, 0.08, fr);
     mesh(lathe([[0, 0], [0.032, 0], [0.034, 0.006], [0.078, 0.055], [0.075, 0.058], [0.03, 0.012], [0, 0.012]], 32), ceramic, 0, 0, 0, bw);
     const soup = mesh(new THREE.CircleGeometry(0.062, 24).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9a5a22, roughness: 0.3 }), 0, 0.04, 0, bw, false);
     void soup;
     mesh(new THREE.CircleGeometry(0.085, 24).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transparent: true, opacity: 0.22, clearcoat: 1, depthWrite: false }), 0, 0.058, 0, bw, false);
-    const lo = new THREE.Group(); put(lo, 0.14, 0.553, 0.1, fr, 0.2);
+    const lo = put(fridgeMeal, 0.14, 0.553, 0.1, fr, 0.2);
     mesh(rbox(0.17, 0.07, 0.12, 0.008), fPlastic, 0, 0.035, 0, lo, false);
     mesh(rbox(0.15, 0.045, 0.1, 0.02), new THREE.MeshStandardMaterial({ color: 0xf0ead8, roughness: 0.85 }), 0, 0.03, 0, lo, false);
     mesh(rbox(0.172, 0.012, 0.122, 0.004), new THREE.MeshStandardMaterial({ color: 0x3f7fd0, roughness: 0.4 }), 0, 0.076, 0, lo);
@@ -1046,6 +1049,6 @@ export function buildApartment(scene: THREE.Scene, cityTexHook: (panes: THREE.Me
     lights: { ceilingSpot, ceilingFill, deskSpot, deskFill, bedLamp, kitchen: kitchenLight, phone: phoneLight, laptop: laptopLight },
     emissives: { ceiling: ceilingShade, desk: deskBulb, bed: bedShade, kitchen: kitchenStrip, powerLed, acLed },
     glassPanes, rightSash, phone, phoneScreenMat, laptopScreen, laptopScreenMat, laptopScreenMesh, phoneScreenMesh: scr, phoneScreen, steam,
-    fridgeDoor: fdoor, fridgeCollider, fridge: { point: frPoint, spot: frSpot, led: fridgeLed, mist }, chair, doorLeaf, hallStub, entranceWall: { full: southFull, doorway: southDoorway }, clockHands,
+    fridgeDoor: fdoor, fridgeMeal, fridgeCollider, fridge: { point: frPoint, spot: frSpot, led: fridgeLed, mist }, chair, doorLeaf, hallStub, entranceWall: { full: southFull, doorway: southDoorway }, clockHands,
   };
 }

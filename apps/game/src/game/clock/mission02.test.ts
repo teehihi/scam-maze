@@ -100,6 +100,18 @@ describe("Mission 02 content", () => {
     expect(result.state).toBe(state);
   });
 
+  it("accepts reaching Cô Ba on foot only once the scheduled slot opens", () => {
+    const office = use("travel.coba-office", "arrive");
+    const tooEarly = run([START, advance(MISSION_02_CONFIG.interviewStartMinute - 1)]);
+    expect(chapterReducer(tooEarly, office, M02).accepted).toBe(false);
+    const atMarket = run([START, advance(MISSION_02_CONFIG.interviewStartMinute), office]);
+    expect(atMarket.device.location).toBe("district5");
+    expect(atMarket.persistent.interviewArrived).toBe(true);
+    expect(atMarket.device.items["travel.bus06"].done).toEqual([]);
+    const opened = chapterReducer(atMarket, use("interview.coba", "start"), M02);
+    expect(opened.accepted).toBe(true);
+  });
+
   it("records tracked arrival before the physical interview, then completes after a question", () => {
     const actions = [START, OPEN_AT, use("map.bus06-stop", "read-board")];
     const base = run(actions);
@@ -151,6 +163,17 @@ describe("Mission 02 content", () => {
     // The trip is not finished: the driver stopped short of the office.
     expect(state.persistent.interviewCompleted).toBe(false);
     expect(mission(state)?.path).toBe("off-platform");
+  });
+
+  it("lets the real Super Cub take a Tuesday passenger without opening the interview", () => {
+    const met = [START, use("map.bus06-stop", "ask-driver")];
+    const base = run(met);
+    expect(chapterReducer(base, use("ride.off-platform", "take-ride"), M02).accepted).toBe(false);
+    const arrived = run([...met, { type: "ARRIVE_ON_SUPER_CUB", minutesRidden: 3 }]);
+    expect(arrived.resources.cash).toBe(base.resources.cash - MISSION_02_CONFIG.unofficialFareVnd);
+    const walked = chapterReducer(arrived, { type: "RESOLVE_SUPER_CUB_STOP", choice: "walk" }, M02);
+    expect(walked.accepted).toBe(true);
+    expect(chapterReducer(walked.state, use("interview.coba", "start"), M02).accepted).toBe(false);
   });
 
   it("settles only the unplayed minutes of the physical Super Cub ride, once", () => {

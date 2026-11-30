@@ -12,6 +12,7 @@ export interface SaigonRadarData {
   busPosition?: { x: number; z: number } | null;
   npcBlips?: readonly StoryNpcRadarBlip[];
   dogThreat?: { x: number; z: number } | null;
+  questPin?: { x: number; z: number; label: string } | null;
   zone?: string | null;
   district?: string | null;
 }
@@ -237,6 +238,32 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
         }
       }
 
+      // Tracked objective is distinct from a moving bus/NPC. The edge arrow still points toward
+      // the real anchor when the destination is outside the radar radius.
+      if (cur.questPin) {
+        let [x, y] = toScreen(cur.questPin.x, cur.questPin.z);
+        const dx = x - r, dy = y - r, distance = Math.hypot(dx, dy);
+        const edge = edgeR - 6;
+        const far = distance > edge;
+        if (far) { x = r + dx * edge / distance; y = r + dy * edge / distance; }
+        ctx.save();
+        ctx.translate(x, y);
+        if (far) ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+        ctx.fillStyle = "#d9c7ff";
+        ctx.strokeStyle = "#30204f";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(5, far ? 5 : 0);
+        if (far) ctx.lineTo(0, 2);
+        else ctx.lineTo(0, 6);
+        ctx.lineTo(-5, far ? 5 : 0);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.restore();
+      }
+
       // Red hostile dog beacon tracks the actual pursuit actor, then vanishes on settlement.
       if (cur.dogThreat) {
         let [x, y] = toScreen(cur.dogThreat.x, cur.dogThreat.z);
@@ -301,7 +328,8 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
   return (
     <div
       role="img"
-      aria-label={label}
+      aria-label={radar.questPin ? `${label} · ${radar.questPin.label}` : label}
+      data-quest-pin={radar.questPin?.label}
       data-testid="minimap-saigon-live"
       data-dog-chase={radar.dogThreat ? "true" : undefined}
       className="pointer-events-none relative shrink-0 rounded-full border-2 border-[#f3efe4]/75 bg-[#13121e] shadow-[0_0_0_3px_rgba(0,0,0,0.4),0_6px_22px_rgba(0,0,0,0.65)]"

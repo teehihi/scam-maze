@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { KEYBOARD_SFX } from '../../../config/assetPaths';
+import { BackgroundMusic } from './backgroundAudio';
 
 export class Emitter {
   pa: THREE.PositionalAudio;
@@ -80,9 +81,17 @@ export class AudioEngine {
   started = false;
   private rainGain?: GainNode;
   private rainFilter?: BiquadFilterNode;
+  private music?: BackgroundMusic;
+  private musicVolume = 0;
   timers: number[] = [];
 
   constructor(camera: THREE.Camera) {
+    // Three caches its audio context even when a previous room visit closed it.
+    const previous = THREE.AudioContext.getContext();
+    if (previous.state === 'closed') {
+      const Context = previous.constructor as new () => AudioContext;
+      THREE.AudioContext.setContext(new Context());
+    }
     this.listener = new THREE.AudioListener();
     camera.add(this.listener);
     this.ctx = this.listener.context;
@@ -129,13 +138,14 @@ export class AudioEngine {
   /** The player left the room: stop all of its sound (nothing keeps running or queued). */
   suspend() { void this.ctx.suspend(); }
   /** The player is back in the room. */
-  wake() { void this.ctx.resume(); }
+  wake() { void this.ctx.resume(); this.music?.resume(); }
   /** Called on first user gesture */
   start() {
     if (this.started) return;
     this.started = true;
     this.ctx.resume();
     const out = this.listener.getInput();
+    this.music = new BackgroundMusic(this.ctx, out);
     this.cityDuck = this.gain(1);
     this.cityDuck.connect(out);
 
@@ -191,7 +201,7 @@ export class AudioEngine {
     const lfo = this.ctx.createOscillator(); lfo.frequency.value = 31; const lfoG = this.gain(0.5); lfo.connect(lfoG); lfoG.connect(ram.gain); lfo.start();
     const vmix = this.gain(1); vlp.connect(vmix); const rg = this.gain(0.4); ram.connect(rg); rg.connect(vmix);
     vmix.connect(this.vibeGain); this.vibeGain.connect(this.emit.phone.input);
-
+    this.applyDuck(0.12);
   }
 
   drip(..._args: unknown[]): void {}
@@ -211,9 +221,9 @@ export class AudioEngine {
   ring(on: boolean) {
     const e = this.emit.phone;
     this.ringPending = false;
-    // The background (rain, city, clock) goes silent while the phone rings, and comes back after.
-    this.ringDuck = on ? 0 : 1;
-    this.applyDuck(on ? 0.15 : 0.6);
+    // Let the rain and score remain perceptible, but keep the ringtone out in front.
+    this.ringDuck = on ? 0.12 : 1;
+    this.applyDuck(on ? 0.08 : 0.6);
     if (!on) {
       if (this.ringSrc && this.ringGain) {
         const t = this.ctx.currentTime;
@@ -351,18 +361,23 @@ export class AudioEngine {
   setVibe(on: boolean) { this.vibeGain?.gain.setTargetAtTime(on ? VIBE_GAIN : 0, this.ctx.currentTime, 0.012); }
   /** Level set by the story mood (1 = full). */
   private moodDuck = 1;
-  /** Extra level while a voice line plays (narration), so the rain and the city do not cover it. */
+  /** Extra level while foreground voice plays, so the rain and the city do not cover it. */
   private voiceDuck = 1;
-  /** 0 while the ringtone plays, so the ringtone is not mixed with the background sound. */
+  /** Reduced while the ringtone plays. */
   private ringDuck = 1;
   duckCity(v: number) { this.moodDuck = v; this.applyDuck(0.8); }
   /** Lowers the rain, the city and the clock under a voice (true) or restores them (false). */
-  duckForVoice(on: boolean) { this.voiceDuck = on ? VOICE_DUCK : 1; this.applyDuck(on ? 0.25 : 0.8); }
+  duckForVoice(on: boolean) { this.voiceDuck = on ? VOICE_DUCK : 1; this.applyDuck(on ? 0.08 : 0.6); }
+  setBackgroundMusicVolume(volume: number) {
+    this.musicVolume = volume;
+    this.music?.update(volume, this.voiceDuck < 1, this.ringDuck < 1);
+  }
   private applyDuck(tau: number) {
-    const v = this.moodDuck * this.voiceDuck * this.ringDuck, t = this.ctx.currentTime;
+    const v = this.moodDuck * Math.min(this.voiceDuck, this.ringDuck), t = this.ctx.currentTime;
     this.cityDuck?.gain.setTargetAtTime(v, t, tau);
     this.emit.window?.pa.gain.gain.setTargetAtTime(v, t, tau);
     this.emit.clock?.pa.gain.gain.setTargetAtTime(v, t, tau);
+    this.music?.update(this.musicVolume, this.voiceDuck < 1, this.ringDuck < 1);
   }
   kettle(..._args: unknown[]): void {}
   bedRustle(..._args: unknown[]): void {}
@@ -431,6 +446,7 @@ export class AudioEngine {
   onMutedChange: ((muted: boolean) => void) | null = null;
   setMuted(muted: boolean) { this.muted = muted; this.listener.setMasterVolume(muted ? 0 : 1); this.onMutedChange?.(muted); }
   dispose() {
+    this.music?.dispose();
     this.timers.forEach(clearTimeout);
     this.timers.length = 0;
     if (this.ctx.state !== 'closed') void this.ctx.close().catch(() => {});

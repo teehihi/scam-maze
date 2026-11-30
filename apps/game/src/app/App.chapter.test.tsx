@@ -99,6 +99,7 @@ vi.mock("../features/loading/ChapterLoadingFlow", () => ({
     request: ChapterLoadRequest;
     onEnterChapter: (session: ChapterSession) => void;
     onBackToMenu: () => void;
+    onStageResume?: (session: ChapterSession) => void;
   }) => {
     harness.loadingRequest = props.request;
     const session: ChapterSession = {
@@ -109,6 +110,7 @@ vi.mock("../features/loading/ChapterLoadingFlow", () => ({
     };
     return (
       <div data-testid="chapter-loading">
+        {props.onStageResume && <button type="button" onClick={() => props.onStageResume?.(session)}>Stub stage resume</button>}
         <button type="button" onClick={() => props.onEnterChapter(session)}>
           Stub enter chapter
         </button>
@@ -216,6 +218,25 @@ describe("App chapter routing", () => {
     expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
     expect(screen.queryByTestId("prologue-page")).toBeNull();
     expect(harness.layerProps?.session.origin).toBe("saved-game");
+  });
+
+  it("reveals the same already-staged room instance when Continue finishes", async () => {
+    window.history.replaceState(null, "", "/");
+    writeV3Save();
+    harness.sessionOrigin = "saved-game";
+    render(<App />);
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: "Stub stage resume" }));
+    const room = await screen.findByTestId("room-v2-stub");
+    const layer = screen.getByTestId("chapter-layer-stub");
+    expect(layer.getAttribute("data-engine-ready")).toBe("false");
+    expect(screen.getByTestId("chapter-loading")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stub enter chapter" }));
+    expect(screen.queryByTestId("chapter-loading")).toBeNull();
+    expect(screen.getByTestId("room-v2-stub")).toBe(room);
+    expect(screen.getByTestId("chapter-layer-stub")).toBe(layer);
+    expect(layer.getAttribute("data-engine-ready")).toBe("true");
   });
 
   it("serves /saigon on the integrated engine by default", async () => {

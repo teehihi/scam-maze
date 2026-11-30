@@ -136,6 +136,28 @@ describe("flags that every branch leaves", () => {
   });
 });
 
+describe("the live draft clock", () => {
+  it("only spends clock minutes actually played and replays the same result", () => {
+    const before = run([START, advance(4)]);
+    const action = { type: "COMPLETE_THESIS_TASK", taskId: "draft.final", usedLiveClock: true } as const;
+    const accepted = step(before, action);
+    expect(accepted.resources.timeMinutes).toBe(before.resources.timeMinutes);
+    expect(accepted.resources.thesisProgress).toBe(before.resources.thesisProgress + 7);
+    expect(accepted.persistent.draftFinished).toBe(true);
+    expect(chapterReducer(accepted, action, S).accepted).toBe(false);
+    const stored = encodeProgress(accepted, null, "start")!;
+    const restored = restoreProgress(stored, S);
+    expect(restored).toMatchObject({ ok: true, state: { resources: accepted.resources, persistent: accepted.persistent } });
+  });
+
+  it("does not apply the live-writing switch to other review tasks or accept it after time is up", () => {
+    const state = run([START]);
+    expect(chapterReducer(state, { type: "COMPLETE_THESIS_TASK", taskId: "not-the-live-draft", usedLiveClock: true }, S).accepted).toBe(false);
+    const expired = { ...state, resources: { ...state.resources, timeMinutes: 0 } };
+    expect(chapterReducer(expired, { type: "COMPLETE_THESIS_TASK", taskId: "draft.final", usedLiveClock: true }, S).accepted).toBe(false);
+  });
+});
+
 describe("the draft deadline", () => {
   it("starts the night of work, costs time and fatigue, and never ends the game", () => {
     const before = run([START, advance(MISSION_01_CONFIG.draftDeadlineMinute - 1)]);

@@ -15,7 +15,7 @@
 // A rejected action returns the same state object, `accepted: false` and a non-empty reason.
 
 import {
-  cashForDeviceAction, hasSaigonDogOutcome, isSaigonDogAmount, SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL, SAIGON_DOG_LEDGER_ID,
+  cashForDeviceAction, isSaigonDogAmount, SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL, SAIGON_DOG_LEDGER_ID,
 } from "./saigonDogLedger";
 import { CHAPTER_1_SCENARIO } from "./chapter1/scenario";
 import {
@@ -55,7 +55,7 @@ import { canRecordDeduction, matchDeduction } from "./deductions";
 import { findSessionInterruptions, simulateThesisSession, THESIS_FOCUS_MODES } from "./thesisSession";
 import { createInitialDeviceItems, deviceItemDef, itemActionDef } from "./device";
 import { WORLD_TAG_PREFIX, createInitialWorld, elapsedMinutes, eventDef, gameplayConfig, responseFor, settleWorld } from "./world";
-import { REST_MODES, effectiveWorkMinutes, restOption, workFatigue } from "./fatigue";
+import { REST_MODES, effectiveWorkMinutes, fatigueLevel, restOption, workFatigue } from "./fatigue";
 import { endConversation, selectOption, startConversation } from "./dialogueEngine";
 import { canDiscover, discover, type DiscoveryTrigger } from "./evidence";
 import {
@@ -123,6 +123,7 @@ export const REASONS = {
   draftAlreadySaved: "This manuscript version is already saved.",
   notEnoughTimeForAction: "There is not enough time left to complete this action.",
   restUnavailable: "Resting is not part of this scenario.",
+  fridgeMealUnavailable: "The fridge meal is only available once when tired.",
   unknownThesisTask: "This thesis task does not exist.",
   thesisTaskDone: "This thesis task is already done.",
   thesisTaskUnavailable: "This thesis task is not available now.",
@@ -233,7 +234,8 @@ export function isCoreAction(value: unknown): value is CoreAction {
     case "RESPOND_EVENT":
       return isShortId(value.eventId) && isShortId(value.response);
     case "COMPLETE_THESIS_TASK":
-      return isShortId(value.taskId) && (value.approachId === undefined || isShortId(value.approachId));
+      return isShortId(value.taskId) && (value.approachId === undefined || isShortId(value.approachId)) &&
+        (value.usedLiveClock === undefined || (value.usedLiveClock === true && value.taskId === "draft.final" && value.approachId === undefined));
     case "OPEN_DEVICE_ITEM":
       return isShortId(value.itemId);
     case "USE_DEVICE_ITEM":
@@ -782,6 +784,8 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       const config = gameplayConfig(scenario).fatigue;
       if (!config.enabled) return reject(REASONS.restUnavailable);
       if (state.resources.timeMinutes <= 0) return reject(REASONS.timeIsUp);
+      const meal = action.mode === "meal";
+      if (meal && (state.world.fridgeMealTaken || fatigueLevel(state.resources.fatigue, config) !== "tired")) return reject(REASONS.fridgeMealUnavailable);
       const option = restOption(action.mode, config);
       const minutes = Math.min(option.minutes, state.resources.timeMinutes);
       const recovery = Math.round((option.recovery * minutes) / option.minutes);
@@ -794,7 +798,9 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
         scenario,
       );
       const slept = (rested.world.sleptMinutes ?? 0) + (action.mode === "sleep" ? minutes : 0);
-      return accept({ ...rested, world: { ...rested.world, sleptMinutes: slept } }, [`${WORLD_TAG_PREFIX}rest:${action.mode}`]);
+      return accept({
+        ...rested, world: { ...rested.world, sleptMinutes: slept, ...(meal ? { fridgeMealTaken: true } : {}) },
+      }, [`${WORLD_TAG_PREFIX}rest:${action.mode}`]);
     }
     case "COMPLETE_THESIS_TASK": {
       if (state.call.current !== null) return reject(REASONS.callInProgress);
@@ -811,8 +817,10 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       // the thesis desk always supplies an explicit approach after the player resolves the review.
       const baseTime = approach?.timeCostMinutes ?? task.timeCostMinutes ?? 0;
       const progressGain = approach?.progressGain ?? task.progressGain;
-      const timeCost = effectiveWorkMinutes(baseTime, state.resources.fatigue, taskConfig.fatigue);
-      if (timeCost > 0 && state.resources.timeMinutes <= 0) return reject(REASONS.timeIsUp);
+      // Live typing already counted normal elapsed time. Do not add a second, invented time block.
+      const liveDraft = action.usedLiveClock === true && task.id === "draft.final";
+      const timeCost = liveDraft ? 0 : effectiveWorkMinutes(baseTime, state.resources.fatigue, taskConfig.fatigue);
+      if ((liveDraft || timeCost > 0) && state.resources.timeMinutes <= 0) return reject(REASONS.timeIsUp);
       if (timeCost > state.resources.timeMinutes) return reject(REASONS.notEnoughTimeForAction);
       let next: ChapterState = { ...state, world: { ...state.world, thesisTasksDone: [...state.world.thesisTasksDone, task.id] } };
       next = applyEffect(next, { kind: "adjustResource", resource: "fatigue", delta: workFatigue(timeCost, taskConfig.fatigue) }, scenario);
@@ -904,7 +912,9 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       if (def === undefined) return reject(REASONS.unknownItemAction);
       const current = state.device.items[itemId];
       if (def.once === true && current.done.includes(def.id)) return reject(REASONS.itemActionDone);
-      if ((!cub && !evaluateConditions(def.visibleWhen, state, scenario)) || !evaluateConditions(def.requires, state, scenario)) {
+      // The physical street driver can take a paying passenger before the scripted
+      // interview window. The older map shortcut is still gated to its story slot.
+      if (!cub && (!evaluateConditions(def.visibleWhen, state, scenario) || !evaluateConditions(def.requires, state, scenario))) {
         return reject(REASONS.itemActionUnavailable);
       }
       const cashCost = def.cashCost ?? 0;
@@ -1105,10 +1115,9 @@ export function chapterReducer(
   }
 
   // An ambient challenge must never run narrative triggers, objectives, endings or
-  // the game clock. Record its one signed settlement in the same replayable ledger.
+  // the game clock. Record each completed chase in the same replayable ledger.
   if (action.type === "RESOLVE_SAIGON_STRAY_DOG") {
     if (state.status !== "playing") return { state, accepted: false, reason: REASONS.notStarted };
-    if (hasSaigonDogOutcome(state)) return { state, accepted: false, reason: REASONS.itemActionDone };
     const escaped = action.outcome === "escaped";
     const settled = recordTransaction(state, scenario, escaped ? SAIGON_DOG_ESCAPED_LABEL : SAIGON_DOG_BITTEN_LABEL,
       escaped ? action.amount : -action.amount, null, null, SAIGON_DOG_LEDGER_ID);

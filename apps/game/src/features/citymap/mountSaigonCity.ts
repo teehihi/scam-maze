@@ -10,9 +10,11 @@ import { mountVinfastShowroom } from "./cityVinfastShowroom";
 import { mountVinfastStaff } from "./cityVinfastStaff";
 import { mountCityShowroom } from "./cityShowroom";
 import { mountCityPetrolimex } from "./cityPetrolimex";
+import { layoutStreetNameSigns, mountStreetNameSigns } from "./cityStreetNameSigns";
 import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
 import { addCityCrosswalkVisuals, extendTrafficGraph, spawnCityVehicles } from "./cityTraffic";
 import { installCityMotoTurnGuard } from "./cityMotoTurnGuard";
+import { installCityTrafficRecovery } from "./cityTrafficRecovery";
 import { addCityPedestrianPopulation, type CityPedestrianPopulation } from "./cityPedestrians";
 import * as THREE from "three";
 import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
@@ -33,6 +35,7 @@ export interface SaigonCityOptions {
   coreBaothu?: boolean;
   coreNoLife?: boolean;
   vehicles?: boolean;
+  recoverAuthoredTraffic?: boolean;
   wildlife?: boolean;
   onCoreError?: (error: unknown) => void;
 }
@@ -69,6 +72,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let riderHelmets: ReturnType<typeof mountCityRiderHelmets> | null = null;
   let restoreLeashCollisions: (() => void) | undefined;
   let restoreMotoTurnGuard: (() => void) | undefined;
+  let restoreTrafficRecovery: (() => void) | undefined;
   let showroom: ReturnType<typeof mountCityShowroom> = null;
   let cityCrosswalks: THREE.Group | null = null;
   let cancelled = false;
@@ -81,9 +85,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     riderHelmets?.dispose();
     vinfast?.dispose();
     vinfastStaff?.dispose();
-    // Wildlife wraps traffic.step after the turn guard; unwind in reverse order.
+    // Wildlife wraps traffic.step after city traffic adapters; unwind in reverse order.
     restoreLeashCollisions?.();
     wildlife?.dispose();
+    restoreTrafficRecovery?.();
     restoreMotoTurnGuard?.();
     cityPopulation?.dispose();
     coreAttachment.dispose();
@@ -226,6 +231,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
 
     // Giao thông thành phố đi vào **cùng** bộ mô phỏng của engine: cùng đèn, cùng luật, cùng
     // hàng đợi ACC/IDM+ — không phải một vòng lặp xe thứ hai.
+    const authoredTrafficEdges = options.recoverAuthoredTraffic ? [...engine.traffic.graph.edges.keys()] : undefined;
     const extension = cityEnabled
       ? extendTrafficGraph(engine.traffic.graph, city, { near: { x: 0, z: -60 }, hasAsphalt: layer.surface?.onSurface, hasSidewalk: layer.surface ? (x,z)=>layer.surface!.onSurface(x,z,"sidewalk") : undefined })
       : {
@@ -305,6 +311,13 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       citySignalSolids.splice(0, citySignalSolids.length, ...safeSignals);
     }
     engine.citySolids.push(...citySignalSolids);
+    const streetNameSigns = cityEnabled && layer.surface
+      ? layoutStreetNameSigns(engine.traffic.graph, extension.intersectionIds, layer.surface, engine.citySolids)
+      : [];
+    if (streetNameSigns.length) {
+      mountStreetNameSigns(root, streetNameSigns, software);
+      engine.citySolids.push(...streetNameSigns.map(sign => sign.footprint));
+    }
     engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
       id: `saigon-city-solid:${index}`,
       x0: solid.x0,
@@ -315,7 +328,15 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     if (extension.crosswalkIds.length) {
       cityCrosswalks = addCityCrosswalkVisuals(root, engine.traffic.graph, extension.crosswalkIds, layer.surface?.onSurface);
     }
-    if (cityEnabled && layer.surface) restoreMotoTurnGuard = installCityMotoTurnGuard(engine.traffic, layer.surface.onSurface);
+    if (cityEnabled && layer.surface) {
+      restoreMotoTurnGuard = installCityMotoTurnGuard(engine.traffic, layer.surface.onSurface);
+      if (options.vehicles !== false) restoreTrafficRecovery = installCityTrafficRecovery(engine.traffic, {
+        generatedEdges: extension.edgeIds,
+        authoredEdges: authoredTrafficEdges,
+        asphalt: layer.surface.onSurface,
+        solids: () => engine.citySolids,
+      });
+    }
     if (cityEnabled) {
       cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, root, {
         software,
@@ -339,7 +360,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         if (presence.resolvePlayerCollision === withLeashes) presence.resolvePlayerCollision = originalCollision;
       };
     }
-    if (citySignals || cityCrosswalks) engine.renderer.shadowMap.needsUpdate = true;
+    if (citySignals || cityCrosswalks || streetNameSigns.length) engine.renderer.shadowMap.needsUpdate = true;
     if (cityEnabled && options.vehicles !== false) {
       riderHelmets = mountCityRiderHelmets(engine.traffic.vehicles);
       void spawnCityVehicles(engine.traffic, extension, root, {
@@ -364,6 +385,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       cityMedianSegments: layer.medianSegments,
       cityMedianLengthM: layer.medianLengthM,
       citySignalPoles: citySignalSolids.length,
+      streetNameSigns: streetNameSigns.length,
       cityRoadEdges: extension.edgeIds.length,
       cityCrosswalks: extension.crosswalkIds.length,
       rejectedUtilitySites: layer.rejectedUtilitySites.length,

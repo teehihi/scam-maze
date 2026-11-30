@@ -353,9 +353,9 @@ describe("way B: verify independently", () => {
     // The history grows with each turn, in order, with the time each turn finished.
     const done = run(OFFICE.slice(1), called);
     const history = contact(done).conversation;
-    expect(history.map((line) => line.speaker)).toEqual(["other", "alex", "alex", "other", "alex", "other"]);
+    expect(history.map((line) => line.speaker)).toEqual(["other", "alex", "other", "alex", "other", "alex", "other"]);
     expect(history.map((line) => line.atMinute)).toEqual([...history.map((line) => line.atMinute)].sort((a, b) => a - b));
-    expect(history[3].text).toContain("We have no such fee");
+    expect(history.find(line => line.key === "contact.training-office/confirm-fee/1")?.text).toContain("We have no such fee");
     expect(done.persistent.schoolAccessVerified).toBe(true);
   });
 

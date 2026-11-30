@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createSuperCubStopDialogue } from "./chapterSuperCubDialogue";
+import { chapterDriverCustomResponse, chapterDriverReplies, createSuperCubStopDialogue, DRIVER_ASK_FARE, DRIVER_TAKE_RIDE } from "./chapterSuperCubDialogue";
+import { resolveStoryNpcDialogue } from "../../../game/narrative/chapter1/storyCast";
 
 describe("Super Cub roadside conversation", () => {
   it("lets the driver speak before presenting a single cash choice", () => {
@@ -27,4 +28,26 @@ describe("Super Cub roadside conversation", () => {
     d.advance();
     expect(d.dialogue?.turn.replies.map((reply) => reply.id)).toEqual(["walk"]);
   });
+});
+
+it("shows three questions once and follows each answer with a real accept or decline instead of another question", () => {
+  const scene = createSuperCubStopDialogue(() => true, () => true, () => true);
+  scene.open();
+  const turn = resolveStoryNpcDialogue("unverified_driver", { elapsedMinutes: 190, thesisProgress: 60, fatigue: 0, money: 2500000, flags: {} });
+  const active = { ...scene.dialogue!, turn };
+  const opening = chapterDriverReplies(active, true);
+  expect(opening.map(({ id }) => id)).toEqual(["driver_ask_app", "driver_ask_plate", DRIVER_ASK_FARE, "driver_wait_bus"]);
+  expect(new Set(opening.slice(0, 3).map(({ response }) => response.vi)).size).toBe(3);
+  const fare = chapterDriverCustomResponse(active, opening[2], 8);
+  expect(fare.currentText.vi).toContain("Sáu chục tiền mặt");
+  expect(fare.currentVoiceId).toBeNull();
+  for (const { id } of opening.slice(0, 3)) {
+    const answered = { ...active, askedReplyIds: [id] };
+    expect(chapterDriverReplies(answered, false).map(({ id }) => id)).toEqual(["driver_wait_bus"]);
+    const choices = chapterDriverReplies(answered, true);
+    expect(choices.map(({ id }) => id)).toEqual([DRIVER_TAKE_RIDE, "driver_wait_bus"]);
+    const accepted = chapterDriverCustomResponse(answered, choices[0], 9);
+    expect(accepted.currentText.vi).toContain("lên xe đi em");
+    expect(chapterDriverReplies(accepted, true)).toEqual([]);
+  }
 });

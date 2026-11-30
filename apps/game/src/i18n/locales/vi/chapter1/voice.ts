@@ -26,7 +26,7 @@ const voice: LocaleShape<typeof en> = {
       exhausted: "Mình đọc đi đọc lại một đoạn mà chẳng hiểu gì nữa.\nChắc mình cần nghỉ một chút.",
       overnight: "Mình đã lỡ hạn hoàn thành bản thảo rồi.\nXem ra đêm nay lại phải thức khuya thôi.",
       // --- Mission 02 "THE RIDE" ---
-      m02Briefed: "Chương 3 xong rồi, nhưng Mục 3.3 vẫn còn thiếu.\nMình cần câu trả lời của Cô Ba: tiểu thương nhận ra biên lai chuyển khoản giả thế nào.",
+      m02Briefed: "Mục 3.3 còn thiếu câu trả lời của Cô Ba.\nTiểu thương nhận ra biên lai chuyển khoản giả bằng cách nào ta?",
       m02Open: "Mười một giờ rồi. Hẹn Cô Ba lúc mười một rưỡi, ở Chợ Lớn.\nBuổi phỏng vấn cuối cùng. Lần này không được trễ.",
       m02Prepare: "Cửa chính văn phòng chợ, không phải trong hẻm.\nMình nên tính trước xem sẽ đi bằng gì.",
       m02DriverOffer: "Sáu mươi nghìn, tiền mặt, muốn dừng đâu cũng được.\nKhông app, không lịch sử chuyến đi... Chẳng ai biết mình đã đi đâu.",

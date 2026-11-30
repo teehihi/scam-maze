@@ -3,9 +3,9 @@
 // (`useMission01Voice`), so they never overlap another Alex line, a call or a recorded street line.
 //
 // Each cue reacts to a moment of the mission that the player reached, read from the chapter state:
-//   briefed        Minh's call after the draft (or his message, when the call was declined): Section 3.3
+//   briefed        Minh's call (or his message, when the call was declined): Section 3.3
 //                  still needs Cô Ba's data
-//   open           Mission 02 opens (Wednesday 11:00 on the story clock), the hour before the interview
+//   open           Travel opens at 11:00 on the story clock, even if the mission was picked up earlier
 //   prepare        the player opens the interview appointment in the calendar, before arriving
 //   driverOffer    the player heard the street driver's cash offer (on the street or on the phone)
 //   routeChecked   the player read the Bus 06 route board and its fare
@@ -27,6 +27,8 @@
 // caption only (silent fallback). The captions are `voice.alex.<cue>` in the chapter1 texts.
 import type { GameLocale } from "@scammaze/shared-types";
 import { MISSION02_VOICE_BASE } from "../../../config/assetPaths";
+import { MISSION_02_CONFIG } from "../../../game/narrative/chapter1/mission02";
+import { evaluateCondition } from "../../../game/narrative/conditions";
 import type { ChapterState } from "../../../game/narrative/types";
 
 export const MISSION02_ALEX_CUES = [
@@ -136,7 +138,10 @@ export function reachedMission02AlexCues(state: ChapterState): Mission02AlexCue[
   const briefed = done(state, "contact.minh", "call") || opened(state, "msg.m02-minh-reminder");
   const reached: Record<Mission02AlexCue, boolean> = {
     m02Briefed: briefed && beforeArrival && !f.interviewCompleted,
-    m02Open: status !== "locked",
+    // This recording starts with “Eleven o'clock”; accepting the mission on Tuesday must not play it.
+    m02Open: status !== "locked" && evaluateCondition(
+      { kind: "elapsedAtLeast", minutes: MISSION_02_CONFIG.travelFromMinute }, state,
+    ),
     m02Prepare: opened(state, "cal.m02-interview") && beforeArrival && !f.interviewCompleted,
     m02DriverOffer: done(state, "map.bus06-stop", "ask-driver") && beforeArrival,
     m02RouteChecked: done(state, "map.bus06-stop", "read-board") && beforeArrival,

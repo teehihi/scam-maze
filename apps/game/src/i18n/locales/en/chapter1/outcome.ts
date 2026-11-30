@@ -56,6 +56,7 @@ const outcome = {
     draftAlreadySaved: "This manuscript version is already saved.",
     notEnoughTimeForAction: "There is not enough time left to complete this action.",
     restUnavailable: "Resting is not part of this scenario.",
+    fridgeMealUnavailable: "That meal is not available right now.",
     unknownThesisTask: "This thesis task does not exist.",
     thesisTaskDone: "This thesis task is already done.",
     thesisTaskUnavailable: "This thesis task is not available now.",

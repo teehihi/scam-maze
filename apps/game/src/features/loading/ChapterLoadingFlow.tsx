@@ -8,6 +8,8 @@ import {
   subscribeRoomPreload,
   type RoomPreloadRequest,
 } from "../chapter1/room/roomPreloader";
+import type { RoomEntryStatus } from "../chapter1/room/RoomChapterPage";
+import { isPlacedPlayerPose } from "../../game/saves/playerPlacement";
 import { LoadingScreen } from "../../components/ui/LoadingScreen";
 import { SceneTransition } from "../../components/ui/SceneTransition";
 import { getChapter } from "../../game/chapters/chapterRegistry";
@@ -41,6 +43,9 @@ interface ChapterLoadingFlowProps {
   hold?: LoadingHold | null;
   /** Direct apartment entry. The one hidden renderer prepared here is adopted by the room page. */
   prepareRoom?: RoomPreloadRequest;
+  /** Continue stages the live page under this curtain and only fades after its saved camera draws. */
+  onStageResume?: (session: ChapterSession | null) => void;
+  resumeStatus?: RoomEntryStatus;
 }
 
 export interface LoadingHold {
@@ -62,6 +67,8 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   deps,
   hold = null,
   prepareRoom,
+  onStageResume,
+  resumeStatus,
 }) => {
   const roomEntry = prepareRoom !== undefined;
   const loadRequest = useMemo<ChapterLoadRequest>(() => roomEntry ? { ...request, entryScene: "room" } : request, [request, roomEntry]);
@@ -70,21 +77,27 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const [leavingToMenu, setLeavingToMenu] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const handedToChapter = useRef(false);
+  const [stagedSession, setStagedSession] = useState<ChapterSession | null>(null);
   const { t } = useTranslation(["loading", "common"]);
   const { t: tChapters } = useTranslation("chapters");
   const locale = useGameLocale();
   const text: LoadingTextContext = { t, locale };
 
   // Presentation-only hold so a fast (cached) load is still readable. Restarts on Retry.
-  const minElapsed = useMinimumDisplayTime(CHAPTER_LOADING_MIN_DISPLAY_MS, attempt);
+  const minElapsed = useMinimumDisplayTime(request.kind === "continue" && onStageResume ? 0 : CHAPTER_LOADING_MIN_DISPLAY_MS, attempt);
 
   const session = snapshot.stage === "ready" ? snapshot.session : null;
   const needsRoom = Boolean(prepareRoom && session && getChapter(session.chapterId)?.gameplayAvailable);
   const roomReady = Boolean(needsRoom && prepareRoom && preloadStatus === "ready" &&
     peekReadyRoom(prepareRoom.quality, prepareRoom.language));
-  const error = snapshot.error ?? (needsRoom && preloadStatus === "failed" ? getRoomPreloadError() : null);
+  const stageResume = request.kind === "continue" && needsRoom && onStageResume !== undefined;
+  const resumeStaged = stageResume && stagedSession === session;
+  const roomPrepared = roomReady || resumeStaged; // the warm slot is consumed when the staged page adopts it.
+  const error = snapshot.error ?? (needsRoom && preloadStatus === "failed" ? getRoomPreloadError() : null) ??
+    (resumeStaged ? resumeStatus?.error ?? null : null);
+  const entryReady = !stageResume || (resumeStaged && resumeStatus?.phase === "ready");
   const visible = shouldShowLoadingScreen({
-    done: session !== null && (!needsRoom || roomReady) && (hold === null || hold.done),
+    done: session !== null && (!needsRoom || roomPrepared) && entryReady && !error && (hold === null || hold.done),
     minElapsed,
     bypassed: leavingToMenu,
   });
@@ -92,6 +105,19 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   useEffect(() => {
     if (needsRoom && prepareRoom && !leavingToMenu) startRoomPreload(prepareRoom);
   }, [needsRoom, prepareRoom, leavingToMenu, attempt]);
+  useEffect(() => {
+    if (!stageResume || !onStageResume || !session || !roomReady || resumeStaged || leavingToMenu) return;
+    setStagedSession(session);
+    onStageResume(session);
+  }, [leavingToMenu, onStageResume, resumeStaged, roomReady, session, stageResume]);
+  useEffect(() => {
+    const pose = session?.restored?.pose;
+    if (stageResume && isPlacedPlayerPose(pose) && pose.placement.space === "saigon") {
+      // Parallel warm-up uses the same module and furniture promise as the actual exterior attach.
+      void import("../chapter1/room/outsideWorld").then(({ prewarmStreetCheckpoint }) => prewarmStreetCheckpoint()).catch(() => {});
+    }
+  }, [session, stageResume]);
+
   // Normal fade hands the prepared renderer to RoomChapterPage. Other unmounts cancel an
   // outstanding build; never tear down a renderer that already belongs to the chapter.
   useEffect(() => () => {
@@ -100,16 +126,20 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
 
   const handleRetry = useCallback(() => {
     if (roomEntry) discardRoomPreload();
+    onStageResume?.(null);
+    setStagedSession(null);
     retry();
     setAttempt((value) => value + 1);
-  }, [retry, roomEntry]);
+  }, [onStageResume, retry, roomEntry]);
 
   // Leaving (Cancel, Escape, Return to menu) skips the hold.
   const handleBack = useCallback(() => {
     cancel();
     if (roomEntry) discardRoomPreload();
+    // A cancelled Continue should fade back to the menu scene, not reveal the unfinished save.
+    onStageResume?.(null);
     setLeavingToMenu(true);
-  }, [cancel, roomEntry]);
+  }, [cancel, onStageResume, roomEntry]);
 
   const handleHidden = useCallback(() => {
     if (leavingToMenu) onBackToMenu();
@@ -138,11 +168,13 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   // With extra work the bar is files first, then the scene; the scene's line is shown once the files are in.
   const progress =
     roomEntry && !error
-      ? roomReady ? 1 : null
+      ? roomPrepared && entryReady ? 1 : null
       : hold === null || error
         ? filesProgress
         : (filesProgress ?? 0) * FILES_SHARE + Math.min(1, Math.max(0, hold.progress)) * (1 - FILES_SHARE);
-  const stageText = needsRoom && !roomReady
+  const stageText = resumeStaged && resumeStatus?.phase === "street"
+    ? t("loading:prologueStreet.world")
+    : needsRoom && (!roomPrepared || !entryReady)
     ? t("loading:prologueHome.stage.build")
     : hold !== null && session !== null && !hold.done ? hold.stage : filesStageText;
 

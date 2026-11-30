@@ -39,6 +39,22 @@ describe("Chapter cash reward presentation", () => {
     expect(amount()).toBe(242_000);
   });
 
+  it("restarts the outline, rolling number and floating reward on a new gain", () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(<ChapterCashBalance cash={500_000}/>);
+    rerender(<ChapterCashBalance cash={630_000}/>);
+    const firstOutline = container.querySelector(".chapter-cash-gain-outline");
+    const firstNumber = screen.getByTestId("chapter-cash-amount");
+    const firstDelta = screen.getByTestId("chapter-cash-gain");
+    rerender(<ChapterCashBalance cash={750_000}/>);
+    expect(firstOutline).not.toBeNull();
+    expect(firstOutline?.isConnected).toBe(false);
+    expect(firstNumber.isConnected).toBe(false);
+    expect(firstDelta.isConnected).toBe(false);
+    expect(container.querySelectorAll(".chapter-cash-gain-outline")).toHaveLength(1);
+    expect(screen.getByTestId("chapter-cash-gain").textContent?.replace(/[^+0-9]/g, "")).toBe("+120000");
+  });
+
   it("keeps the reward text but skips rolling numbers with reduced motion", () => {
     vi.useFakeTimers();
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));

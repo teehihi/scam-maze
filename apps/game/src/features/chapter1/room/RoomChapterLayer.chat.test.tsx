@@ -2,7 +2,7 @@
 // PLATFORM) and the Calls app as real phone calls (Training Office, bank, Financial Supervision
 // Office), through the real phone UI with the real scenario. The core still owns every outcome: a
 // reply or a turn of a call is a scenario action, and opening an app or a chat is not.
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../app/settingsStorage";
 import type { ChapterSession } from "../../../game/chapters/chapterSession";
@@ -15,6 +15,7 @@ import type { SaveGameSource } from "../../../game/saves/saveGame";
 import { applyLocale } from "../../../i18n";
 import type { RoomStoryCommands } from "../../roomv2/game/outside";
 import { passedVoiceCues, reachedVoiceCues } from "../voice/mission01Voice";
+import { ChapterTimeline } from "../world/chapterTimeline";
 import { RoomChapterLayer } from "./RoomChapterLayer";
 import { RoomStoryBridge } from "./roomStoryBridge";
 
@@ -36,6 +37,8 @@ function mountLayer() {
     setCursorMode: vi.fn(),
   } satisfies RoomStoryCommands;
   let store: ChapterStore | null = null;
+  const timeline = new ChapterTimeline();
+  timeline.setHostPaused(true);
   render(
     <RoomChapterLayer
       session={SESSION}
@@ -43,7 +46,7 @@ function mountLayer() {
       bridge={bridge}
       saveSource={SAVE_SOURCE}
       ringSettleMs={0}
-      clockPaused
+      timeline={timeline}
       onStoreReady={(s) => {
         store = s;
       }}
@@ -314,18 +317,22 @@ describe("Calls: contacts, keypad and real calls", () => {
     fireEvent.click(within(phone).getByTestId("contact-call-contact.training-office"));
     const screenEl = within(phone).getByTestId("call-screen");
     expect(screenEl.getAttribute("data-phase")).toBe("ringing");
-    expect(within(phone).getByTestId("call-status").textContent).toContain("Calling Training Office");
+    expect(within(phone).getByTestId("call-status").textContent).toBe("Calling…");
+    expect(within(phone).getByRole("heading", { name: /Training Office/ })).toBeTruthy();
     expect(cues(rig)).not.toContain("verify");
-    const confirm = await within(phone).findByTestId("device-action-contact.training-office-confirm-fee", {}, { timeout: 9000 });
+    const confirm = await screen.findByTestId("device-action-contact.training-office-confirm-fee", {}, { timeout: 9000 });
     expect(screenEl.getAttribute("data-phase")).toBe("connected");
     expect(cues(rig)).toContain("verify");
     expect(within(phone).getByTestId("call-duration").textContent).toMatch(/^\d{2}:\d{2}$/);
     fireEvent.click(confirm);
-    fireEvent.click(await within(phone).findByTestId("device-action-contact.training-office-ask-account", {}, { timeout: 9000 }));
-    await waitFor(() => expect(within(phone).getAllByTestId(/^conversation-line-/)).toHaveLength(6), { timeout: 9000 });
+    fireEvent.click(await screen.findByTestId("device-action-contact.training-office-ask-account", {}, { timeout: 9000 }));
+    await screen.findByTestId("call-caption-contact.training-office/ask-account/1", {}, { timeout: 9000 });
     expect(rig.store().getState().persistent.schoolAccessVerified).toBe(true);
-    // All the turns are done: nothing more to ask, and the call can end.
-    expect(await within(phone).findByTestId("call-no-script", {}, TIMEOUT)).toBeTruthy();
+    // Nothing is written on the glass, and only the current line is subtitled.
+    expect(phone.contains(confirm)).toBe(false);
+    expect(within(phone).queryByTestId("conversation-history")).toBeNull();
+    expect(screen.queryByTestId("call-turns")).toBeNull();
+    expect(screen.getAllByTestId(/^call-caption-/)).toHaveLength(1);
     fireEvent.click(within(phone).getByTestId("call-end"));
     expect(screenEl.getAttribute("data-phase")).toBe("ended");
     expect(within(phone).getByTestId("call-ended-note").textContent).toContain("Training Office");
@@ -365,7 +372,8 @@ describe("Calls: contacts, keypad and real calls", () => {
     expect(within(phone).getByTestId("dial-display").textContent).toBe("0001000200");
     fireEvent.click(within(phone).getByTestId("dial-call"));
     expect(within(phone).getByTestId("call-screen")).toBeTruthy();
-    expect(within(phone).getByTestId("call-status").textContent).toContain("Training Office");
+    expect(within(phone).getByTestId("call-status").textContent).toBe("Calling…");
+    expect(within(phone).getByRole("heading", { name: /Training Office/ })).toBeTruthy();
     expect(rig.store().getState().events.length).toBe(events);
   });
 
@@ -377,12 +385,14 @@ describe("Calls: contacts, keypad and real calls", () => {
     openContacts(phone);
     fireEvent.click(within(phone).getByTestId("device-row-contact.authority"));
     fireEvent.click(within(phone).getByTestId("contact-call-contact.authority"));
-    const ask = await within(phone).findByTestId("device-action-contact.authority-ask-platform", {}, { timeout: 9000 });
-    expect(phone.textContent).toContain("Financial Supervision Office, public information line");
+    const greeting = await screen.findByTestId("call-caption-contact.authority/call/0", {}, TIMEOUT);
+    expect(greeting.textContent).toContain("Financial Supervision Office, public information line");
+    const ask = await screen.findByTestId("device-action-contact.authority-ask-platform", {}, { timeout: 9000 });
+    expect(phone.textContent).not.toContain("public information line");
     expect(phone.textContent).not.toContain("No firm with that name");
     const evidence = rig.store().getState().resources.evidence;
     fireEvent.click(ask);
-    const answer = await within(phone).findByTestId("conversation-line-contact.authority/ask-platform/1", {}, TIMEOUT);
+    const answer = await screen.findByTestId("call-caption-contact.authority/ask-platform/1", {}, TIMEOUT);
     expect(answer.textContent).toContain("No firm with that name is on our public list");
     expect(rig.store().getState().resources.evidence).toBe(evidence + 1);
     fireEvent.click(within(phone).getByTestId("call-end"));
@@ -396,14 +406,16 @@ describe("Calls: contacts, keypad and real calls", () => {
     openContacts(phone);
     fireEvent.click(within(phone).getByTestId("device-row-contact.bank"));
     fireEvent.click(within(phone).getByTestId("contact-call-contact.bank"));
-    const report = await within(phone).findByTestId("device-action-contact.bank-report-fraud", {}, { timeout: 9000 });
-    expect(phone.textContent).toContain("I will never ask for your password");
+    const greeting = await screen.findByTestId("call-caption-contact.bank/call/0", {}, TIMEOUT);
+    expect(greeting.textContent).toContain("I will never ask for your password");
+    const report = await screen.findByTestId("device-action-contact.bank-report-fraud", {}, { timeout: 9000 });
+    expect(phone.textContent).not.toContain("I will never ask for your password");
     expect(rig.store().getState().persistent.bankReported).toBeFalsy();
     fireEvent.click(report);
-    await within(phone).findByTestId("conversation-line-contact.bank/report-fraud/1", {}, TIMEOUT);
+    await screen.findByTestId("call-caption-contact.bank/report-fraud/1", {}, TIMEOUT);
     expect(rig.store().getState().persistent.bankReported).toBe(true);
-    fireEvent.click(await within(phone).findByTestId("device-action-contact.bank-ask-next", {}, TIMEOUT));
-    await within(phone).findByTestId("conversation-line-contact.bank/ask-next/1", {}, TIMEOUT);
+    fireEvent.click(await screen.findByTestId("device-action-contact.bank-ask-next", {}, TIMEOUT));
+    await screen.findByTestId("call-caption-contact.bank/ask-next/1", {}, TIMEOUT);
     fireEvent.click(within(phone).getByTestId("call-end"));
     expect(phone.textContent).not.toMatch(/Northgate/i);
   }, 40_000);

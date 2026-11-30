@@ -134,7 +134,13 @@ const laptop: LocaleShape<typeof en> = {
       heading: "Bản thảo khóa luận",
       reviewRejected: "Bản thảo chưa nhận thay đổi này. Hãy đọc ghi chú dưới nút rồi thử lại.",
       focusLabel: "Tập trung",
+      nap: "Chợp mắt",
+      sleep: "Đi ngủ",
       draft: {
+        sentenceComplete: "Đã gõ xong câu.",
+        saved: "Đã lưu bản nháp.",
+        closeLaptop: "Cất laptop",
+        followTasks: "Bấm T để xem nhiệm vụ tiếp theo. Cất laptop là có thể ra phố.",
         section: "Bản thảo",
         summary: "Gõ 2 câu ngắn của khóa luận trong Chế độ viết. Backspace để sửa lỗi.",
         start: "Bắt đầu gõ",

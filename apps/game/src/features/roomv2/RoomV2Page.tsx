@@ -13,6 +13,8 @@ interface RoomV2PageProps {
   /** For direct entry, fires only after the mounted room has a usable warmed frame. */
   onReady?: (engine: Engine) => void;
   prepareEntry?: boolean;
+  /** An existing App curtain still owns input and audio over this staged renderer. */
+  entryCurtain?: boolean;
   onPreparationError?: (error: unknown) => void;
   /**
    * Part of the story flow: no title card (the room starts at once), no back button or quality
@@ -64,7 +66,7 @@ const SHADOW = { textShadow: "0 1px 6px rgba(0,0,0,.9)" } as const;
  * Prototype route `/roomv2`: the player's apartment, "After the Rain". It is a standalone engine
  * kept apart from the story chapters until it is integrated.
  */
-export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, onReady, prepareEntry = false, onPreparationError, embedded = false, onUI, options, story, overlay, renderPrompt, preloaded, onAdopted, hideCrosshair = false }) => {
+export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, onReady, prepareEntry = false, entryCurtain = false, onPreparationError, embedded = false, onUI, options, story, overlay, renderPrompt, preloaded, onAdopted, hideCrosshair = false }) => {
   const { t } = useTranslation("worlds");
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -88,6 +90,9 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
   onAdoptedRef.current = onAdopted;
   const embeddedRef = useRef(embedded);
   embeddedRef.current = embedded;
+  const entryCurtainRef = useRef(entryCurtain);
+  entryCurtainRef.current = entryCurtain;
+  useEffect(() => { engineRef.current?.coverEntry?.(entryCurtain); }, [entryCurtain]);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -116,6 +121,7 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
           if (prepareEntry) await waitForRoomEntry(engine.warmed, scope.signal);
         }
         if (scope.signal.aborted) return;
+        engine.coverEntry?.(entryCurtainRef.current);
         if (adopt === engine || prepareEntry) engine.goLive();
         if (adopt === engine || (embeddedRef.current && !optionsRef.current?.standby)) engine.begin();
         onReadyRef.current?.(engine);

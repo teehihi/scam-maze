@@ -7,6 +7,7 @@ export interface ChapterBusRideHost {
   chapterSeconds(): number | undefined;
   ridePlayable(): boolean;
   canStartRide(): boolean;
+  isMissionTrip?(): boolean;
   gameSecondsPerRealSecond(): number;
   startRide(): void;
   cancelRide(): void;
@@ -88,7 +89,7 @@ export function installChapterBusRide(route: BusRouteController, host: ChapterBu
         // time already consumed on the bus (including waiting at red) is never charged again.
         const played = (host.chapterSeconds() ?? departure) - departure;
         const remainder = Math.max(0, JOURNEY_SECONDS - Math.max(0, played));
-        if (remainder > 0) host.advanceRide(remainder);
+        if (remainder > 0 && (host.isMissionTrip?.() ?? true)) host.advanceRide(remainder);
         departure = undefined;
         fastForwarding = false;
         break;

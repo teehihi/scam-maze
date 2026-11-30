@@ -56,6 +56,7 @@ const outcome: LocaleShape<typeof en> = {
     draftAlreadySaved: "Phiên bản bản thảo này đã được lưu.",
     notEnoughTimeForAction: "Không còn đủ thời gian để hoàn tất thao tác này.",
     restUnavailable: "Kịch bản này không có phần nghỉ ngơi.",
+    fridgeMealUnavailable: "Lúc này không thể lấy phần đồ ăn đó.",
     unknownThesisTask: "Nhiệm vụ khóa luận này không tồn tại.",
     thesisTaskDone: "Nhiệm vụ khóa luận này đã xong.",
     thesisTaskUnavailable: "Hiện chưa thể làm nhiệm vụ khóa luận này.",

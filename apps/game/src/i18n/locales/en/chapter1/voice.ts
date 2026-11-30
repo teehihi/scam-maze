@@ -28,7 +28,7 @@ const voice = {
       exhausted: "I keep reading the same paragraph over and over.\nI really need some rest.",
       overnight: "I missed the deadline for the draft.\nGuess I'm not getting much sleep tonight.",
       // --- Mission 02 "THE RIDE" (cues in `features/chapter1/voice/mission02AlexVoice.ts`) ---
-      m02Briefed: "Chapter 3 is done, but Section 3.3 still has a gap.\nI need Cô Ba's answer: how shopkeepers spot a fake transfer receipt.",
+      m02Briefed: "I still need Cô Ba's answer for Section 3.3.\nHow do shopkeepers spot a fake transfer receipt?",
       m02Open: "Eleven o'clock. Cô Ba is at half past eleven, in Chợ Lớn.\nMy last interview. I can't be late for this one.",
       m02Prepare: "Main entrance of the market office, not the alley.\nI should decide how I'm getting there before I go.",
       m02DriverOffer: "Sixty thousand, cash, and he'll stop wherever I say.\nNo app, no trip record... Nobody would know where I went.",

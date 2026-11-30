@@ -3,7 +3,7 @@
 // (PhoneScreenHost keeps it mounted across modes).
 //
 // Ringing: avatar, "Incoming call", caller name, number, Decline and Accept.
-// Active: avatar, "Call in progress", caller name, number, mm:ss timer, a row of round buttons
+// Active: caller name, mm:ss timer, a row of round buttons
 // (Mute, Speaker, Replay) with visible labels, and a red End call button.
 // The phone shows no sentences: the caller line, the connecting text and the voice notice live in
 // CallSubtitleOverlay, and player choices live in PlayerChoiceOverlay. The number is plain text
@@ -22,10 +22,10 @@ import {
   VolumeX,
 } from "lucide-react";
 import { usePrefersReducedMotion } from "../../../components/ui/usePrefersReducedMotion";
-import { UI } from "../theme";
 import { PhoneStatusBar } from "./PhoneStatusBar";
 import { formatCallDuration } from "./callTimer";
 import type { PhoneCallView } from "./callDialogueView";
+import { CALL_GLASS_BACKGROUND } from "../phone/calls/callAppearance";
 
 /** Voice state for the active call. */
 export interface CallControlsView {
@@ -166,7 +166,7 @@ export const PhoneCallScreen: React.FC<PhoneCallScreenProps> = ({
       aria-label={t("phone.callPresentation.screenLabel")}
       data-testid={ringing ? "incoming-call-screen" : "call-screen"}
       className={`relative flex h-full w-full flex-col overflow-hidden rounded-[13.7%/6.3%] px-4 pb-6 pt-[15%] text-center text-[#f7f5ff] ${groupGap}`}
-      style={{ background: "linear-gradient(180deg, #1d1a33 0%, #0e0c18 100%)" }}
+      style={{ background: CALL_GLASS_BACKGROUND }}
     >
       {vibrating ? <style>{VIBRATE_KEYFRAMES}</style> : null}
       {/* Dynamic Island: a black pill at the top of the glass (iPhone 17 Pro: 126 x 37 pt on a 402 x 874 pt screen). */}
@@ -237,26 +237,23 @@ export const PhoneCallScreen: React.FC<PhoneCallScreenProps> = ({
         </>
       ) : (
         <>
-          <header className={`flex shrink-0 flex-col items-center ${compact ? "gap-2" : "gap-3"}`}>
-            <div aria-hidden="true">{avatar}</div>
-            <p className={`${STATUS_BASE_CLASS} ${UI.textPositive}`}>{t("phone.call.status")}</p>
-            <div className="min-w-0 max-w-full">
-              <p className={NAME_CLASS}>{view.callerName}</p>
-              <p className={NUMBER_CLASS} dir="ltr" data-testid="call-screen-number">
-                {view.number}
-              </p>
-            </div>
+          <header className="flex shrink-0 flex-col items-center gap-1">
+            <p className="sr-only">{t("phone.call.status")}</p>
             {controls && duration ? (
               <time
                 role="timer"
                 aria-label={t("phone.call.duration")}
                 dateTime={duration.iso}
                 data-testid="call-duration"
-                className="block text-lg tabular-nums text-[#f7f5ff]"
+                className="block text-sm tabular-nums text-[#e1bedf]"
               >
                 {duration.text}
               </time>
             ) : null}
+            <div className="min-w-0 max-w-full">
+              <p className={NAME_CLASS}>{view.callerName}</p>
+              <p className={`${NUMBER_CLASS} sr-only`} dir="ltr" data-testid="call-screen-number">{view.number}</p>
+            </div>
           </header>
 
           <div className="min-h-0 flex-1" />

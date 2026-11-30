@@ -1,4 +1,4 @@
-import { hasSaigonDogOutcome } from "../../../game/narrative/saigonDogLedger";
+import { chapterStreetPeers, isChapterStreetPeer, isChapterStreetPeerReply, STREET_PEER_ITEM } from "../../../game/narrative/chapter1/chapterStreetPeers";
 import { chapterTransit } from "./chapterTransit";
 /**
  * RoomChapterLayer (base): the overlay controller of the Room v2 chapter.
@@ -70,16 +70,17 @@ import { useMission01Voice, type VoiceView } from "../voice/useMission01Voice";
 import type { BrowserState } from "./desktop/browser/browserState";
 import { setLineVoiceHeld } from "../device/lineVoice";
 import { useLineVoiceActive } from "../device/useLineVoice";
-import { effectiveWorkMinutes, fatigueLevel, workSlowdown } from "../../../game/narrative/fatigue";
+import { FRIDGE_MEAL, effectiveWorkMinutes, fatigueLevel, workSlowdown } from "../../../game/narrative/fatigue";
 import { EventArrivalNotice } from "../hud/EventArrivalNotice";
 import { DeviceApp } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
 import { chapterReducer } from "../../../game/narrative/reducer";
 import { isStreetRideRecord, selectDeviceView } from "../../../game/narrative/device";
-import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
+import { STORY_NPC_MAP, type StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import { ThesisPanel, type ThesisPanelProps } from "../world/ThesisPanel";
 import { useWorldClock } from "../world/useWorldClock";
 import { ChapterTimeline } from "../world/chapterTimeline";
+import { MISSION_02_CONFIG } from "../../../game/narrative/chapter1/mission02";
 import { elapsedMinutes, gameplayConfig, selectClosedMissions, selectOpenMissions, selectPendingEvents, selectThesisView } from "../../../game/narrative/world";
 import { CHAPTER_PROTAGONIST, CHAPTER_1_INITIAL_STATE, simulatedClock } from "../../../game/narrative/resources";
 import { setGameClockOverride } from "../../../game/clock/gameClock";
@@ -125,6 +126,8 @@ import {
 } from "./roomPresentation";
 import { RoomCallLayer } from "./RoomCallLayer";
 import { doorForcedOpen } from "./outsideWorld";
+import { RoomCareNotice } from "./RoomCareNotice";
+import { roomCareKey, selectRoomCare } from "./roomCare";
 import { RoomEndingLayer } from "./RoomEndingLayer";
 import { RoomPhoneModelLayer, detectPhoneModelSupport } from "./RoomPhoneModelLayer";
 import type { RoomStoryBridge } from "./roomStoryBridge";
@@ -404,6 +407,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
   const status = useChapterState(store, (state) => state.status);
   const resources = useChapterState(store, (state) => state.resources);
+  const mealTaken = useChapterState(store, (state) => state.world.fridgeMealTaken === true);
+  const gameplay = useMemo(() => gameplayConfig(scenario), [scenario]);
+  const roomCare = selectRoomCare(resources.fatigue, gameplay.fatigue, mealTaken);
+  const currentFatigue = gameplay.fatigue.enabled ? fatigueLevel(resources.fatigue, gameplay.fatigue) : undefined;
 
   // --- Intro --------------------------------------------------------------------------------
   // A restored run that already ended has no intro (the ending and debrief belong to task 10.3).
@@ -463,6 +470,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const [localTimeline] = useState(() => new ChapterTimeline());
   const timeline = providedTimeline ?? localTimeline;
   const inspectingRef = useRef<RoomPropId | null>(null);
+  const [fridgeOpen, setFridgeOpen] = useState(false);
+  const fridgeOpenRef = useRef(false);
   // A call that rings or is active blocks the room like any overlay (its UI is mounted below).
   const callOpen = useChapterState(store, (state) => state.call.status === "ringing" || state.call.status === "active");
   const blocking = extensionBlocking || callOpen;
@@ -518,7 +527,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     scenario,
     sequence: Object.hasOwn(scenario.dialogues, "dlg.intro") ? INTRO_NARRATION : null,
     active: introOpen && introMode === "begin" && engineReady && !callOpen,
-    paused: overlays.length > 0,
+    paused: clockPaused || overlays.length > 0,
     autoAdvance: false,
     settings: {
       soundEnabled: settings.soundEnabled,
@@ -532,14 +541,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     deps: narrationDeps,
   });
   const goToIntroLine = narration.goTo;
-  // The rain and the city are lowered under the intro narration so the voice stays on top (owner).
-  const introNarrating = introOpen && introMode === "begin" && engineReady && !callOpen;
-  useEffect(() => {
-    if (!engineReady) return undefined;
-    bridge.commands?.duckForVoice?.(introNarrating);
-    return () => bridge.commands?.duckForVoice?.(false);
-  }, [bridge, engineReady, introNarrating]);
-
   // --- Alex's Mission 01 voice: one line at a time on the shared engine, once per run, never after a load.
   // The list a device app shows now (an inbox, the bank app): Alex's email and bank lines wait for it.
   const [deviceView, setDeviceView] = useState<VoiceView | null>(null);
@@ -563,6 +564,30 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     callOpen: callOpen || lineVoiceActive || hideHud,
     viewing: deviceView,
   });
+  // One foreground decision for all voice paths: changing speakers must not restore the mix
+  // between an authored call and the player's reply. An inaudible caption alone does not duck.
+  const [endingVoiceAudible, setEndingVoiceAudible] = useState(false);
+  const duckWorld = settings.soundEnabled && !clockPaused && (
+    (callOpen && (settings.sfxVolume > 0 || settings.voiceVolume > 0)) ||
+    narration.snapshot.audible || alexVoice.audible || lineVoiceActive || endingVoiceAudible
+  );
+  useEffect(() => {
+    if (!engineReady) return;
+    bridge.commands?.duckForVoice?.(duckWorld);
+  }, [bridge, engineReady, duckWorld]);
+  const backgroundMusicVolume = settings.soundEnabled && !clockPaused ? settings.musicVolume : 0;
+  useEffect(() => {
+    if (!engineReady) return;
+    bridge.commands?.setBackgroundMusicVolume?.(backgroundMusicVolume);
+  }, [bridge, engineReady, backgroundMusicVolume]);
+  useEffect(() => {
+    if (!engineReady) return;
+    const commands = bridge.commands;
+    return () => {
+      commands?.duckForVoice?.(false);
+      commands?.setBackgroundMusicVolume?.(0);
+    };
+  }, [bridge, engineReady]);
   // --- Port cache (the bridge reads it on every hover frame) --------------------------------
   const cacheRef = useRef<PortCache>(EMPTY_CACHE);
   const latestRef = useRef({ text, scenario, outsideDoor });
@@ -575,6 +600,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     const busy = callInProgress(state);
     const overlayOpen = introOpenRef.current || overlaysRef.current.length > 0 || extensionBlockingRef.current;
     const doorLocked = state.status !== "finished" && !doorForcedOpen() && !(doorOut && !busy && !ringing && !overlayOpen);
+    const careConfig = gameplayConfig(sc).fatigue;
+    const care = selectRoomCare(state.resources.fatigue, careConfig, state.world.fridgeMealTaken === true);
+    const canRecover = careConfig.enabled && state.status === "playing" && state.outcome === null && !busy && !overlayOpen &&
+      state.conversation === null && state.resources.timeMinutes > 0;
     const cache: PortCache = {
       labels: {
         door: doorLocked ? tr("room.prompt.doorLocked") : null,
@@ -588,6 +617,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               { key: "R", label: tr("room.prompt.phoneDecline") },
             ]
           : null,
+        fridge: canRecover && care === "fridge" ? [{ key: "R", label: tr("roomCare.eatAction", { minutes: FRIDGE_MEAL.minutes }) }] : null,
+        bed: canRecover ? [
+          ...(care === "sleep" ? [] : [{ key: "F", label: tr("roomCare.napAction", { minutes: careConfig.nap.minutes }) }]),
+          { key: "R", label: tr("roomCare.sleepAction", { minutes: careConfig.sleep.minutes }) },
+        ] : null,
       },
       inspect: {},
       leave: { phone: !busy && !overlayOpen, laptop: !overlayOpen },
@@ -734,9 +768,26 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           if (objectId && !introOpenRef.current) store.dispatch({ type: "INTERACT_OBJECT", objectId });
         }
       },
+      onFridgeOpen(open) {
+        fridgeOpenRef.current = open;
+        setFridgeOpen(open);
+      },
       onInspectKey(id, key) {
-        if (id !== "phone" || introOpenRef.current) return false;
+        if (introOpenRef.current) return false;
         const state = store.getState();
+        if (id === "bed" || id === "fridge") {
+          if (inspectingRef.current !== id || state.status !== "playing" || cacheRef.current.overlayOpen ||
+              callInProgress(state) || state.conversation !== null) return false;
+          const config = gameplayConfig(latestRef.current.scenario).fatigue;
+          if (!config.enabled) return false;
+          const care = selectRoomCare(state.resources.fatigue, config, state.world.fridgeMealTaken === true);
+          const mode = roomCareKey(id, key.toUpperCase(), care, fridgeOpenRef.current);
+          if (!mode) return false;
+          const result = store.dispatch({ type: "REST", mode });
+          if (result.accepted && mode === "meal") bridge.commands?.setFridgeMealAvailable?.(false);
+          return result.accepted;
+        }
+        if (id !== "phone") return false;
         if (state.call.status !== "ringing") return false;
         const upper = key.toUpperCase();
         if (upper === "F") return store.dispatch({ type: "ANSWER_CALL" }).accepted;
@@ -750,7 +801,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       doorLocked: () => cacheRef.current.doorLocked,
       overlayOpen: () => cacheRef.current.overlayOpen,
       ...chapterTransit(store, scenario, timeline),
-      superCubAvailable: () => !bridge.transitInProgress() && chapterReducer(store.getState(), { type: "USE_DEVICE_ITEM", itemId: "ride.off-platform", actionId: "take-ride" }, scenario).accepted,
+      superCubAvailable: () => cubStart.current === null && !bridge.transitInProgress() && chapterReducer(store.getState(), { type: "ARRIVE_ON_SUPER_CUB", minutesRidden: 58 }, scenario).accepted,
       superCubDepart: () => {
         cubStart.current = store.getState().resources.timeMinutes;
         updateOverlays((stack) => Object.freeze(stack.filter((entry) => entry.kind !== "phone")));
@@ -772,7 +823,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       dogEncounter: {
         available() {
           const state = store.getState();
-          return state.status === "playing" && state.call.current === null && !hasSaigonDogOutcome(state);
+          return state.status === "playing" && state.call.current === null;
         },
         settle(outcome, amount) {
           const before = store.getState().resources.cash;
@@ -781,6 +832,16 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         },
       },
       onStoryStart(npcId) {
+        if (isChapterStreetPeer(npcId)) {
+          const state = store.getState();
+          return {
+            flags: state.persistent,
+            elapsedMinutes: elapsedMinutes(state, scenario),
+            thesisProgress: state.resources.thesisProgress,
+            fatigue: state.resources.fatigue,
+            chapterStreetPeers: chapterStreetPeers(state),
+          };
+        }
         if (npcId === "unverified_driver") {
           if (store.getState().status === "playing") {
             store.dispatch({ type: "USE_DEVICE_ITEM", itemId: "map.bus06-stop", actionId: "ask-driver" });
@@ -788,6 +849,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           return;
         }
         if (npcId !== "interviewee_q5" || store.getState().status !== "playing") return undefined;
+        const atOffice = store.getState();
+        if (elapsedMinutes(atOffice, scenario) < MISSION_02_CONFIG.interviewStartMinute) return { flags: atOffice.persistent };
+        if (!atOffice.persistent.interviewArrived) {
+          store.dispatch({ type: "USE_DEVICE_ITEM", itemId: "travel.coba-office", actionId: "arrive" });
+        }
         const before = store.getState();
         // Late or already-rescheduled visits stay in their own conversation branch; the player's reply
         // is what accepts or starts that interview. A normal on-time visit starts as they walk up.
@@ -801,6 +867,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         return { flags: result.state.persistent };
       },
       onStoryReply(npcId, replyId) {
+        if (isChapterStreetPeer(npcId)) {
+          if (!isChapterStreetPeerReply(npcId, replyId) || store.getState().status !== "playing") return;
+          const result = store.dispatch({ type: "USE_DEVICE_ITEM", itemId: STREET_PEER_ITEM[npcId], actionId: replyId });
+          return result.accepted ? { chapterStreetPeers: chapterStreetPeers(result.state) } : undefined;
+        }
         if (npcId === "unverified_driver") {
           // The street conversation is the physical equivalent of asking the driver at the stop.
           // The authored action is `once`, so repeated replies are harmless.
@@ -923,9 +994,9 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const ringableSelector = useCallback((state: ChapterState) => selectRingableCall(state, scenario), [scenario]);
   const ringable = useChapterState(store, ringableSelector);
   const free = engineReady && !introOpen && overlays.length === 0 && inspecting === null && !blocking;
-  // Writing represents an authored work block. Don't charge its time again while typing.
   const [writingActive, setWritingActive] = useState(false);
-  // --- World clock: progress while playing, not while in menus or authoring a work block. ---
+  // The writing scene represents one in-fiction work session. Its clock advances only when the
+  // two typed sentences auto-complete, not again in the background as the player types.
   // Real play time counts in calls and device apps, but not in menus or during intro/ending.
   const clockInGame = engineReady && !introOpen && !clockPaused && status === "playing" &&
     !writingActive && !extensionBlocking && !overlays.some(({ kind }) => kind === "tasks" || kind === "pause" ||
@@ -956,7 +1027,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const thesisView = useChapterState(store, thesisSelector);
   const openMissionsSelector = useCallback((state: ChapterState) => selectOpenMissions(state, scenario), [scenario]);
   const pendingEvents = useChapterState(store, pendingEventsSelector);
-  const openMissions = useChapterState(store, openMissionsSelector);
+  const allOpenMissions = useChapterState(store, openMissionsSelector);
+  // Final upload is a later step, not a third opening mission before the draft exists.
+  const openMissions = useMemo(() => portalDraftFinished ? allOpenMissions :
+    allOpenMissions.filter((mission) => mission.id !== "m01.final-submission"), [allOpenMissions, portalDraftFinished]);
   const closedMissionsSelector = useCallback((state: ChapterState) => selectClosedMissions(state, scenario), [scenario]);
   const closedMissions = useChapterState(store, closedMissionsSelector);
   // Task mode: the missions have concrete steps (LAST SUBMISSION). Older content keeps the objective tracker.
@@ -976,6 +1050,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, []);
   const baseTrackedMission =
     openMissions.find((mission) => mission.id === trackedMissionId) ??
+    (elapsedMinutes(store.getState(), scenario) >= MISSION_02_CONFIG.travelFromMinute
+      ? openMissions.find((mission) => mission.id === "m02.the-ride" && mission.current !== null) : undefined) ??
     openMissions.find((mission) => !mission.optional && mission.current !== null) ??
     openMissions.find((mission) => mission.current !== null) ??
     openMissions[0] ??
@@ -984,7 +1060,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const trackedMission = baseTrackedMission && pickedStep ? { ...baseTrackedMission, current: pickedStep } : baseTrackedMission;
   // The laptop app of the current step (its icon carries the task marker on the desktop).
   const currentStep = trackedMission?.current ?? null;
-  const laptopTaskAppId = taskMode && currentStep?.target === "laptop" && currentStep.app ? (currentStep.app === "thesis" ? "thesis" : `device-${currentStep.app}`) : null;
+  const cobaAnchor = STORY_NPC_MAP.interviewee_q5.worldAnchor;
+  const visibleRadar = useMemo(() => {
+    if (!outdoors || !outsideRadar) return null;
+    if (roomCare !== null || !cobaAnchor || outsideRadar.dogThreat || trackedMission?.id !== "m02.the-ride" || currentStep?.id !== "arrive") return outsideRadar;
+    return { ...outsideRadar, questPin: { x: cobaAnchor.x, z: cobaAnchor.z, label: "Cô Ba" } };
+  }, [cobaAnchor, currentStep?.id, outdoors, outsideRadar, roomCare, trackedMission?.id]);
+  const laptopTaskAppId = taskMode && currentStep?.target === "laptop" && currentStep.app ? (currentStep.app === "browser" ? BROWSER_APP_ID : currentStep.app === "thesis" ? "thesis" : `device-${currentStep.app}`) : null;
   const seenEventsRef = useRef<Set<string> | null>(null);
   if (seenEventsRef.current === null) seenEventsRef.current = new Set(pendingEvents.map((event) => event.id));
   const arrivalCounterRef = useRef(0);
@@ -1030,8 +1112,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [arrivedItems, scenario]);
   const dismissArrival = useCallback(() => setArrival(null), []);
 
-  // --- From Mission 01 to Mission 02: the draft is saved, then Minh calls ----------------------
-  // No "mission complete" screen: a small notice that the draft is saved, then the phone rings.
+  // The draft notice and Minh's independent appointment call share one quiet notification slot.
   const draftDone = useChapterState(store, (state) => state.world.thesisTasksDone.includes(DRAFT_TASK_ID));
   const draftDoneSeenRef = useRef(draftDone);
   const [progressNoticeKey, setProgressNoticeKey] = useState<number | null>(null);
@@ -1041,7 +1122,12 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [draftDone]);
   const dismissProgressNotice = useCallback(() => setProgressNoticeKey(null), []);
   const thesisPercent = useChapterState(store, (state) => state.resources.thesisProgress);
-  const incoming = useIncomingCall({ store, scenario, enabled: taskMode && !introOpen && !callOpen });
+  const incoming = useIncomingCall({
+    store, scenario,
+    enabled: taskMode && engineReady && !introOpen && !callOpen,
+    // The queued briefing may ring as soon as Alex is free, but never takes over another call/app.
+    allowStart: overlays.length === 0,
+  });
   const incomingCaller = incoming.callerId === null ? null : (phoneDevice.apps.contacts.find((item) => item.id === incoming.callerId) ?? null);
   const incomingRinging = incoming.phase === "ringing" && incomingCaller !== null;
   // The phone vibrates and rings while the call is waiting to be picked up.
@@ -1056,7 +1142,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [incoming.callerId, store]);
   const [missedNoticeSeen, setMissedNoticeSeen] = useState<string | null>(null);
   const dismissMissedNotice = useCallback(() => setMissedNoticeSeen(incoming.callerId), [incoming.callerId]);
-  const gameplay = gameplayConfig(scenario);
   // The parked story ("The Urgent Call") has laptop device actions and its own fixed room clock.
   const legacyLaptop = Object.keys(scenario.deviceActions).length > 0;
   const storyClockOn = gameplay.clockRuns || !legacyLaptop;
@@ -1071,6 +1156,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       fatigue: narrativeState.resources.fatigue,
       money: narrativeState.resources.cash,
       flags: narrativeState.persistent,
+      chapterStreetPeers: chapterStreetPeers(narrativeState),
     });
   }, [
     onStoryContext,
@@ -1079,6 +1165,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     narrativeState.resources.fatigue,
     narrativeState.resources.cash,
     narrativeState.persistent,
+    narrativeState.device.items["contact.minh"]?.done,
+    narrativeState.device.items["msg.easy-money"]?.done,
+    narrativeState.device.items[STREET_PEER_ITEM.minh]?.done,
+    narrativeState.device.items[STREET_PEER_ITEM.linh]?.done,
   ]);
   const clockMinuteOfDay = useChapterState(store, (state) => {
     const clock = simulatedClock(state.resources.timeMinutes);
@@ -1174,9 +1264,9 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     if (introOpenRef.current || store.getState().status !== "playing") return;
     const stack = overlaysRef.current;
     if (stack.length === 0) {
-      if (openOverlay({ kind: "tasks" })) setTasksSeen(new Set(selectOpenMissions(store.getState(), scenario).map((mission) => mission.id)));
+      if (openOverlay({ kind: "tasks" })) setTasksSeen(new Set(openMissions.map((mission) => mission.id)));
     } else if (top(stack)?.kind === "tasks") closeTop();
-  }, [closeTop, openOverlay, scenario, store]);
+  }, [closeTop, openMissions, openOverlay, store]);
   useEffect(() => {
     // Capture phase: the layer sees Escape before the laptop overlay's own handler and before the
     // engine, and stops it, so one press closes exactly one overlay.
@@ -1266,7 +1356,9 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   // The laptop is a focused desktop surface: suppress the room HUD while it is open, and let
   // LaptopDesktop provide its own clock and controls. The carried phone remains a separate overlay.
   const hudWithPhone = taskMode && !callFocused && overlays.length === 1 && overlays[0].kind === "phone";
-  const trackerHidden = !hudWithPhone && (callFocused || uiMode === "investigation" || overlays.length > 0);
+  const careInInspect = roomCare !== null && overlays.length === 0 && !callFocused &&
+    (inspecting === "fridge" || inspecting === "bed");
+  const trackerHidden = !hudWithPhone && (callFocused || (uiMode === "investigation" && !careInInspect) || overlays.length > 0);
 
   const { toast, notice, announcements, completed, dismissToast, dismissNotice } = useHudNotices(store);
   // Open missions show the objective of their current path next to the authored objectives.
@@ -1386,6 +1478,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         <ThesisWindow
           {...thesisProps}
           onWork={(minutes) => store.dispatch({ type: "WORK_ON_THESIS", minutes }).accepted}
+          singleDraft
+          onCloseLaptop={closeLaptop}
           quality={thesisView.quality}
           draftDeadlineMinutesLeft={draftDeadlineMinutesLeft}
           distractions={thesisDistractions}
@@ -1417,7 +1511,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               <LaptopDesktop
                 apps={laptopTabs}
                 onClose={closeLaptop}
-                clockText={storyClockOn ? clockText : undefined}
+                hideClock
                 initialState={desktopUiRef.current}
                 onStateChange={handleDesktopState}
                 registerEscape={registerLaptopEscape}
@@ -1451,6 +1545,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             browserState={phoneBrowserRef.current}
             onBrowserState={handlePhoneBrowser}
             onClose={closePhone}
+            callSettings={{ soundEnabled: settings.soundEnabled && settings.voiceVolume > 0,
+              subtitlesEnabled: settings.subtitlesEnabled, englishVoiceFallback: settings.englishVoiceFallback, paused: clockPaused }}
             held={phoneCarried ? { screenSink: callSink, mode: modelAllowed ? "model" : "fallback" } : undefined}
             incomingCall={incomingRinging && incomingCaller ? { caller: incomingCaller, onAccept: incoming.answer, onDecline: declineIncoming } : undefined}
           />
@@ -1530,9 +1626,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   // onto Saigon streets, no overlay, call or inspect pose). The phone is already in Alex's hand during
   // the task flow, so never leave a route marker at its old nightstand position. The tracker still
   // names the phone step; only the stale world-space guide is hidden.
-  const currentMarkerTarget = trackedMission?.current?.target ?? null;
+  const showRoomCare = !showDogTask && roomCare !== null;
+  const currentMarkerTarget = showRoomCare ? roomCare === "fridge" ? "fridge" : "bed" : trackedMission?.current?.target ?? null;
   const markerTarget =
-    taskMode && hudVisible && !outdoors && !trackerHidden && inspecting === null && !(phoneCarried && currentMarkerTarget === "phone")
+    (taskMode || showRoomCare) && hudVisible && !outdoors && !trackerHidden && inspecting === null && !(phoneCarried && currentMarkerTarget === "phone")
       ? currentMarkerTarget
       : null;
   // The marker moves itself (DOM writes per frame); the layer only keeps the whole-metre distance for the tracker.
@@ -1570,8 +1667,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     [bridge],
   );
 
-  const currentFatigue = fatigueOn ? fatigueLevel(resources.fatigue, gameplay.fatigue) : undefined;
   const chipRailCalm = !callFocused && phoneUnread === 0 && overlays.length === 0;
+  useEffect(() => {
+    if (engineReady) bridge.commands?.setFridgeMealAvailable?.(!mealTaken);
+  }, [bridge, engineReady, mealTaken, roomCare, locale]);
 
   return (
     <ScreenQuadContext.Provider value={screenSource}>
@@ -1622,11 +1721,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               <ChapterStatusCluster
                 resources={resources}
                 fatigueLevel={currentFatigue}
-                outsideRadar={outdoors ? outsideRadar : null}
+                outsideRadar={visibleRadar}
                 mapCorner={<ChapterTaskButton unseen={tasksUnseen || pendingEvents.length > 0} onOpen={toggleTasks} onHoverSound={onHoverSound} />}
               />
               {/* Keep the story tracker mounted so returning from a side challenge does not mark it as new. */}
-              <div hidden={showDogTask} className={showDogTask ? undefined : "contents"}>
+              <div hidden={showDogTask || showRoomCare} className={showDogTask || showRoomCare ? undefined : "contents"}>
                 {taskMode && trackedMission ? (
                   <TaskTracker
                     mission={trackedMission}
@@ -1645,10 +1744,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                   />
                 )}
               </div>
+              {showRoomCare && roomCare && <RoomCareNotice care={roomCare} outdoors={outdoors} fridgeOpen={fridgeOpen} />}
               {showDogTask && outsideDog && (
                 <aside
                   data-testid="saigon-dog-notice"
-                  data-phase={outsideDog.marker ? "chasing" : outsideDog.result?.outcome}
+                  data-phase={outsideDog.marker ? outsideDog.headStart ? "head-start" : "chasing" : outsideDog.result?.outcome}
                   aria-live="polite"
                   className={`max-w-[min(22rem,64vw)] font-menu leading-snug ${SHADOW}`}
                 >
@@ -1657,9 +1757,14 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                     {text("dogEncounter.missionTitle")}
                   </h2>
                   <p className="mt-1.5 text-lg font-semibold uppercase leading-tight text-[#fff7eb]">
-                    {outsideDog.marker ? text("dogEncounter.warning") : text(outsideDog.result?.outcome === "escaped" ? "dogEncounter.escaped" : "dogEncounter.bitten", {
-                      amount: formatNumber(locale, outsideDog.result?.amount ?? 0),
-                    })}
+                    {outsideDog.marker
+                      ? text(outsideDog.headStart ? "dogEncounter.headStart" : "dogEncounter.warning")
+                      : text(
+                          outsideDog.result?.outcome === "escaped"
+                            ? outsideDog.result.amount > 0 ? "dogEncounter.escaped" : "dogEncounter.retryEscaped"
+                            : (outsideDog.result?.amount ?? 0) > 0 ? "dogEncounter.bitten" : "dogEncounter.retryBitten",
+                          { amount: formatNumber(locale, outsideDog.result?.amount ?? 0) },
+                        )}
                   </p>
                   {outsideDog.marker && <p className="mt-1 text-sm text-zinc-300">{text("dogEncounter.escapeHint")}</p>}
                 </aside>
@@ -1832,7 +1937,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             store={store}
             scenario={scenario}
             settings={settings}
-            paused={overlays.length > 0}
+            paused={clockPaused || overlays.length > 0}
             modelAllowed={modelAllowed}
             screenSink={callSink}
             engine={engine}
@@ -1853,6 +1958,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             free={free && !callOpen}
             decideRequest={decideRequest}
             narrationDeps={narrationDeps}
+            narrationPaused={clockPaused}
+            onVoiceAudible={setEndingVoiceAudible}
             saveSource={saveSource}
             onReturnToMenu={onReturnToMenu}
           />

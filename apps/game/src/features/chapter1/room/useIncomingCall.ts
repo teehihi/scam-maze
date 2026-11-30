@@ -9,7 +9,7 @@ import type { ScenarioDefinition } from "../../../game/narrative/types";
 import { useChapterState } from "../useChapterState";
 import { pendingIncomingCaller } from "./incomingCall";
 
-/** Pause between the moment the caller becomes pending and the first ring (the "draft saved" notice shows first). */
+/** Short natural pause between entering play and the first incoming ring. */
 export const INCOMING_RING_DELAY_MS = 2500;
 /** How long the phone rings before the call counts as missed. */
 export const INCOMING_RING_TIMEOUT_MS = 30_000;
@@ -28,10 +28,12 @@ export function useIncomingCall(options: {
   scenario: ScenarioDefinition;
   /** False while the phone cannot ring (the intro, a story call in progress). Ringing waits. */
   enabled: boolean;
+  /** A waiting call won't interrupt a device app; an already ringing call stays answerable. */
+  allowStart?: boolean;
   delayMs?: number;
   timeoutMs?: number;
 }): IncomingCallState {
-  const { store, scenario, enabled, delayMs = INCOMING_RING_DELAY_MS, timeoutMs = INCOMING_RING_TIMEOUT_MS } = options;
+  const { store, scenario, enabled, allowStart = true, delayMs = INCOMING_RING_DELAY_MS, timeoutMs = INCOMING_RING_TIMEOUT_MS } = options;
   const callerId = useChapterState(store, (state) => pendingIncomingCaller(state, scenario));
   const [phase, setPhase] = useState<IncomingCallPhase>("idle");
   const [phaseOf, setPhaseOf] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function useIncomingCall(options: {
   useEffect(() => {
     if (callerId === null || !enabled) return undefined;
     if (phase === "waiting") {
+      if (!allowStart) return undefined;
       const id = window.setTimeout(() => setPhase("ringing"), delayMs);
       return () => window.clearTimeout(id);
     }
@@ -53,7 +56,7 @@ export function useIncomingCall(options: {
       return () => window.clearTimeout(id);
     }
     return undefined;
-  }, [callerId, enabled, phase, delayMs, timeoutMs]);
+  }, [callerId, enabled, allowStart, phase, delayMs, timeoutMs]);
 
   const answer = useCallback(() => setPhase((current) => (current === "ringing" ? "answered" : current)), []);
   // While ringing is not allowed (a story call, the intro) the phone does not ring; it resumes after.

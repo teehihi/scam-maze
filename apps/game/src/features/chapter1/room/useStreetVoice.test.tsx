@@ -1,13 +1,11 @@
-// The street voice of a Mission 02 conversation: after a reply, Alex says the reply he picked and
-// the NPC answers when he has finished, on the one line channel (never together). An unrecorded or
-// failing reply clip leaves only the written echo, and the NPC answers at once.
+// The player picks Alex's reply as text. Only the NPC can play voice during the street exchange.
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lineVoiceKey, setLineAudioFactoryForTests, type LineAudio } from "../device/lineVoice";
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
 import { useStreetVoice } from "./useOutsideWorld";
 
-// Every voice ID is "recorded" here, so the order of the two clips can be observed.
+// Every voice ID is "recorded" here, so an unwanted request for Alex's reply would be observable.
 vi.mock("../voice/mission02Voice", () => ({
   mission02VoiceUrl: (voiceId: string | null | undefined) => (voiceId ? `/clip/${voiceId}.mp3` : null),
 }));
@@ -37,8 +35,8 @@ const created: FakeAudio[] = [];
 const flush = async () => {
   for (let i = 0; i < 6; i += 1) await act(async () => void (await Promise.resolve()));
 };
-const dialogue = (replyVoiceId: string | null): ActiveStoryNpcDialogue =>
-  ({ lineKey: 7, currentVoiceId: "npc.answer", lastPlayerReplyVoiceId: replyVoiceId }) as unknown as ActiveStoryNpcDialogue;
+const dialogue = (replyVoiceId: string | null, npcVoiceId: string | null = "npc.answer"): ActiveStoryNpcDialogue =>
+  ({ lineKey: 7, currentVoiceId: npcVoiceId, lastPlayerReplyVoiceId: replyVoiceId }) as unknown as ActiveStoryNpcDialogue;
 const ready = async (index: number) => {
   await flush();
   await act(async () => created[index].fire("canplay"));
@@ -58,17 +56,11 @@ function setup() {
 afterEach(() => setLineAudioFactoryForTests(null));
 
 describe("street voice after a reply", () => {
-  it("plays Alex's reply first and the NPC's answer only after it ends", async () => {
+  it("plays the NPC at once without playing or fetching Alex's recorded reply", async () => {
     setup();
     renderHook(() => useStreetVoice(dialogue("m02.coba.interview.process.alex"), null, "en", { soundEnabled: true, englishFallback: false }));
     await ready(0);
-    expect(created.map((audio) => audio.src)).toEqual(["/clip/m02.coba.interview.process.alex.mp3"]);
-    expect(lineVoiceKey()).toBe("street-line:7:alex");
-    // Alex is still speaking: the answer has not started.
-    expect(created).toHaveLength(1);
-    await act(async () => created[0].fire("ended"));
-    await ready(1);
-    expect(created.map((audio) => audio.src)).toEqual(["/clip/m02.coba.interview.process.alex.mp3", "/clip/npc.answer.mp3"]);
+    expect(created.map((audio) => audio.src)).toEqual(["/clip/npc.answer.mp3"]);
     expect(lineVoiceKey()).toBe("street-line:7");
   });
 
@@ -80,16 +72,14 @@ describe("street voice after a reply", () => {
     expect(lineVoiceKey()).toBe("street-line:7");
   });
 
-  it("lets the NPC answer when Alex's clip cannot load", async () => {
+  it("does not play Alex as a fallback when the NPC answer has no voice", async () => {
     setup();
-    renderHook(() => useStreetVoice(dialogue("m02.driver.driver_ask_app.alex"), null, "en", { soundEnabled: true, englishFallback: false }));
+    renderHook(() => useStreetVoice(dialogue("m02.driver.driver_ask_app.alex", null), null, "en", { soundEnabled: true, englishFallback: false }));
     await flush();
-    await act(async () => created[0].fire("error"));
-    await ready(1);
-    expect(created.map((audio) => audio.src)).toEqual(["/clip/m02.driver.driver_ask_app.alex.mp3", "/clip/npc.answer.mp3"]);
+    expect(created).toHaveLength(0);
   });
 
-  it("stops both when the conversation moves on, so no answer starts late", async () => {
+  it("stops the NPC voice when the conversation moves on", async () => {
     setup();
     const view = renderHook(() => useStreetVoice(dialogue("m02.coba.after.thanks.alex"), null, "en", { soundEnabled: true, englishFallback: false }));
     await ready(0);

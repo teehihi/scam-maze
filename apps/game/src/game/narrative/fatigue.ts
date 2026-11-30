@@ -51,8 +51,9 @@ export const DEFAULT_FATIGUE_CONFIG: FatigueConfig = {
 };
 
 export type FatigueLevel = "rested" | "tired" | "exhausted";
-export type RestMode = "nap" | "sleep";
-export const REST_MODES: readonly RestMode[] = ["nap", "sleep"];
+export type RestMode = "nap" | "sleep" | "meal";
+export const FRIDGE_MEAL: Readonly<RestOption> = { minutes: 15, recovery: 22 };
+export const REST_MODES: readonly RestMode[] = ["nap", "sleep", "meal"];
 
 export function fatigueLevel(value: number, config: FatigueConfig): FatigueLevel {
   if (value >= config.exhaustedAt) return "exhausted";
@@ -80,5 +81,5 @@ export function workFatigue(minutes: number, config: FatigueConfig): number {
 }
 
 export function restOption(mode: RestMode, config: FatigueConfig): RestOption {
-  return mode === "sleep" ? config.sleep : config.nap;
+  return mode === "meal" ? FRIDGE_MEAL : mode === "sleep" ? config.sleep : config.nap;
 }

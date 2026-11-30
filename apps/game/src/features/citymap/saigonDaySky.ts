@@ -1,20 +1,89 @@
 import * as THREE from "three";
 
-export const SAIGON_DAY_SKY_URL = "/assets/saigon/textures/hcm-day-sky.webp";
+export const SAIGON_DAY_SKY_URL = "/assets/saigon/textures/hcm-day-sky-photographic.webp";
+/** Layer altitudes and horizontal winds in scene meters, using real elapsed seconds. */
+export const SAIGON_FAR_CLOUD_HEIGHT_M = 2150;
+export const SAIGON_NEAR_CLOUD_HEIGHT_M = 740;
+const AZIMUTH_OVERLAP = .105;
+
+const photoSkySampler = /* glsl */ `
+  uniform sampler2D uSaigonDaySky;
+  uniform float uSaigonDaySkyReady;
+
+  // Clear-sky colors sampled from open blue patches of the approved reference.
+  // They vary by altitude only, so blowing clouds cannot drag the blue gradient.
+  vec3 saigonClearBlue(float height) {
+    vec3 humidHorizon = vec3(0.480, 0.602, 0.740);
+    vec3 openBlue = vec3(0.289, 0.455, 0.655);
+    vec3 overhead = vec3(0.206, 0.350, 0.536);
+    if (height < 0.50) return mix(humidHorizon, openBlue, height * 2.0);
+    return mix(openBlue, overhead, (height - 0.50) * 2.0);
+  }
+
+  // Separate the photo's luminance and color detail from the open blue. Matte feathering
+  // keeps wispy edges and the gray undersides, without carrying rectangular blue patches.
+  vec4 saigonCloudMatte(float x, float v, float nearLayer) {
+    vec3 reference = texture2D(uSaigonDaySky, vec2(x, v)).rgb;
+    vec3 clear = saigonClearBlue(v);
+    float relativeBlue = clamp((reference.b - reference.r) / max(0.12, reference.b), 0.0, 1.0);
+    float openBlue = (clear.b - clear.r) / clear.b;
+    float opacity = 1.0 - smoothstep(openBlue * 0.37, openBlue * 0.86, relativeBlue);
+    // The large upper-left mass and a few large puffs belong closer than the low wisps.
+    float mainMass = (1.0 - smoothstep(0.12, 0.30, abs(x - 0.10))) * smoothstep(0.40, 0.71, v);
+    float separatePuffs = (1.0 - smoothstep(0.04, 0.23, abs(x - 0.77)))
+      * smoothstep(0.39, 0.61, v) * (1.0 - smoothstep(0.69, 0.94, v));
+    float closer = max(mainMass, 0.53 * separatePuffs);
+    float part = opacity * mix(1.0 - closer, closer, nearLayer);
+    return vec4((reference - clear) * part, part);
+  }
+
+  vec4 sampleSaigonCloudLayer(float azimuth, float v, float nearLayer) {
+    const float overlap = ${AZIMUTH_OVERLAP};
+    const float period = 1.0 - overlap;
+    float x = fract(azimuth) * period;
+    vec4 incoming = saigonCloudMatte(x, v, nearLayer);
+    if (x >= overlap) return incoming;
+    vec4 outgoing = saigonCloudMatte(x + period, v, nearLayer);
+    return mix(outgoing, incoming, smoothstep(0.0, overlap, x));
+  }
+
+  // Intersect the camera ray with a horizontal cloud layer, then trace the sampled
+  // point back against that layer's wind. Clouds pass across the sky in world space;
+  // the panorama is only a lookup for appearance, not a rotating coordinate system.
+  vec2 saigonWindProjectedCloudUV(vec3 direction, float height, vec2 wind, float elapsed, float shearMeters) {
+    vec2 point = direction.xz * (height / max(direction.y, 0.002));
+    vec2 advected = point - wind * elapsed;
+    vec2 flowPhase = advected / 410.0;
+    // Gentle horizontal shear in the field, not an oscillation of the whole cloud bank.
+    advected += shearMeters * (
+      sin(flowPhase.yx * vec2(1.29, 0.91) + elapsed * vec2(0.017, -0.023))
+      - sin(flowPhase.yx * vec2(1.29, 0.91)));
+    vec3 sampleDirection = normalize(vec3(advected.x, height, advected.y));
+    float u = atan(sampleDirection.z, sampleDirection.x) / 6.2831853 + 0.43;
+    float v = 0.035 + 0.93 * asin(clamp(sampleDirection.y, 0.0, 1.0)) / 1.5707963;
+    return vec2(u, v);
+  }
+`;
 
 const dayTextureShader = /* glsl */ `
-  float photoDay = (1.0 - smoothstep(0.09, 0.4, uNight)) * smoothstep(0.06, 0.36, uSunDir.y);
-  if (photoDay > 0.001 && d.y > -0.035) {
-    float panoU = atan(d.z, d.x) / 6.2831853 + 0.32 + uTime * 0.000016;
-    float panoV = clamp(0.615 + asin(clamp(d.y, 0.0, 1.0)) * 0.276, 0.002, 0.998);
-    vec3 humidSky = texture2D(uSaigonDaySky, vec2(panoU, panoV)).rgb;
-    float lum=dot(humidSky,vec3(.2126,.7152,.0722));
-    vec3 clearer=vec3(lum)+(humidSky-vec3(lum))*1.30;
-    clearer=clamp((clearer-0.48)*1.12+0.50,0.0,1.0);
-    humidSky = mix(clearer, humidSky * vec3(0.68, 0.72, 0.77), uRain * 0.73);
-    float horizonBlend = smoothstep(-0.035, 0.078, d.y);
-    float sunClear = 1.0 - smoothstep(0.991, 0.9988, sunDot);
-    col = mix(col, humidSky, photoDay * horizonBlend * sunClear * uSaigonDaySkyReady * 0.95);
+  float photoDay = (1.0 - smoothstep(0.09, 0.4, uNight))
+    * smoothstep(0.12, 0.42, uSunDir.y)
+    * (1.0 - smoothstep(0.0, 0.17, uRain))
+    * (1.0 - smoothstep(0.44, 0.68, uCloudCover));
+  if (photoDay * uSaigonDaySkyReady > 0.001 && d.y > -0.02) {
+    float altitude = asin(clamp(d.y, 0.0, 1.0)) / 1.5707963;
+    float panoV = 0.035 + 0.93 * altitude;
+    vec2 farUV = saigonWindProjectedCloudUV(d, ${SAIGON_FAR_CLOUD_HEIGHT_M.toFixed(1)}, vec2(2.7, 0.94), uTime, 10.0);
+    vec2 nearUV = saigonWindProjectedCloudUV(d, ${SAIGON_NEAR_CLOUD_HEIGHT_M.toFixed(1)}, vec2(1.9, 0.88), uTime, 16.0);
+    vec4 farCloud = sampleSaigonCloudLayer(farUV.x, farUV.y, 0.0);
+    vec4 nearCloud = sampleSaigonCloudLayer(nearUV.x, nearUV.y, 1.0);
+    float overlapCloud = max(0.0, farCloud.a + nearCloud.a - 1.0);
+    vec3 blue = saigonClearBlue(panoV);
+    vec3 photoSky = clamp(blue + farCloud.rgb * (1.0 - overlapCloud) + nearCloud.rgb, 0.0, 1.0);
+    // The dome's projection pinches at the very top. Fade just the clouds into continuous blue.
+    photoSky = mix(photoSky, blue, smoothstep(0.982, 0.9999, d.y));
+    float horizonBlend = smoothstep(-0.02, 0.065, d.y);
+    col = mix(col, photoSky, photoDay * horizonBlend * uSaigonDaySkyReady);
   }
 `;
 
@@ -34,12 +103,15 @@ export function installSaigonDaySky(skyMesh: THREE.Mesh, loader = new THREE.Text
   }, undefined, () => { ready.value = 0; });
   // The original dome writes display colour directly; keep the baked photographic values.
   image.colorSpace = THREE.NoColorSpace;
-  image.wrapS = THREE.RepeatWrapping;
+  image.wrapS = THREE.ClampToEdgeWrapping;
+  // Avoid inaccurate mip derivatives where yaw wraps across 0/360°.
+  image.generateMipmaps = false;
+  image.minFilter = THREE.LinearFilter;
   sky.uniforms = {
     ...original.uniforms, // retain references to live sun, weather and night states
     uSaigonDaySky: { value: image }, uSaigonDaySkyReady: ready,
   };
-  sky.fragmentShader = "uniform sampler2D uSaigonDaySky;\nuniform float uSaigonDaySkyReady;\n" +
+  sky.fragmentShader = photoSkySampler +
     original.fragmentShader.replace(output, dayTextureShader + output);
   skyMesh.material = sky;
 

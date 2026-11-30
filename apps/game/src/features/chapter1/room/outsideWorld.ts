@@ -9,8 +9,12 @@
 import { installChapterBusRide, type ChapterBusRideHost } from "./chapterBusRide";
 import { mountChapterBusStopDisplays } from "./chapterBusStopDisplay";
 import { mountChapterSuperCub } from "./chapterSuperCub";
+import { chapterDriverCustomResponse, chapterDriverReplies, DRIVER_ASK_FARE, DRIVER_BOARD_LINE_SECONDS, DRIVER_TAKE_RIDE } from "./chapterSuperCubDialogue";
+import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
+import { ROUTE } from "../../testbus/openworld/simulation/transit";
 import type { RoomStoryBridge } from "./roomStoryBridge";
 import { bindChapterTrafficClock } from "./chapterTrafficClock";
+import { bindStreetAmbience, bindStreetIdleCamera, hasWalkingInput } from "./chapterStreetPresentation";
 import type { PlacedPlayerPose } from "../../../game/saves/playerPlacement";
 import { i18n } from "../../../i18n";
 import type { ChapterTimeline } from "../world/chapterTimeline";
@@ -60,25 +64,51 @@ export function doorForcedOpen(): boolean {
   }
 }
 
+let checkpointFurniture: Promise<void> | undefined;
+const loadCheckpointFurniture = () => checkpointFurniture ??= loadStreetFurniture();
+const loadNativeStreet = () => Promise.all([
+  import("../../testbus/openworld/world/OpenWorldEngine"),
+  import("./chapterStreetCheckpoint"),
+] as const);
+
+/** Start downloads and decoding while the room renderer warms; do not mount another scene. */
+export function prewarmStreetCheckpoint(): Promise<unknown> {
+  return Promise.all([loadNativeStreet(), loadCheckpointFurniture(), import("../../citymap/mountSaigonCity")]);
+}
+
 /** Builds the open world around the room. Resolves null where it cannot start (the room keeps its own city). */
 export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHooks): Promise<OutsideWorldHandle | null> {
   const container = room.renderer.domElement.parentElement;
   if (!container) return null;
-  const [{ OpenWorldEngine: World }, { checkpointStreetFeet, restoreStreetFeet }] = await Promise.all([
-    import("../../testbus/openworld/world/OpenWorldEngine"),
-    import("./chapterStreetCheckpoint"),
-  ]);
+  const furnitureWarmup = hooks.resumePose ? loadCheckpointFurniture() : null;
+  const [{ OpenWorldEngine: World }, { checkpointStreetFeet, restoreStreetFeet }] = await loadNativeStreet();
   let world: OpenWorldEngine;
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
   let ride: ReturnType<typeof installChapterBusRide> = null;
   let cub: ReturnType<typeof mountChapterSuperCub> | null = null;
+  let driverLine = 2_000_000;
+  let shownDriverLine: number | null = null;
+  let shownDriverChoices: ReturnType<typeof chapterDriverReplies> = [];
+  let driverResponse: { sourceKey: number; dialogue: ActiveStoryNpcDialogue; boardIn?: number } | null = null;
+  const driverTurn = (native: ActiveStoryNpcDialogue) =>
+    driverResponse?.sourceKey === native.lineKey ? driverResponse.dialogue : native;
   try {
-    await loadStreetFurniture();
+    await (furnitureWarmup ?? loadStreetFurniture());
     if (room.disposed || hooks.signal?.aborted) return null;
     world = new World(container, (snap) => {
       const canFastForwardRide = snap.onBus && ride?.canFastForward() === true;
-      const prompt = cub?.mayTalk() && !cub.dialogue ? `[E] ${i18n.t("busRide.superCubTalk", { ns: "chapter1" })}` : cub?.mayBoard() && !snap.storyDialogue ? `[E] ${i18n.t("busRide.superCubBoard", { ns: "chapter1" })}` : snap.prompt;
-      const dialogue = cub?.dialogue;
+      const passenger: { onBus: boolean } = world;
+      const seatedWithoutFare = snap.onBus && world.route.phase === "boarding" && !world.route.paid &&
+        "busSeat" in passenger && passenger.busSeat != null && (hooks.transitHost?.wallet?.read() ?? Infinity) < ROUTE.fare;
+      const prompt = cub?.mayTalk() && !cub.dialogue
+        ? `[E] ${i18n.t("busRide.superCubTalk", { ns: "chapter1" })}`
+        : seatedWithoutFare ? i18n.t("busRide.notEnoughFare", { ns: "chapter1" }) : snap.prompt;
+      const native = snap.storyDialogue;
+      const driver = cub && native?.npcId === "unverified_driver" ? driverTurn(native) : null;
+      shownDriverLine = driver?.lineKey ?? null;
+      shownDriverChoices = cub && driver ? chapterDriverReplies(driver, cub.mayBoard(true)) : [];
+      const dialogue = cub?.dialogue ?? (cub && driver ?
+        { ...driver, turn: { ...driver.turn, replies: shownDriverChoices } } : native);
       const snapshot = dialogue ? { ...snap, prompt: null, storyDialogue: dialogue } :
         cub?.active ? { ...snap, prompt: null } : prompt === snap.prompt ? snap : { ...snap, prompt };
       hooks.onSnapshot(snapshot, room.outdoors, dog?.hud, canFastForwardRide);
@@ -126,6 +156,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   }
   const stopBoards = ride ? mountChapterBusStopDisplays(world.outdoorRoot, () => ride!.getStopArrivals()) : null;
   const unbindTrafficClock = hooks.timeline ? bindChapterTrafficClock(world.traffic, hooks.timeline) : undefined;
+  const ambience = world.traffic?.audio ? bindStreetAmbience(world.traffic.audio) : undefined;
+  const stableCamera = world.camera && world.feet ? bindStreetIdleCamera(world) : undefined;
   const activeDelta = (dt: number) => hooks.timeline && (!hooks.timeline.isRunning() || document.hidden) ? 0 : dt;
   if (hooks.dogEncounterHost) dog = mountGameplayDogEncounter(world, hooks.dogEncounterHost);
   // Dev-only handle for the browser console and automated checks; never set in production builds.
@@ -154,17 +186,31 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     restoreCheckpoint: (pose) => restoreStreetFeet(world, pose),
     stepPlay: (dt, input) => {
       const delta = activeDelta(dt);
+      if (driverResponse?.boardIn !== undefined && cub) {
+        driverResponse.boardIn -= delta;
+        if (driverResponse.boardIn <= 0) {
+          const source = world.storyNpcs.getActiveDialogue();
+          const sameOffer = source?.npcId === "unverified_driver" && source.lineKey === driverResponse.sourceKey;
+          if (sameOffer && !cub.start()) world.closeStoryDialogue();
+          driverResponse = null;
+        }
+      }
       const mounted = cub?.step(delta, input.yaw, input.pitch);
       const talkYaw = cub?.updateDialogue(delta, mounted?.yaw ?? input.yaw);
       const camera = mounted ?? (talkYaw != null ? { yaw: talkYaw, pitch: input.pitch * Math.exp(-delta * 6) } : null);
-      const out = world.stepPlay(delta, camera ? { ...input, yaw: camera.yaw, pitch: camera.pitch, keys: EMPTY_KEYS } : input);
+      const playInput = camera ? { ...input, yaw: camera.yaw, pitch: camera.pitch, keys: EMPTY_KEYS } : input;
+      const playStep = () => world.stepPlay(delta, playInput);
+      const out = stableCamera ? stableCamera.step(delta <= 0 || !hasWalkingInput(playInput.keys), playStep) : playStep();
       stopBoards?.update();
       if (delta > 0) updateCity(delta);
       if (delta > 0 || hooks.dogEncounterHost?.isPaused?.()) dog?.update(delta, !out.inRoom);
       return camera ? { ...out, moved: 0, rideCamera: { yaw: camera.yaw, pitch: camera.pitch } } : out;
     },
     interact: () => {
-      if (cub && (cub.active || cub.talk() || (!world.storyNpcs.getActiveDialogue() && cub.start()))) return;
+      if (cub && (cub.active || cub.talk())) return;
+      // Repeated E in a driver conversation must never pick a paid option on the player's behalf.
+      const active = cub ? world.storyNpcs.getActiveDialogue() : null;
+      if (cub && active?.npcId === "unverified_driver" && !active.closing) return;
       if (world.hudPrompt !== null || !dog?.interact()) world.interact();
     },
     confirm: () => {
@@ -176,6 +222,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       world.setStreetMuted(muted);
       dog?.setMuted(muted);
     },
+    setDucked: (on) => ambience?.setDucked(on),
     backdrop: () => world.backdrop,
     exposure: () => 1.26 + 0.16 * world.atmosphere.state.nightFactor,
     rainAmount: () => world.atmosphere.state.rainIntensity,
@@ -187,7 +234,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     if (disposed || room.disposed || hooks.signal?.aborted) return;
     const attachCity = () => {
       if (disposed || room.disposed || hooks.signal?.aborted) return;
-      try { city = mount(world); }
+      try { city = mount(world, { recoverAuthoredTraffic: true }); }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
     };
     if (hooks.resumePose) attachCity(); // Restore only once both the terrain and its colliders exist.
@@ -203,15 +250,41 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   });
   if (hooks.resumePose) {
     await cityReady;
-    if (!room.disposed && !hooks.signal?.aborted) room.finishCheckpointRestore(hooks.resumePose);
+    if (!room.disposed && !hooks.signal?.aborted) {
+      room.finishCheckpointRestore(hooks.resumePose);
+      await room.waitForCheckpointFrame?.(hooks.signal);
+    }
   }
   return {
     world,
     selectStoryReply(index) {
-      if (cub?.dialogue) cub.chooseReply(index);
-      else world.selectStoryReply(index);
+      if (cub?.dialogue) { cub.chooseReply(index); return; }
+      const active = cub ? world.storyNpcs.getActiveDialogue() : null;
+      if (cub && active?.npcId === "unverified_driver") {
+        const visible = driverTurn(active);
+        if (visible.lineKey !== shownDriverLine) return;
+        const reply = shownDriverChoices[index];
+        if (!reply || visible.closing) return;
+        if (reply.id === DRIVER_TAKE_RIDE && !cub.mayBoard(true)) return;
+        if (reply.id === DRIVER_ASK_FARE || reply.id === DRIVER_TAKE_RIDE) {
+          driverResponse = {
+            sourceKey: active.lineKey,
+            dialogue: chapterDriverCustomResponse(visible, reply, ++driverLine),
+            ...(reply.id === DRIVER_TAKE_RIDE ? { boardIn: DRIVER_BOARD_LINE_SECONDS } : {}),
+          };
+          return;
+        }
+        const sourceIndex = active.turn.replies.findIndex((entry) => entry.id === reply.id);
+        if (sourceIndex >= 0) {
+          driverResponse = null;
+          world.selectStoryReply(sourceIndex);
+        }
+        return;
+      }
+      world.selectStoryReply(index);
     },
     closeStoryDialogue() {
+      driverResponse = null;
       if (cub?.dialogue) cub.closeDialogue();
       else world.closeStoryDialogue();
     },
@@ -225,6 +298,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       cub?.dispose();
       stopBoards?.dispose();
       unbindTrafficClock?.();
+      ambience?.dispose();
+      stableCamera?.dispose();
       if (debugWindow.__outsideWorld === world) delete debugWindow.__outsideWorld;
       world.dispose();
     },

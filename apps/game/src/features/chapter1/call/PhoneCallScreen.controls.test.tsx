@@ -270,24 +270,22 @@ describe("PhoneCallScreen voice controls", () => {
     expect(screen.queryByTestId("call-screen-speaker")).toBeNull();
     expect(screen.queryByTestId("call-screen-replay")).toBeNull();
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([enPhone.phone.call.hangUp]);
-    expect(screen.getByTestId("call-screen-avatar")).toBeTruthy();
+    expect(screen.queryByTestId("call-screen-avatar")).toBeNull();
   });
 
-  it("compact layout keeps the timer, avatar and all four buttons with smaller sizes", () => {
+  it("compact layout keeps the timer and all four buttons with smaller sizes", () => {
     switchLocale("en");
     renderScreen({ view: activeView, controls: controlsView({ compact: true, durationSeconds: 75 }) });
     const section = screen.getByTestId("call-screen");
     expect(within(section).getByTestId("call-duration").textContent).toBe("01:15");
-    expect(within(section).getByTestId("call-screen-avatar")).toBeTruthy();
+    expect(within(section).queryByTestId("call-screen-avatar")).toBeNull();
     expect(within(section).getAllByRole("button")).toHaveLength(4);
-    expect(screen.getByTestId("call-screen-avatar").className).toContain("h-14");
     expect(screen.getByTestId("call-screen-mute").className).toContain("h-11");
   });
 
-  it("regular layout uses the larger avatar and button sizes", () => {
+  it("regular layout uses the larger control buttons", () => {
     switchLocale("en");
     renderScreen({ view: activeView, controls: controlsView({ compact: false }) });
-    expect(screen.getByTestId("call-screen-avatar").className).toContain("h-20");
     expect(screen.getByTestId("call-screen-mute").className).toContain("h-14");
   });
 

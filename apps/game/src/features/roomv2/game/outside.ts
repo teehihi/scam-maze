@@ -3,7 +3,8 @@ import type { LaptopFrame, PhoneMode } from './screens';
 import type { ScreenCornersPx, ScreenDeviceId, TaskMarkerPlacement } from './screenProjection';
 
 /** Props a story host can listen to. Every other prop keeps the room's own behavior. */
-export const ROOM_PROP_IDS = ['phone', 'laptop', 'note', 'receipts', 'calendar', 'photo', 'mug', 'door'] as const;
+export const ROOM_PROP_IDS = ['phone', 'laptop', 'note', 'receipts', 'calendar', 'photo', 'mug', 'door', 'bed', 'fridge'] as const;
+export type RoomTaskMarkerId = ScreenDeviceId | 'fridge' | 'bed';
 export type RoomPropId = (typeof ROOM_PROP_IDS)[number];
 export const isRoomPropId = (id: string): id is RoomPropId => (ROOM_PROP_IDS as readonly string[]).includes(id);
 
@@ -17,6 +18,8 @@ export interface RoomStoryPort {
   onProp(id: RoomPropId, phase: 'interact' | 'inspect-ready' | 'inspect-end'): void;
   /** F, R, ... pressed (or a click) in an inspect pose. Returns true when handled. */
   onInspectKey(id: RoomPropId, key: string): boolean;
+  /** Reports the real physical refrigerator door state to the chapter HUD. */
+  onFridgeOpen?(open: boolean): void;
   /** Dynamic prompt text. `null` means "use the default translation". */
   label(id: string): string | null;
   /** Caption lines shown while inspecting. `null` means "use the default lines". */
@@ -46,8 +49,10 @@ export interface RoomStoryCommands {
    * room's own clock (23:08 plus the time played). Optional.
    */
   setStoryClock?(secondsOfDay: number | null): void;
-  /** Lowers the room's ambience under narration (true) or restores it (false). Optional. */
+  /** Lowers the world ambience under foreground voice or a phone call. */
   duckForVoice?(on: boolean): void;
+  /** Chapter soundtrack, independent of the voice and sound-effect sliders. */
+  setBackgroundMusicVolume?(volume: number): void;
   /** Leaves the inspect pose even when `canLeaveInspect` says no. */
   closeInspect(): void;
   /** Shows (true) or hides (false) the cursor while a host overlay is open. `Engine` already has it. */
@@ -59,16 +64,18 @@ export interface RoomStoryCommands {
    */
   watchScreen?(device: ScreenDeviceId | null, listener?: (corners: ScreenCornersPx | null) => void): void;
   /**
-   * Follows the task marker of the laptop or the phone: the listener gets where to draw it, relative to the room
+   * Follows an indoor task marker: the listener gets where to draw it, relative to the room
    * view (see `placeTaskMarker`), and the distance in metres, whenever that changes; null while the player is not
    * walking (before the start, in an inspect pose). null as prop stops watching. Optional.
    */
-  watchTaskMarker?(prop: ScreenDeviceId | null, listener?: (marker: TaskMarker | null) => void): void;
+  watchTaskMarker?(prop: RoomTaskMarkerId | null, listener?: (marker: TaskMarker | null) => void): void;
   /**
    * Takes the phone off the nightstand (true) or puts it back (false). The story host does this when the
    * player carries the phone and brings it up with a key instead. Hidden, it is not drawn, lit or aimed at. Optional.
    */
   setPhoneCarried?(carried: boolean): void;
+  /** Sync the existing fridge food model and current care prompts after store changes or replay. */
+  setFridgeMealAvailable?(available: boolean): void;
   /**
    * A page covers most of the view (the laptop): the room holds still and draws fewer frames, so
    * the page stays smooth. Optional.

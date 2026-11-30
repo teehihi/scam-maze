@@ -84,6 +84,8 @@ export interface UseMission01VoiceOptions {
 export interface Mission01VoiceState {
   /** The line that is playing now, for its caption. */
   current: AlexVoiceCue | null;
+  /** True for a real clip, false for a caption-only fallback. */
+  audible: boolean;
   /** Where the clip of that line is now, in milliseconds. The subtitles follow it. */
   positionMs: () => number;
   /** Alex's opening line is playing (its clip, or its caption when the clip cannot load). The new-game intro waits for it (owner). */
@@ -92,6 +94,7 @@ export interface Mission01VoiceState {
 
 interface Playing {
   cue: AlexVoiceCue;
+  audible: boolean;
   handle: PlaybackHandle;
   token: number;
 }
@@ -203,7 +206,7 @@ export function useMission01Voice(options: UseMission01VoiceOptions): Mission01V
             pumpRef.current();
           },
         });
-        playing.current = { cue: next.cue, handle, token: myToken };
+        playing.current = { cue: next.cue, audible: true, handle, token: myToken };
         setCurrent(next.cue);
       })
       .catch(() => {
@@ -235,7 +238,7 @@ export function useMission01Voice(options: UseMission01VoiceOptions): Mission01V
       setGain: () => undefined,
       positionMs: () => performance.now() - startedAt,
     };
-    playing.current = { cue, handle: captionOnly, token: myToken };
+    playing.current = { cue, audible: false, handle: captionOnly, token: myToken };
     setCurrent(cue);
   };
 
@@ -355,5 +358,5 @@ export function useMission01Voice(options: UseMission01VoiceOptions): Mission01V
   }, []);
 
   const positionMs = useRef(() => playing.current?.handle.positionMs() ?? 0).current;
-  return { current, positionMs, introSpeaking: current === "intro" };
+  return { current, audible: current !== null && playing.current?.audible === true, positionMs, introSpeaking: current === "intro" };
 }

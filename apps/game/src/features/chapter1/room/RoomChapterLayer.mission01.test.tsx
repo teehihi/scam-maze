@@ -1,13 +1,16 @@
 // Mission 01 "THE MISSING ACCESS" through the real phone and laptop UI, with the real scenario
 // (no fixture): the email, the three ways to play it and what they leave in the state and the HUD.
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../app/settingsStorage";
 import type { ChapterSession } from "../../../game/chapters/chapterSession";
+import { MISSION_02_CONFIG } from "../../../game/narrative/chapter1/mission02";
 import type { ChapterStore } from "../../../game/narrative/store";
 import type { SaveGameSource } from "../../../game/saves/saveGame";
 import { applyLocale } from "../../../i18n";
+import type { SaigonRadarData } from "../hud/SaigonMinimap";
 import type { RoomStoryCommands } from "../../roomv2/game/outside";
+import { ChapterTimeline } from "../world/chapterTimeline";
 import { RoomChapterLayer } from "./RoomChapterLayer";
 import { RoomStoryBridge } from "./roomStoryBridge";
 
@@ -18,7 +21,7 @@ vi.mock("../../../i18n/narrative/lastSubmission.vi", async (importOriginal) => i
 const SESSION: ChapterSession = { chapterId: "chapter-1", chapterNumber: 1, sceneId: "apartment", origin: "new-game" };
 const SAVE_SOURCE: SaveGameSource = { read: () => ({ status: "none" }), write: () => true, clear: () => true };
 
-function mountLayer(clockPaused = true) {
+function mountLayer(clockPaused = true, outsideDoor = false, outsideRadar: SaigonRadarData | null = null) {
   const bridge = new RoomStoryBridge();
   bridge.commands = {
     setPhoneMode: vi.fn(),
@@ -30,6 +33,8 @@ function mountLayer(clockPaused = true) {
     setCursorMode: vi.fn(),
   } satisfies RoomStoryCommands;
   let store: ChapterStore | null = null;
+  const timeline = new ChapterTimeline();
+  timeline.setHostPaused(clockPaused);
   // Free-roam time is driven by the test, not by the real clock.
   render(
     <RoomChapterLayer
@@ -38,7 +43,10 @@ function mountLayer(clockPaused = true) {
       bridge={bridge}
       saveSource={SAVE_SOURCE}
       ringSettleMs={0}
-      clockPaused={clockPaused}
+      timeline={timeline}
+      outsideDoor={outsideDoor}
+      outdoors={outsideRadar !== null}
+      outsideRadar={outsideRadar}
       onStoreReady={(s) => {
         store = s;
       }}
@@ -139,14 +147,28 @@ describe("Mission 01 in the phone", () => {
     expect(within(phone).getByTestId("call-screen").getAttribute("data-phase")).toBe("ringing");
     expect(rig.store().getState().device.items["contact.training-office"].done).not.toContain("call");
     // Each turn is one scenario action. The next turn is offered only after the answer was shown.
-    const confirm = await within(phone).findByTestId("device-action-contact.training-office-confirm-fee", {}, { timeout: 9000 });
-    expect(within(phone).getByTestId("conversation-history").textContent).toContain("Training Office, good afternoon.");
-    expect(within(phone).queryByTestId("device-action-contact.training-office-ask-account")).toBeNull();
+    const greeting = await screen.findByTestId("call-caption-contact.training-office/call/0", {}, { timeout: 9000 });
+    expect(greeting.textContent).toContain("Training Office, good afternoon.");
+    expect(greeting.textContent).not.toContain("help");
+    expect(screen.queryByTestId("device-action-contact.training-office-confirm-fee")).toBeNull();
+    const introduction = await screen.findByTestId("call-caption-contact.training-office/call/1", {}, { timeout: 9000 });
+    expect(introduction.getAttribute("data-speaker")).toBe("alex");
+    expect(screen.queryByTestId("device-action-contact.training-office-confirm-fee")).toBeNull();
+    const followUp = await screen.findByTestId("call-caption-contact.training-office/call/2", {}, { timeout: 9000 });
+    expect(followUp.getAttribute("data-speaker")).toBe("other");
+    expect(followUp.textContent).toContain("How can we help you today?");
+    const confirm = await screen.findByTestId("device-action-contact.training-office-confirm-fee", {}, { timeout: 9000 });
+    expect(phone.contains(confirm)).toBe(false);
+    expect(confirm.textContent).toContain("I received an email that says my submission account is locked until I pay a confirmation fee");
+    expect(confirm.textContent).toContain("Is this fee real?");
+    expect(confirm.textContent).not.toContain("Describe the email");
+    expect(screen.queryByTestId("device-action-contact.training-office-ask-account")).toBeNull();
     fireEvent.click(confirm);
-    const ask = await within(phone).findByTestId("device-action-contact.training-office-ask-account", {}, { timeout: 9000 });
+    const ask = await screen.findByTestId("device-action-contact.training-office-ask-account", {}, { timeout: 9000 });
     fireEvent.click(ask);
-    // Every line stays on screen as a subtitle, in order, with no audio needed.
-    await waitFor(() => expect(within(phone).getAllByTestId(/^conversation-line-/)).toHaveLength(6), { timeout: 9000 });
+    // The latest line is shown as a subtitle outside the glass, with no audio needed.
+    await screen.findByTestId("call-caption-contact.training-office/ask-account/1", {}, { timeout: 9000 });
+    expect(within(phone).queryByTestId("conversation-history")).toBeNull();
     fireEvent.click(within(phone).getByTestId("call-end"));
     expect(within(phone).getByTestId("call-screen").getAttribute("data-phase")).toBe("ended");
     const state = rig.store().getState();
@@ -170,20 +192,57 @@ describe("Mission 01 in the phone", () => {
     expect(rig.store().getState().resources.cash).toBe(2_500_000);
   });
 
-  it("does not charge live minutes while typing the authored one-hour draft session", () => {
+  it("only applies the authored work time once, automatically, and shows it after putting the laptop away", () => {
     vi.useFakeTimers();
     try {
-      const rig = mountLayer(false);
+      const rig = mountLayer(false, true);
       act(() => rig.bridge.onProp("laptop", "inspect-ready"));
       fireEvent.click(screen.getByTestId("desktop-icon-thesis"));
       fireEvent.click(screen.getByTestId("thesis-draft-start"));
+      expect(rig.bridge.doorLocked()).toBe(true);
+      expect(screen.queryByTestId("desktop-clock")).toBeNull();
+      expect(screen.queryByTestId("resource-time")).toBeNull();
       const before = rig.store().getState().resources.timeMinutes;
       act(() => vi.advanceTimersByTime(25_000));
       expect(rig.store().getState().resources.timeMinutes).toBe(before);
-      expect(screen.getByTestId("writing-mode")).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId("writing-relaxed"));
+      const input = screen.getByTestId("writing-input");
+      for (let i = 0; i < 250 && !screen.queryByTestId("writing-done"); i++) {
+        fireEvent.input(input, { target: { value: "a" } });
+      }
+      expect(rig.store().getState().resources.timeMinutes).toBe(before - 60);
+      expect(rig.store().getState().world.thesisTasksDone).toEqual(["draft.final"]);
+      expect(screen.getByTestId("writing-thesis-progress").textContent).toBe("67%");
+      expect(screen.queryByTestId("writing-commit")).toBeNull();
+      expect(screen.queryByTestId("writing-time-cut")).toBeNull();
+      expect(screen.queryByTestId("resource-time")).toBeNull();
+      fireEvent.click(screen.getByTestId("writing-finish"));
+      expect(screen.queryByTestId("writing-mode")).toBeNull();
+      expect(rig.bridge.commands?.closeInspect).toHaveBeenCalledOnce();
+      expect(rig.bridge.doorLocked()).toBe(false);
+      expect(screen.getByTestId("resource-time").textContent).toContain("18:00");
+      expect(screen.getByTestId("task-current").textContent).toBe("Open the saved student portal and check your account");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([null, { x: -17, z: -128 }])(
+    "follows the time-sensitive interview despite an open final submission, and shows one active marker (%j)",
+    (dogThreat) => {
+    const rig = mountLayer(true, true, { position: { x: 4, z: -20 }, headingDeg: 0, zone: "Lý Thái Tổ", dogThreat });
+    act(() => {
+      rig.store().dispatch({ type: "COMPLETE_THESIS_TASK", taskId: "draft.final", usedLiveClock: true });
+      rig.store().dispatch({ type: "USE_DEVICE_ITEM", itemId: "portal.saved", actionId: "check-account" });
+      rig.store().dispatch({ type: "ADVANCE_TIME", minutes: MISSION_02_CONFIG.opensAtMinute });
+    });
+    expect(screen.getByTestId("task-current").textContent).toBe("Confirm the appointment through the number in your notes");
+    act(() => { rig.store().dispatch({ type: "USE_DEVICE_ITEM", itemId: "contact.coba", actionId: "confirm" }); });
+    expect(screen.getByTestId("task-current").textContent).toBe("Meet Cô Ba at the main entrance of the Chợ Lớn market office");
+    expect(screen.queryByTestId("task-where")).toBeNull();
+    const radar = screen.getByRole("img", { name: /Lý Thái Tổ/ });
+    expect(radar.getAttribute("data-quest-pin")).toBe(dogThreat ? null : "Cô Ba");
   });
 
   it("shows the email in Vietnamese with the Vietnamese amount", () => {

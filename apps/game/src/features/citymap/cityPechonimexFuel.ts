@@ -1,6 +1,8 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { streetClips } from "../testbus/openworld/simulation/streetClips";
+import { cityActorContactShadows } from "./cityActorContact";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import type { CityRect } from "./cityGen";
 import { cityVehicleYawCorrection } from "./cityTraffic";
@@ -12,6 +14,13 @@ export const PECHONIMEX_FUEL_BAYS = {
   // keep the entrance, apron, signage and EV chargers outside the footprints.
   car: { x: 1.43, z: 1.04, width: 1.70, length: 4.24, height: 1.47 },
   scooter: { x: -1.76, z: .18, width: .74, length: 1.87, height: 1.08 },
+} as const;
+
+/** Customers dismount for fueling; they wait at the door side or next to the
+ * scooter, not between the active hose and the dispenser. */
+export const PECHONIMEX_CUSTOMERS = {
+  car: { x: -.06, z: 1.48, targetX: 2.29, targetZ: -.30, height: 1.70, rig: "npc-minh.optimized", phase: .37 },
+  scooter: { x: -1.10, z: -.54, targetX: -1.76, targetZ: .18, height: 1.64, rig: "npc-linh.optimized", phase: 1.67 },
 } as const;
 
 const CAR_PATH = "testbus/ow/models/vehicles/taxi_corolla.glb";
@@ -37,6 +46,8 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
   station.add(group);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const base = import.meta.env.BASE_URL;
+  const contact = cityActorContactShadows();
+  const customers: { actor: T.Group; mixer: T.AnimationMixer; accumulated: number }[] = [];
   let started = false, disposed = false, filling = false, elapsed = 0, tenths = -1;
   const screen = document.createElement("canvas");
   screen.width = 384;
@@ -52,6 +63,37 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
   back.rotation.y = Math.PI;
   front.visible = back.visible = false;
   group.add(front, back);
+
+  async function loadCustomer(key: keyof typeof PECHONIMEX_CUSTOMERS) {
+    const p = PECHONIMEX_CUSTOMERS[key];
+    const { scene, animations } = await loader.loadAsync(base+"assets/testbus/ow/models/"+p.rig+".glb");
+    try {
+      const clip = (await streetClips(p.rig, scene, animations)).idle;
+      if (disposed || !clip || !scene.getObjectByProperty("isSkinnedMesh", true)) { disposeScene(scene); return; }
+      const bounds = new T.Box3().setFromObject(scene, true);
+      const size = bounds.getSize(new T.Vector3());
+      if (size.y < .01) { disposeScene(scene); return; }
+      const center = bounds.getCenter(new T.Vector3()), scale = p.height / size.y;
+      scene.scale.multiplyScalar(scale);
+      scene.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+      scene.traverse(o => { if (o instanceof T.Mesh) o.receiveShadow = !software; });
+
+      const actor = new T.Group();
+      actor.name = "pechonimex-"+key+"-customer";
+      actor.position.set(p.x, .013, p.z);
+      actor.rotation.y = Math.atan2(p.targetX-p.x, p.targetZ-p.z);
+      actor.add(scene);
+      contact.attach(actor, .62, .68);
+      const mixer = new T.AnimationMixer(scene);
+      mixer.clipAction(clip).play().time = p.phase % clip.duration;
+      mixer.update(0);
+      group.add(actor);
+      customers.push({ actor, mixer, accumulated: 0 });
+    } catch (error) {
+      disposeScene(scene);
+      throw error;
+    }
+  }
 
   async function loadVehicle(key: keyof typeof PECHONIMEX_FUEL_BAYS, path: string) {
     let scene: T.Group;
@@ -80,6 +122,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
     group.add(wrapper);
     const rect = fuelBayRect(bay);
     register({ x0: station.position.x+rect.x0, x1: station.position.x+rect.x1, z0: station.position.z+rect.z0, z1: station.position.z+rect.z1 });
+    void loadCustomer(key).catch(error => { if (!disposed) console.warn("[saigon] fuel station customer unavailable", key, error); });
     if (key !== "car") return;
 
     // Corolla's fuel door is on the rear quarter; the hose runs well above the
@@ -112,8 +155,20 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
         void loadVehicle("car", CAR_PATH);
         void loadVehicle("scooter", MOTO_PATH);
       }
+      const step = T.MathUtils.clamp(dt,0,.12);
+      const distance = cameraX !== undefined && cameraZ !== undefined
+        ? Math.hypot(cameraX-station.position.x,cameraZ-station.position.z) : Infinity;
+      for (const customer of customers) {
+        customer.actor.visible = distance < 54;
+        if (!customer.actor.visible) continue;
+        customer.accumulated += step;
+        if (distance < 17 || customer.accumulated >= .085) {
+          customer.mixer.update(customer.accumulated);
+          customer.accumulated = 0;
+        }
+      }
       if (!filling) return;
-      elapsed += T.MathUtils.clamp(dt,0,.12);
+      elapsed += step;
       display.emissiveIntensity = .16 + night*.42;
       const next = Math.floor(pechonimexFuelLiters(elapsed)*10);
       if (next===tenths) return;
@@ -126,7 +181,13 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
     },
     dispose() {
       disposed = true;
+      for (const { actor, mixer } of customers) {
+        mixer.stopAllAction();
+        // Contact resources belong to the pool, not to the individual customer.
+        actor.getObjectByName("saigon-actor-ground-contact")?.removeFromParent();
+      }
       disposeScene(group);
+      contact.dispose();
       group.removeFromParent();
     },
   };

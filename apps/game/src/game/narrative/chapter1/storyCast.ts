@@ -3,6 +3,7 @@
 // Pure TypeScript — zero React / Three.js imports; safe for reducer, UI, 3D Open World, and Vitest.
 
 import type { PersistentFlags } from "../resources";
+import { contextualizeChapterStreetPeer, type ChapterStreetPeers } from "./chapterStreetPeers";
 
 export type StoryNpcId =
   | "minh"
@@ -81,6 +82,7 @@ export interface StoryNpcRuntimeContext {
   fatigue: number;
   money: number;
   flags: Partial<PersistentFlags>;
+  chapterStreetPeers?: ChapterStreetPeers;
 }
 
 export type StoryNpcMood = "calm" | "urgent" | "guarded" | "persuasive" | "supportive" | "defensive";
@@ -424,6 +426,18 @@ export function resolveNpcSchedule(
  * Reacts directly to real `PersistentFlags`, thesis progress, and fatigue.
  */
 export function resolveStoryNpcDialogue(
+  npcId: StoryNpcId,
+  ctx: StoryNpcRuntimeContext,
+): StoryNpcDialogueTurn {
+  const turn = resolveBaseStoryNpcDialogue(npcId, ctx);
+  if (!ctx.chapterStreetPeers) return turn;
+  const interviewReplies = npcId === "minh" && !ctx.flags.accountCompromised
+    ? resolveBaseStoryNpcDialogue(npcId, { ...ctx, flags: { ...ctx.flags, draftFinished: true } }).replies
+    : undefined;
+  return contextualizeChapterStreetPeer(turn, ctx, interviewReplies);
+}
+
+function resolveBaseStoryNpcDialogue(
   npcId: StoryNpcId,
   ctx: StoryNpcRuntimeContext,
 ): StoryNpcDialogueTurn {

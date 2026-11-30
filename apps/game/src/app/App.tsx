@@ -11,6 +11,7 @@ import { ChapterPlaceholder } from "../features/chapter/ChapterPlaceholder";
 import { shouldPlayPrologue } from "../features/prologue/prologueGate";
 import type { PrologueBuildProgress } from "../features/prologue/ProloguePage";
 import type { LoadingHold } from "../features/loading/ChapterLoadingFlow";
+import type { RoomEntryStatus } from "../features/chapter1/room/RoomChapterPage";
 import type { ContinueAvailability } from "../features/menu/MainMenuOverlay";
 import { DEFAULT_CHAPTER_ID, getChapter } from "../game/chapters/chapterRegistry";
 import { readContinueAvailability } from "./continueAvailability";
@@ -203,7 +204,14 @@ export const App: React.FC = () => {
     startChapterLoading({ kind: "continue" });
   }, [startChapterLoading]);
 
+  const [stagedResume, setStagedResume] = useState<ChapterSession | null>(null);
+  const [resumeEntryStatus, setResumeEntryStatus] = useState<RoomEntryStatus | undefined>();
+  const stageResume = useCallback((session: ChapterSession | null) => {
+    setResumeEntryStatus(undefined);
+    setStagedResume(session);
+  }, []);
   const handleEnterChapter = useCallback((session: ChapterSession) => {
+    setStagedResume(null);
     setScreen((prev) => {
       if (prev.kind !== "chapter-loading") return prev;
       // A new game starts with the prologue; saved games and `?skip-prologue` go to the chapter.
@@ -240,11 +248,15 @@ export const App: React.FC = () => {
     : null;
 
   const handleReturnToMenu = useCallback(() => {
+    setStagedResume(null);
+    setResumeEntryStatus(undefined);
     setScreen({ kind: "menu" });
     setContinueAvailability(readSavedContinueAvailability());
   }, []);
 
   // Gapless Seamless Dual-Layer Web Audio Engine (BGM + Street Ambient + SFX)
+  const resumeUnderCurtain = screen.kind === "chapter-loading" && screen.request.kind === "continue";
+  const roomSession = screen.kind === "chapter" ? screen.session : resumeUnderCurtain ? stagedResume : null;
   const audioContextRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
   const musicGainRef = useRef<GainNode | null>(null);
@@ -677,18 +689,22 @@ export const App: React.FC = () => {
           hold={loadingHold}
           prepareRoom={prologueRequested ? undefined : roomPreloadRequest}
           request={screen.request}
+          onStageResume={resumeUnderCurtain ? stageResume : undefined}
+          resumeStatus={resumeEntryStatus}
           onEnterChapter={handleEnterChapter}
           onBackToMenu={handleReturnToMenu}
         />
       )}
 
       {/* Saved games and ?skip-prologue: the apartment with the chapter layer. Chapters without gameplay keep the placeholder. */}
-      {screen.kind === "chapter" &&
-        (getChapter(screen.session.chapterId)?.gameplayAvailable ? (
+      {roomSession &&
+        (getChapter(roomSession.chapterId)?.gameplayAvailable ? (
           <div key="chapter" className="absolute inset-0 z-40">
             <Suspense fallback={<div className="h-full w-full bg-black" aria-busy="true" />}>
               <RoomChapterPage
-                session={screen.session}
+                session={roomSession}
+                entryCurtain={resumeUnderCurtain}
+                onEntryStatus={resumeUnderCurtain ? setResumeEntryStatus : undefined}
                 settings={settings}
                 onUpdateSettings={handleUpdateSettings}
                 onHoverSound={playHoverSound}
@@ -698,7 +714,7 @@ export const App: React.FC = () => {
             </Suspense>
           </div>
         ) : (
-          <ChapterPlaceholder session={screen.session} onBackToMenu={handleReturnToMenu} />
+          <ChapterPlaceholder session={roomSession} onBackToMenu={handleReturnToMenu} />
         ))}
       {/* Startup screen for the menu's own 3D scene */}
       {showLoading && (
