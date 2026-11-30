@@ -237,6 +237,8 @@ export function isCoreAction(value: unknown): value is CoreAction {
       return isShortId(value.itemId);
     case "USE_DEVICE_ITEM":
       return isShortId(value.itemId) && isShortId(value.actionId);
+    case "ARRIVE_ON_BUS_06":
+      return true;
     case "RESOLVE_SAIGON_STRAY_DOG":
       return isSaigonDogAmount(value.outcome, value.amount);
     default:
@@ -865,20 +867,24 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       next = applyEffects(next, item.onOpen, scenario);
       return accept(next, [`${WORLD_TAG_PREFIX}item:${action.itemId}:opened`]);
     }
+    case "ARRIVE_ON_BUS_06":
     case "USE_DEVICE_ITEM": {
-      const item = deviceItemDef(scenario, action.itemId);
+      const physicalArrival = action.type === "ARRIVE_ON_BUS_06";
+      const itemId = physicalArrival ? "travel.bus06" : action.itemId;
+      const actionId = physicalArrival ? "arrive" : action.actionId;
+      const item = deviceItemDef(scenario, itemId);
       if (item === undefined) return reject(REASONS.unknownItem);
-      if (!Object.hasOwn(state.device.items, action.itemId)) return reject(REASONS.itemNotArrived);
-      const def = itemActionDef(item, action.actionId);
+      if (!Object.hasOwn(state.device.items, itemId)) return reject(REASONS.itemNotArrived);
+      const def = itemActionDef(item, actionId);
       if (def === undefined) return reject(REASONS.unknownItemAction);
-      const current = state.device.items[action.itemId];
+      const current = state.device.items[itemId];
       if (def.once === true && current.done.includes(def.id)) return reject(REASONS.itemActionDone);
       if (!evaluateConditions(def.visibleWhen, state, scenario) || !evaluateConditions(def.requires, state, scenario)) {
         return reject(REASONS.itemActionUnavailable);
       }
       const cashCost = def.cashCost ?? 0;
       if (cashCost > 0 && def.allowDebt !== true && cashForDeviceAction(state, item.id, def.id) < cashCost) return reject(REASONS.notEnoughCash);
-      const timeCost = def.timeCostMinutes ?? 0;
+      const timeCost = physicalArrival ? 0 : def.timeCostMinutes ?? 0;
       if (timeCost > 0 && state.resources.timeMinutes <= 0) return reject(REASONS.timeIsUp);
       if (timeCost > state.resources.timeMinutes) return reject(REASONS.notEnoughTimeForAction);
       if (def.callId !== undefined) {
@@ -896,7 +902,7 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
           ...state.device,
           items: {
             ...state.device.items,
-            [action.itemId]: {
+            [itemId]: {
               ...current,
               read: true,
               readAtMinute: current.readAtMinute ?? 0,
@@ -911,7 +917,7 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       if (def.moveTo !== undefined) next = applyEffect(next, { kind: "setLocation", placeId: def.moveTo }, scenario);
       next = applyEffects(next, def.effects, scenario);
       if (def.callId !== undefined) next = startOutgoingCall(next, def.callId as CallId, scenario);
-      return accept(next, [`${WORLD_TAG_PREFIX}item:${action.itemId}:${def.id}`]);
+      return accept(next, [`${WORLD_TAG_PREFIX}item:${itemId}:${def.id}`]);
     }
     case "COMBINE_EVIDENCE": {
       const ids = action.evidenceIds;

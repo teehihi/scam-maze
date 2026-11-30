@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ChapterTimeline } from "../world/chapterTimeline";
 import type { Engine as RoomEngine } from "../../roomv2/game/engine";
 import { attachOutsideWorld, type OutsideWorldHandle, type OutsideWorldHooks } from "./outsideWorld";
 import type { ActiveStoryNpcDialogue, AmbientStreetBark } from "../../testbus/openworld/simulation/storyNpcs";
@@ -10,7 +11,7 @@ import { DistrictArrivalBanner, StreetActionPrompt } from "../../testbus/openwor
 import type { SaigonRadarData } from "../hud/SaigonMinimap";
 import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import type { GameLocale } from "@scammaze/shared-types";
-import { useGameLocale } from "../../../i18n";
+import { i18n, useGameLocale } from "../../../i18n";
 import { mission02VoiceUrl } from "../voice/mission02Voice";
 import { lineVoiceKey, playLineVoice, stopLineVoice, subscribeLineVoice } from "../device/lineVoice";
 import { useTranslation } from "react-i18next";
@@ -24,6 +25,7 @@ export interface OutsideWorldState {
   outdoors: boolean;
   /** The street's action prompt while outside ("[E] Lên xe buýt ..."). */
   prompt: string | null;
+  canFastForwardRide?: boolean;
   /** Where the player is while outside. */
   zone: string | null;
   /** District subtitle while outside (e.g. "Quận 10, TP.HCM"). */
@@ -72,6 +74,7 @@ export function useOutsideWorld(
   onStoryStart?: (npcId: string) => Partial<StoryNpcRuntimeContext> | void,
   transitHost?: OutsideWorldHooks["transitHost"],
   dogEncounterHost?: OutsideWorldHooks["dogEncounterHost"],
+  timeline?: ChapterTimeline,
 ): OutsideWorldState {
   const [state, setState] = useState<OutsideWorldState>(IDLE);
   const handleRef = useRef<OutsideWorldHandle | null>(null);
@@ -107,9 +110,10 @@ export function useOutsideWorld(
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void attachOutsideWorld(engine, {
-        onSnapshot: (snap, outdoors, dog) => {
+        onSnapshot: (snap, outdoors, dog, canFastForwardRide) => {
           setState((prev) => {
-            const prompt = outdoors ? snap.prompt : null;
+            const summonPrompt = transitHostRef.current && snap.prompt === i18n.t("testbus.world.prompt.waitBus", { ns: "worlds" });
+            const prompt = outdoors && !summonPrompt ? snap.prompt : null;
             const zone = outdoors ? snap.zone : null;
             const district = outdoors ? snap.district : null;
             const weather = outdoors ? snap.atmosphere.weather : null;
@@ -145,6 +149,7 @@ export function useOutsideWorld(
               ready: true,
               outdoors,
               prompt,
+              canFastForwardRide: outdoors && canFastForwardRide,
               zone,
               district,
               weather,
@@ -158,6 +163,7 @@ export function useOutsideWorld(
         },
         transitHost: transitHostRef.current,
         dogEncounterHost: dogEncounterHostRef.current,
+        timeline,
         onTransit: (event) => transitRef.current?.(event),
         onStoryReply: (npcId, replyId) => storyReplyRef.current?.(npcId, replyId) ?? undefined,
         onStoryStart: (npcId) => storyStartRef.current?.(npcId) ?? undefined,
@@ -181,7 +187,7 @@ export function useOutsideWorld(
       handleRef.current = null;
       setState(IDLE);
     };
-  }, [engine, enabled]);
+  }, [engine, enabled, timeline]);
 
   const selectStoryReply = (index: number) => {
     handleRef.current?.world.selectStoryReply(index);
@@ -309,7 +315,9 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
   useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice);
   if (!state.outdoors) return null;
   const dog = state.dog;
-  const prompt = state.prompt ?? (dog?.canProvoke ? `[E] ${t("dogEncounter.provoke")}` : null);
+  const prompt = state.canFastForwardRide
+    ? `[F] ${t("busRide.fastForward")}`
+    : state.prompt ?? (dog?.canProvoke ? `[E] ${t("dogEncounter.provoke")}` : null);
   return (
     <div className="pointer-events-none absolute inset-0 z-[40]" data-testid="outside-hud">
       {/* Smooth GTA/RDR2-style location arrival banner (auto-fades cleanly after ~3.8s) */}

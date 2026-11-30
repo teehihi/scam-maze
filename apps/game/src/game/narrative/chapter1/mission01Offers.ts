@@ -32,7 +32,7 @@ export const MISSION_01_OFFERS_CONFIG = {
     minimumWithdrawalVnd: 500_000,
     /** Minutes after the first deposit at which the page pushes with a deadline, if Alex has not gone on or stopped. */
     pressureAfterMinutes: 30,
-    minutes: { read: 2, ask: 5, decline: 1, check: 15, task: 20, deposit: 5, tryWithdraw: 5, saveRecords: 5, stop: 2 },
+    minutes: { read: 0, ask: 0, decline: 0, check: 0, task: 20, deposit: 0, tryWithdraw: 0, saveRecords: 0, stop: 0 },
   },
   goldenPlatform: {
     /** Starter plan, upgrade plan and the three fees that every withdrawal asks for, VND. */
@@ -43,7 +43,7 @@ export const MISSION_01_OFFERS_CONFIG = {
     shownVnd: [540_000, 580_000, 1_680_000],
     /** Minutes after the first investment at which the "profit" notice arrives. */
     profitNoticeAfterMinutes: 60,
-    minutes: { read: 2, ask: 5, decline: 1, check: 10, invest: 5, dashboard: 3, withdraw: 10, fee: 5, saveRecords: 5, leave: 2, authorityCall: 5, authorityAsk: 10 },
+    minutes: { read: 0, ask: 0, decline: 0, check: 0, invest: 0, dashboard: 0, withdraw: 0, fee: 0, saveRecords: 0, leave: 0, authorityCall: 0, authorityAsk: 0 },
   },
 } as const;
 

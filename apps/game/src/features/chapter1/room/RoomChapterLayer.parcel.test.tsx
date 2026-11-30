@@ -124,23 +124,23 @@ describe("Mission 02 in the phone", () => {
     expect(rig.store().getState().device.ledger).toHaveLength(1);
   });
 
-  it("lets the courier app answer the same question, and costs minutes instead of money", async () => {
+  it("lets the courier app answer the same question without a fixed time jump or a payment", async () => {
     const rig = mountLayer();
     act(() => void rig.store().dispatch({ type: "ADVANCE_TIME", minutes: PARCEL_CONFIG.opensAtMinute }));
     const phone = openPhone(rig);
     fireEvent.click(within(phone).getByRole("button", { name: /Files|Tệp/ }));
 
-    const cash = rig.store().getState().resources.cash;
+    const { cash, timeMinutes } = rig.store().getState().resources;
     fireEvent.click(await waitFor(() => within(phone).getByText("Tốc Hành 24 — parcel lookup")));
     fireEvent.click(within(phone).getByRole("button", { name: /TH24 4471 0925/ }));
 
     await waitFor(() => expect(rig.store().getState().persistent.parcelAtCounter).toBe(true));
-    // It answers the question and costs the player nothing but time.
     expect(rig.store().getState().resources.cash).toBe(cash);
+    expect(rig.store().getState().resources.timeMinutes).toBe(timeMinutes);
     expect(rig.store().getState().resources.evidence).toBe(1);
   });
 
-  it("reads the paper on the desk, which is what makes the lookup cheap", async () => {
+  it("reads the paper on the desk, which reveals the tracking code", async () => {
     const rig = mountLayer();
     // The note prop is mapped by the room; its inspect text is the mission's own writing.
     const lines = rig.bridge.inspectLines("note");

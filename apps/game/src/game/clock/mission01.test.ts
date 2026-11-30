@@ -118,14 +118,14 @@ describe("the draft on the laptop", () => {
 });
 
 describe("way A: follow the link", () => {
-  it("opening the page alone costs a little time and no money, and nothing is exposed", () => {
+  it("opening the page alone adds no fixed time, costs no money, and exposes nothing", () => {
     const state = run(PAGE_OPEN);
     expect(state.resources.cash).toBe(2_500_000);
     expect(state.resources.digitalSecurity).toBe(100);
     expect(state.persistent.loginCredentialsExposed).toBe(false);
     expect(state.persistent.accountCompromised).toBe(false);
     expect(status(state, "m01.security-breach")).toBe("locked");
-    expect(state.resources.timeMinutes).toBe(CHAPTER_DURATION_MINUTES - 10 - 3);
+    expect(state.resources.timeMinutes).toBe(CHAPTER_DURATION_MINUTES - 10);
     // Later steps are not even listed until the earlier one is done.
     const page = selectDeviceView(state, S, "phone").apps.mail.find((item) => item.id === "page.fee")!;
     expect(page.actions.map((action) => action.id)).toEqual(["close", "save-address", "sign-in"]);
@@ -262,8 +262,8 @@ describe("way A: follow the link", () => {
     expect(status(secured, "m01.security-breach")).toBe("completed");
   });
 
-  it("a report that finishes one minute after the first transfer is due does not undo it", () => {
-    const late = run([...CODE_GIVEN, advance(1), ...REPORT, advance(200)]);
+  it("a report made one real-clock minute after the first transfer is due does not undo it", () => {
+    const late = run([...CODE_GIVEN, advance(T1.afterMinutes + 1), ...REPORT, advance(200)]);
     expect(late.device.ledger.map((entry) => entry.amount)).toEqual([-FEE, -T1.amountVnd]);
   });
 
@@ -312,12 +312,11 @@ describe("way B: verify independently", () => {
     ...OFFICE,
   ];
 
-  it("costs time, loses no money and creates evidence", () => {
+  it("adds no fixed time, loses no money and creates evidence", () => {
     const state = run(VERIFIED);
     expect(state.resources.cash).toBe(2_500_000);
     expect(state.resources.digitalSecurity).toBe(100);
-    expect(state.resources.timeMinutes).toBe(CHAPTER_DURATION_MINUTES - 10 - 15 - 40);
-    expect(MISSION_01_CONFIG.minutes.officeCall + MISSION_01_CONFIG.minutes.officeDescribe + MISSION_01_CONFIG.minutes.officeAsk).toBe(40);
+    expect(state.resources.timeMinutes).toBe(CHAPTER_DURATION_MINUTES - 10);
     expect(state.resources.evidence).toBe(1);
     expect(state.resources.supportNetwork).toBe(55);
     expect(state.persistent.schoolAccessVerified).toBe(true);
@@ -360,11 +359,10 @@ describe("way B: verify independently", () => {
     expect(done.persistent.schoolAccessVerified).toBe(true);
   });
 
-  it("costs the time of every turn and no money", () => {
+  it("counts the running clock between call turns, with no extra deductions or cash cost", () => {
     const start = run([START, advance(10)]);
-    const state = run(OFFICE, start);
-    const { officeCall, officeDescribe, officeAsk } = MISSION_01_CONFIG.minutes;
-    expect(start.resources.timeMinutes - state.resources.timeMinutes).toBe(officeCall + officeDescribe + officeAsk);
+    const state = run([OFFICE[0], advance(1), OFFICE[1], advance(2), OFFICE[2]], start);
+    expect(start.resources.timeMinutes - state.resources.timeMinutes).toBe(3);
     expect(state.resources.cash).toBe(start.resources.cash);
     expect(state.device.ledger).toEqual([]);
   });

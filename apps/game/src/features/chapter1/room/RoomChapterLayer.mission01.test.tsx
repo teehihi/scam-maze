@@ -18,7 +18,7 @@ vi.mock("../../../i18n/narrative/lastSubmission.vi", async (importOriginal) => i
 const SESSION: ChapterSession = { chapterId: "chapter-1", chapterNumber: 1, sceneId: "apartment", origin: "new-game" };
 const SAVE_SOURCE: SaveGameSource = { read: () => ({ status: "none" }), write: () => true, clear: () => true };
 
-function mountLayer() {
+function mountLayer(clockPaused = true) {
   const bridge = new RoomStoryBridge();
   bridge.commands = {
     setPhoneMode: vi.fn(),
@@ -38,7 +38,7 @@ function mountLayer() {
       bridge={bridge}
       saveSource={SAVE_SOURCE}
       ringSettleMs={0}
-      clockPaused
+      clockPaused={clockPaused}
       onStoreReady={(s) => {
         store = s;
       }}
@@ -115,8 +115,11 @@ describe("Mission 01 in the phone", () => {
     expect(screen.getByTestId("resource-security").textContent).toContain("50%");
   }, 20_000);
 
-  it("way B: the portal and the Training Office cost time, create evidence and change the objective", async () => {
+  it("way B: the portal and the Training Office create evidence and change the objective without a time skip", async () => {
     const rig = mountLayer();
+    // The suspicious mail arrives from the ordinary clock, not from opening other device apps.
+    act(() => void rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 10 }));
+    const minutesBefore = rig.store().getState().resources.timeMinutes;
     const phone = openPhone(rig);
     fireEvent.click(within(phone).getByTestId("phone-app-files"));
     fireEvent.click(within(phone).getByTestId("files-folder-bookmarks"));
@@ -150,7 +153,7 @@ describe("Mission 01 in the phone", () => {
     expect(state.persistent.schoolAccessVerified).toBe(true);
     expect(state.resources.evidence).toBe(1);
     expect(state.resources.cash).toBe(2_500_000);
-    expect(state.resources.timeMinutes).toBe(72 * 60 - 55);
+    expect(state.resources.timeMinutes).toBe(minutesBefore);
     // The mission moved to its "verified" path. The email is still unread, so the tracker asks for it before the draft.
     expect(state.world.missions["m01.missing-access"].path).toBe("verified");
     expect(screen.getByTestId("task-objective").textContent).toBe("Portal access is confirmed. Finish the draft by Wednesday, 06:00; submit by Friday, 17:00.");
@@ -165,6 +168,22 @@ describe("Mission 01 in the phone", () => {
     expect(screen.getByTestId("writing-mode")).toBeTruthy();
     expect(rig.store().getState().persistent.schoolAccessVerified).toBe(false);
     expect(rig.store().getState().resources.cash).toBe(2_500_000);
+  });
+
+  it("does not charge live minutes while typing the authored one-hour draft session", () => {
+    vi.useFakeTimers();
+    try {
+      const rig = mountLayer(false);
+      act(() => rig.bridge.onProp("laptop", "inspect-ready"));
+      fireEvent.click(screen.getByTestId("desktop-icon-thesis"));
+      fireEvent.click(screen.getByTestId("thesis-draft-start"));
+      const before = rig.store().getState().resources.timeMinutes;
+      act(() => vi.advanceTimersByTime(25_000));
+      expect(rig.store().getState().resources.timeMinutes).toBe(before);
+      expect(screen.getByTestId("writing-mode")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the email in Vietnamese with the Vietnamese amount", () => {

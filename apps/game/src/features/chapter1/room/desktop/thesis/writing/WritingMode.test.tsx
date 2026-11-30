@@ -135,13 +135,16 @@ describe("WritingMode text and reward", () => {
     expect(screen.queryAllByTestId("writing-error")).toHaveLength(0);
     expect(screen.getByTestId("writing-caret").textContent).toBe("");
   });
-  it("shows the reward before the sprint and the real change after it", () => {
+  it("previews the work session and shows the actual elapsed time as a cut afterward", () => {
     const view = setup({ gainPercent: 2, commitTime: "1 h", progress: 60, timeLeftMinutes: 600, formatTime: (m) => `${m} min` });
-    expect(screen.getByTestId("writing-reward").textContent).toBe("+2% · 1 h");
+    expect(screen.getByTestId("writing-reward").textContent).toBe("1 h writing session · +2% expected");
     view.type("Go on");
     fireEvent.keyDown(view.input, { key: "Enter" });
     // The host re-renders with the core's new resources after the accepted commit.
     view.rerenderWith({ gainPercent: 2, commitTime: "1 h", progress: 62, timeLeftMinutes: 540, formatTime: (m) => `${m} min` });
-    expect(screen.getByTestId("writing-result").textContent).toBe("+2% thesis · 60 min of work · now 62%");
+    expect(screen.getByTestId("writing-result").textContent).toBe("Draft updated · Thesis 62%");
+    expect(screen.getByTestId("writing-time-cut").textContent).toBe("One hour later");
+    view.rerenderWith({ gainPercent: 2, commitTime: "1 h", progress: 62, timeLeftMinutes: 538, formatTime: (m) => `${m} min` });
+    expect(screen.getByTestId("writing-time-cut").textContent).toBe("One hour later");
   });
 });

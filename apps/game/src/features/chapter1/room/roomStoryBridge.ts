@@ -42,6 +42,13 @@ export interface RoomStoryHandlers extends Partial<RoomStoryPort> {
   transitSeconds?(): number;
   transitBalance?(): number;
   transitDebit?(amount: number): boolean;
+  transitPlayable?(): boolean;
+  transitCanStart?(): boolean;
+  transitGameRate?(): number;
+  transitStarted?(): void;
+  transitCancelled?(): void;
+  transitAdvanceRide?(seconds: number): boolean;
+  transitInProgress?(): boolean;
   dogEncounter?: RoomDogEncounterHost;
   /** A street NPC reply selected by the player; may return the updated story flags synchronously. */
   onStoryReply?(npcId: string, replyId: string): StoryContextPatch | void;
@@ -60,6 +67,12 @@ export class RoomStoryBridge implements RoomStoryPort {
 
   readonly transitHost = {
     chapterSeconds: () => this.handlers?.transitSeconds?.(),
+    ridePlayable: () => this.handlers?.transitPlayable?.() ?? false,
+    canStartRide: () => this.handlers?.transitCanStart?.() ?? false,
+    gameSecondsPerRealSecond: () => this.handlers?.transitGameRate?.() ?? 1,
+    startRide: () => this.handlers?.transitStarted?.(),
+    cancelRide: () => this.handlers?.transitCancelled?.(),
+    advanceRide: (seconds: number) => this.handlers?.transitAdvanceRide?.(seconds) ?? false,
     wallet: {
       read: () => this.handlers?.transitBalance?.() ?? 0,
       debit: (amount: number) => this.handlers?.transitDebit?.(amount) ?? false,
@@ -124,6 +137,10 @@ export class RoomStoryBridge implements RoomStoryPort {
    */
   transit(event: TransitEvent): void {
     this.handlers?.onTransit?.(event);
+  }
+
+  transitInProgress(): boolean {
+    return this.handlers?.transitInProgress?.() ?? false;
   }
 
   /** Passes a street NPC reply to the layer and returns its context patch. */

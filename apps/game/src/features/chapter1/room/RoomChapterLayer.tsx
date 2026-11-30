@@ -78,6 +78,7 @@ import { selectDeviceView } from "../../../game/narrative/device";
 import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import { ThesisPanel, type ThesisPanelProps } from "../world/ThesisPanel";
 import { useWorldClock } from "../world/useWorldClock";
+import { ChapterTimeline } from "../world/chapterTimeline";
 import { elapsedMinutes, gameplayConfig, selectClosedMissions, selectOpenMissions, selectPendingEvents, selectThesisView } from "../../../game/narrative/world";
 import { CHAPTER_PROTAGONIST, CHAPTER_1_INITIAL_STATE, simulatedClock } from "../../../game/narrative/resources";
 import { setGameClockOverride } from "../../../game/clock/gameClock";
@@ -211,6 +212,7 @@ export interface RoomChapterLayerProps {
   phoneScreenSink?: PhoneScreenSink;
   /** True while the host shows its own pause menu or settings: the free-roam clock stops. */
   clockPaused?: boolean;
+  timeline?: ChapterTimeline;
   /** Opens the host's pause menu (with Settings). Shows the settings button in the top-right corner. */
   onOpenSettings?: () => void;
   /**
@@ -374,6 +376,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   modelAllowed: modelAllowedProp,
   phoneScreenSink,
   clockPaused = false,
+  timeline: providedTimeline,
   onOpenSettings,
   outsideDoor = false,
   outdoors = false,
@@ -455,7 +458,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const openersRef = useRef(new Map<OverlayKind, HTMLElement>());
   const overlayLayerRef = useRef<HTMLDivElement>(null);
   const [inspecting, setInspecting] = useState<RoomPropId | null>(null);
-  const transitMoving = useRef(false);
+  const [localTimeline] = useState(() => new ChapterTimeline());
+  const timeline = providedTimeline ?? localTimeline;
   const inspectingRef = useRef<RoomPropId | null>(null);
   // A call that rings or is active blocks the room like any overlay (its UI is mounted below).
   const callOpen = useChapterState(store, (state) => state.call.status === "ringing" || state.call.status === "active");
@@ -732,7 +736,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       canLeaveInspect: (id) => lookup(cacheRef.current.leave, id, true),
       doorLocked: () => cacheRef.current.doorLocked,
       overlayOpen: () => cacheRef.current.overlayOpen,
-      ...chapterTransit(store, scenario, (moving) => { transitMoving.current = moving; }),
+      ...chapterTransit(store, scenario, timeline),
       dogEncounter: {
         available() {
           const state = store.getState();
@@ -790,7 +794,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       },
     });
     return () => bridge.detach();
-  }, [bridge, openOverlay, store, updateOverlays]);
+  }, [bridge, openOverlay, scenario, store, timeline, updateOverlays]);
 
   // --- Presentation commands (diffs) --------------------------------------------------------
   const sinkRef = useRef<PresentationSink | null>(null);
@@ -890,9 +894,14 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const ringableSelector = useCallback((state: ChapterState) => selectRingableCall(state, scenario), [scenario]);
   const ringable = useChapterState(store, ringableSelector);
   const free = engineReady && !introOpen && overlays.length === 0 && inspecting === null && !blocking;
-  // --- World clock: time passes while the player is free in the room -------------------------
-  const transitClockPaused = useCallback(() => transitMoving.current, []);
-  useWorldClock({ store, scenario, running: free && !clockPaused && status === "playing", isPaused: transitClockPaused });
+  // Writing represents an authored work block. Don't charge its time again while typing.
+  const [writingActive, setWritingActive] = useState(false);
+  // --- World clock: progress while playing, not while in menus or authoring a work block. ---
+  // Real play time counts in calls and device apps, but not in menus or during intro/ending.
+  const clockInGame = engineReady && !introOpen && !clockPaused && status === "playing" &&
+    !writingActive && !extensionBlocking && !overlays.some(({ kind }) => kind === "tasks" || kind === "pause" ||
+      kind === "decision" || kind === "ending" || kind === "debrief");
+  useWorldClock({ store, scenario, timeline, running: clockInGame });
   const pendingEventsSelector = useCallback((state: ChapterState) => selectPendingEvents(state, scenario), [scenario]);
   const phoneDeviceSelector = useCallback((state: ChapterState) => selectDeviceView(state, scenario, "phone"), [scenario]);
   const laptopDeviceSelector = useCallback((state: ChapterState) => selectDeviceView(state, scenario, "laptop"), [scenario]);
@@ -1053,7 +1062,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const sessionPercent = Math.floor(gameplay.thesisSessionMinutes / gameplay.thesisMinutesPerPercent);
   const fatigueOn = gameplay.fatigue.enabled;
   // `onTask` also reports whether the core accepted the review, which the laptop desk uses to show
-  // a rejection; the Schedule panel ignores the extra argument and the returned value.
+  // a rejection without advancing progress.
   const thesisProps: ThesisPanelProps = {
     progress: resources.thesisProgress,
     sessionMinutes: sessionPercent * perPercentMinutes,
@@ -1241,7 +1250,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, []);
   // Thesis Writing Mode: presentation state only. The typed draft survives closing the laptop for this
   // page session; the sprint itself comes from the saved event log (accepted work sessions).
-  const [writingActive, setWritingActive] = useState(false);
   const [writingRelaxed, setWritingRelaxed] = useState(false);
   const writingDraftRef = useRef<WritingDraft | null>(null);
   const completedWorkSessions = useChapterState(store, (state) =>
@@ -1275,8 +1283,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   // a scenario that defines laptop device actions.
   const openDeviceItem = useCallback((itemId: string) => void store.dispatch({ type: "OPEN_DEVICE_ITEM", itemId }), [store]);
   const useDeviceItem = useCallback(
-    (itemId: string, actionId: string) => void store.dispatch({ type: "USE_DEVICE_ITEM", itemId, actionId }),
-    [store],
+    (itemId: string, actionId: string) => {
+      if (itemId === "travel.bus06" && actionId === "arrive" && bridge.transitInProgress()) return;
+      void store.dispatch({ type: "USE_DEVICE_ITEM", itemId, actionId });
+    },
+    [bridge, store],
   );
   const laptopTabs: LaptopExtraTab[] = [
     ...(legacyLaptop

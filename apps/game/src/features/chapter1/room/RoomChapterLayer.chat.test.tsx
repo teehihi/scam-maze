@@ -126,7 +126,7 @@ describe("Messages: Linh and EASY MONEY as a conversation", () => {
     expect(within(phone).queryByTestId("conversation-line-msg.easy-money/ask-linh/1")).toBeNull();
     // The game state changed with the reply, not with opening the chat.
     const after = rig.store().getState();
-    expect(after.resources.timeMinutes).toBeLessThan(timeBefore);
+    expect(after.resources.timeMinutes).toBe(timeBefore);
     expect(after.resources.evidence).toBe(evidenceBefore + 1);
     const answer = await within(phone).findByTestId("conversation-line-msg.easy-money/ask-linh/1", {}, TIMEOUT);
     expect(answer.getAttribute("data-speaker")).toBe("other");

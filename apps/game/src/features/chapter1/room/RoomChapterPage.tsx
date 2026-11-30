@@ -10,6 +10,7 @@
  * (Escape, settings, return to menu), which it skips while a chapter overlay is open.
  */
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChapterTimeline } from "../world/chapterTimeline";
 import { useTranslation } from "react-i18next";
 import { LoadingScreen } from "../../../components/ui/LoadingScreen";
 import { AssetLoadError, createLoadingError, type LoadingError } from "../../../game/loading/loadingErrors";
@@ -52,6 +53,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   // the engine was built with. Without one, the page builds the room itself, as before.
   const [preloaded] = useState(() => peekReadyRoom(settings.graphicsQuality === "high" ? "high" : "low", settings.language));
   const [bridge] = useState(() => preloaded?.bridge ?? new RoomStoryBridge());
+  const [timeline] = useState(() => new ChapterTimeline());
   useEffect(() => {
     // Nothing to adopt: cancel a build still in progress so it cannot leave a second renderer behind.
     if (!preloaded) discardRoomPreload();
@@ -83,6 +85,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     (npcId) => bridge.storyStart(npcId),
     bridge.transitHost,
     dogEncounterHost,
+    timeline,
   );
 
   // The chapter happens in the apartment, whatever scene a new or old session names.
@@ -118,17 +121,19 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
 
   const openPause = useCallback(() => {
     dogPaused.current = true;
+    timeline.setHostPaused(true);
     engineRef.current?.setCursorMode(false);
     if (document.pointerLockElement) document.exitPointerLock();
     setPaused(true);
-  }, []);
+  }, [timeline]);
 
   const resume = useCallback(() => {
     dogPaused.current = false;
+    timeline.setHostPaused(false);
     setSettingsOpen(false);
     setPaused(false);
     engineRef.current?.lock();
-  }, []);
+  }, [timeline]);
 
   const inStreetDialogue = Boolean(outside.outdoors && outside.storyDialogue);
 
@@ -196,6 +201,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               saveSource={saveSource}
               engineReady={engineReady}
               clockPaused={paused || settingsOpen}
+              timeline={timeline}
               onOpenSettings={openPause}
               onReturnToMenu={onReturnToMenu}
               onHoverSound={onHoverSound}

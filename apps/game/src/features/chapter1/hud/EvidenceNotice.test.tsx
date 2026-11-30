@@ -21,12 +21,12 @@ describe("EvidenceNotice", () => {
     expect(notice.textContent).toContain("Bank alert");
   });
 
-  it("shows New evidence in bold, the title dim, Added to the Journal and a check icon", () => {
+  it("shows New evidence in bold, the title dim, Evidence saved and a check icon", () => {
     applyLocale("en");
     render(<EvidenceNotice title="Bank alert" />);
     const notice = screen.getByTestId("evidence-notice");
     expect(notice.textContent).toContain("New evidence");
-    expect(notice.textContent).toContain("Added to the Journal");
+    expect(notice.textContent).toContain("Evidence saved");
     expect(screen.getByText("New evidence").className).toContain("font-bold");
     expect(screen.getByTestId("evidence-notice-title").textContent).toBe("Bank alert");
     const icons = notice.querySelectorAll("svg");

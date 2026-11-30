@@ -36,11 +36,11 @@ export const MISSION_02_CONFIG = {
   busRideMinutes: 34,
   unofficialRideMinutes: 58,
   minutes: {
-    askDriver: 3,
-    saveOffer: 3,
-    saveRoute: 2,
-    confirmAppointment: 8,
-    saveContact: 1,
+    askDriver: 0,
+    saveOffer: 0,
+    saveRoute: 0,
+    confirmAppointment: 0,
+    saveContact: 0,
     walkFromWrongStop: 22,
     payExtraRide: 14,
   },
@@ -79,7 +79,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
       {
         id: "call",
         label: "Talk to Minh",
-        timeCostMinutes: 2,
+        timeCostMinutes: 0,
         once: true,
         transcript: [
           {
@@ -93,7 +93,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
         id: "ask-section",
         label: "What should I ask Cô Ba?",
         visibleWhen: [MINH_CALLED],
-        timeCostMinutes: 1,
+        timeCostMinutes: 0,
         once: true,
         // The same lines as the street conversation, so they share their recordings.
         transcript: [
@@ -288,9 +288,9 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
         id: "arrive",
         label: "Step off at Chợ Lớn and go up to the market office",
         requires: [travelAllowed, done("travel.bus06", "pay-fare")],
-        // Phone-only fallback simulates the same physical trip; the street bridge can replace this
-        // action with its arrival event when the player is actually on Bus 06. Stepping off only
-        // records arrival: the interview itself happens face to face with Cô Ba.
+        // The phone-only fallback simulates the trip in one action. A physical ride instead
+        // advances the shared chapter clock and uses ARRIVE_ON_BUS_06 to record arrival on foot.
+        // In either case the interview itself happens face to face with Cô Ba.
         timeCostMinutes: MISSION_02_CONFIG.busRideMinutes,
         once: true,
         moveTo: "district5",
@@ -318,7 +318,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
           persistent("interviewMissed", false),
           persistent("interviewRescheduled", false),
         ],
-        timeCostMinutes: 1,
+        timeCostMinutes: 0,
         once: true,
         effects: [{ kind: "setPersistent", flag: "interviewStarted", value: true }],
       },
@@ -333,7 +333,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
           persistent("interviewStarted", false),
           persistent("interviewCompleted", false),
         ],
-        timeCostMinutes: 2,
+        timeCostMinutes: 0,
         once: true,
         effects: [
           { kind: "setPersistent", flag: "interviewRescheduled", value: true },
@@ -351,7 +351,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
           persistent("interviewStarted", false),
           persistent("interviewCompleted", false),
         ],
-        timeCostMinutes: 1,
+        timeCostMinutes: 0,
         once: true,
       },
       {
@@ -364,7 +364,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
           persistent("interviewStarted", false),
           persistent("interviewCompleted", false),
         ],
-        timeCostMinutes: 1,
+        timeCostMinutes: 0,
         once: true,
         effects: [{ kind: "setPersistent", flag: "interviewStarted", value: true }],
       },
@@ -378,7 +378,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
           persistent("interviewStarted", false),
           persistent("interviewCompleted", false),
         ],
-        timeCostMinutes: 2,
+        timeCostMinutes: 0,
         once: true,
         effects: [
           { kind: "setPersistent", flag: "interviewRescheduled", value: true },
@@ -390,7 +390,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
         id: "ask-transfer",
         label: "Ask how shopkeepers verify a transfer receipt",
         requires: [persistent("interviewStarted"), persistent("interviewCompleted", false)],
-        timeCostMinutes: 8,
+        timeCostMinutes: 0,
         once: true,
         transcript: [
           {
@@ -414,7 +414,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
         id: "ask-process",
         label: "Ask for the shop's step-by-step check",
         requires: [persistent("interviewStarted"), persistent("interviewCompleted", false)],
-        timeCostMinutes: 8,
+        timeCostMinutes: 0,
         once: true,
         transcript: [
           {
@@ -438,7 +438,7 @@ export const MISSION_02_DEVICE_ITEMS: DeviceItemDef[] = [
         id: "ask-exception",
         label: "Ask what happens when a receipt looks wrong",
         requires: [persistent("interviewStarted"), persistent("interviewCompleted", false)],
-        timeCostMinutes: 8,
+        timeCostMinutes: 0,
         once: true,
         transcript: [
           {
@@ -569,7 +569,7 @@ export const MISSION_02_EVENTS: GameEventDef[] = [
         id: "bus",
         label: "Tell him I am taking Bus 06",
         kind: "respond",
-        timeCostMinutes: 2,
+        timeCostMinutes: 0,
         effects: [
           { kind: "setPersistent", flag: "minhWarnedAboutRide", value: true },
           { kind: "adjustResource", resource: "supportNetwork", delta: 2 },
@@ -579,7 +579,7 @@ export const MISSION_02_EVENTS: GameEventDef[] = [
         id: "cash-ride",
         label: "Tell him I found a cheaper ride",
         kind: "respond",
-        timeCostMinutes: 2,
+        timeCostMinutes: 0,
         effects: [{ kind: "setPersistent", flag: "minhWarnedAboutRide", value: true }],
       },
       { id: "ignore", label: "Not now", kind: "ignore" },
