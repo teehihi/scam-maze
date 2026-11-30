@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createSaigonSkyColorLut, skyColorShader } from "./saigonSkyColor";
 
 export const SAIGON_DAY_SKY_URL = "/assets/saigon/textures/hcm-day-sky-photographic.webp";
 /** Layer altitudes and horizontal winds in scene meters, using real elapsed seconds. */
@@ -83,13 +84,21 @@ const dayTextureShader = /* glsl */ `
     // The dome's projection pinches at the very top. Fade just the clouds into continuous blue.
     photoSky = mix(photoSky, blue, smoothstep(0.982, 0.9999, d.y));
     float horizonBlend = smoothstep(-0.02, 0.065, d.y);
+    // Keep the approved plate's palette only where that photographic layer is visible.
+    // Direct rendering (including the original reference capture) already shows the right colors.
+    if (uSaigonSkyPresentation > 1.5) photoSky = saigonChapterSkyInput(photoSky);
+    else if (uSaigonSkyPresentation > 0.5) photoSky = saigonPreviewSkyInput(photoSky);
     col = mix(col, photoSky, photoDay * horizonBlend * uSaigonDaySkyReady);
   }
 `;
 
 /** Only dress the visible Saigon dome. The original atmosphere, PMREM and night uniforms
  * remain owned by the shared engine, and /testbus never installs this texture. */
-export function installSaigonDaySky(skyMesh: THREE.Mesh, loader = new THREE.TextureLoader()): () => void {
+export function installSaigonDaySky(
+  skyMesh: THREE.Mesh,
+  loader = new THREE.TextureLoader(),
+  presentation: "preview" | "chapter" = "preview",
+): () => void {
   const original = skyMesh.material;
   if (!(original instanceof THREE.ShaderMaterial)) return () => {};
   const output = "gl_FragColor = vec4(col, 1.0);";
@@ -97,6 +106,9 @@ export function installSaigonDaySky(skyMesh: THREE.Mesh, loader = new THREE.Text
 
   const sky = original.clone();
   const ready = { value: 0 };
+  const colorLut = createSaigonSkyColorLut();
+  const mode = { value: 0 };
+  const exposure = { value: 1 };
   let disposed = false;
   const image = loader.load(SAIGON_DAY_SKY_URL, () => {
     if (!disposed) ready.value = 1;
@@ -110,14 +122,29 @@ export function installSaigonDaySky(skyMesh: THREE.Mesh, loader = new THREE.Text
   sky.uniforms = {
     ...original.uniforms, // retain references to live sun, weather and night states
     uSaigonDaySky: { value: image }, uSaigonDaySkyReady: ready,
+    uSaigonSkyColorLut: { value: colorLut }, uSaigonSkyPresentation: mode, uSaigonSkyExposure: exposure,
   };
-  sky.fragmentShader = photoSkySampler +
+  sky.fragmentShader = photoSkySampler + skyColorShader +
     original.fragmentShader.replace(output, dayTextureShader + output);
+  const previousRender = skyMesh.onBeforeRender;
+  skyMesh.onBeforeRender = function (renderer, ...args) {
+    previousRender.call(this, renderer, ...args);
+    const target = renderer.getRenderTarget();
+    // Offscreen reflections / direct software rendering don't run the full-screen color grade.
+    const gameplayPass = target?.texture.type === THREE.HalfFloatType && target.depthTexture !== null;
+    mode.value = gameplayPass ? presentation === "chapter" ? 2 : 1 : 0;
+    // Chapter 1 already normalizes the backdrop exposure against the room's camera.
+    exposure.value = Math.max(.05, presentation === "chapter" ? 1.26 : renderer.toneMappingExposure);
+  };
   skyMesh.material = sky;
 
   return () => {
     disposed = true;
-    if (skyMesh.material === sky) skyMesh.material = original;
+    if (skyMesh.material === sky) {
+      skyMesh.material = original;
+      skyMesh.onBeforeRender = previousRender;
+    }
+    colorLut.dispose();
     sky.dispose();
     image.dispose();
   };

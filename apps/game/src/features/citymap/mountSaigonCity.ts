@@ -36,6 +36,7 @@ export interface SaigonCityOptions {
   coreNoLife?: boolean;
   vehicles?: boolean;
   recoverAuthoredTraffic?: boolean;
+  skyPresentation?: "preview" | "chapter";
   wildlife?: boolean;
   onCoreError?: (error: unknown) => void;
 }
@@ -103,7 +104,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
 
   try {
     const t0 = performance.now();
-    restoreDaySky = installSaigonDaySky(engine.atmosphere.skyMesh);
+    restoreDaySky = installSaigonDaySky(engine.atmosphere.skyMesh, undefined, options.skyPresentation);
     // The nine walkable bounds do not include every hand-built solid. Feed actual engine
     // colliders into generation as well as road rendering so no procedural building is placed
     // over an existing district façade, street solid, or the boarding house.

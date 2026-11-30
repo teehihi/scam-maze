@@ -118,6 +118,10 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
 
         setStatus("Đang dựng phố Lý Thái Tổ và nhà trọ 59…");
         engine = new OpenWorldEngine(el, undefined);
+        if (debugEnabled && qs.get("weather") === "clear") {
+          engine.atmosphere.autoWeather = false;
+          engine.setWeather("clear");
+        }
         if (cancelled) {
           engine.dispose();
           return;
