@@ -1,3 +1,4 @@
+import { stepDogToward, type DogTraversal } from "../../../citymap/dogStaticCollision";
 import {
   DOG_BITE_COST_VND, DOG_ESCAPE_REWARD_VND, type DogEncounterOutcome,
 } from "../../../../game/narrative/saigonDogLedger";
@@ -22,7 +23,8 @@ interface DogFrame {
   player: DogPoint;
   interactable: boolean;
   dogs: readonly EncounterDog[];
-  blocked?(point: DogPoint): boolean;
+  canTravel?: DogTraversal;
+  hasLineOfSight?: DogTraversal;
 }
 
 const BARK_RANGE = 5.2;
@@ -38,26 +40,7 @@ const RETURN_SPEED = 2.2;
 const OUTCOME_SECONDS = 4;
 const distance = (a: DogPoint, b: DogPoint) => Math.hypot(a.x - b.x, a.z - b.z);
 
-function clearPath(a: DogPoint, b: DogPoint, blocked: DogFrame["blocked"]): boolean {
-  if (!blocked) return true;
-  const samples = Math.min(12, Math.ceil(distance(a, b) / .35));
-  for (let i = 1; i <= samples; i++) {
-    const f = i / samples;
-    if (blocked({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f })) return false;
-  }
-  return true;
-}
-
-function stepToward(from: DogPoint, to: DogPoint, stride: number, blocked: DogFrame["blocked"]): DogPoint {
-  const d = distance(from, to);
-  if (d < .015) return from;
-  const angle = Math.atan2(to.x - from.x, to.z - from.z), length = Math.min(stride, d);
-  for (const twist of [0, .35, -.35, .72, -.72, 1.11, -1.11, 1.46, -1.46]) {
-    const next = { x: from.x + Math.sin(angle + twist) * length, z: from.z + Math.cos(angle + twist) * length };
-    if (clearPath(from, next, blocked)) return next;
-  }
-  return from;
-}
+const unrestricted: DogTraversal = () => true;
 
 interface Active {
   dog: EncounterDog;
@@ -119,12 +102,14 @@ export class DogEncounter {
   update(dt: number, frame: DogFrame) {
     const step = Math.max(0, Math.min(.1, dt));
     this.frame = frame;
+    const canTravel = frame.canTravel ?? unrestricted;
+    const canSee = frame.hasLineOfSight ?? unrestricted;
     this.resultSeconds = Math.max(0, this.resultSeconds - step);
     if (this.resultSeconds === 0) this.result = null;
     this.approach = null;
 
     if (this.returning) {
-      const returning = this.returning, point = stepToward(returning.pose, returning.origin, RETURN_SPEED * step, frame.blocked);
+      const returning = this.returning, point = stepDogToward(returning.pose, returning.origin, RETURN_SPEED * step, canTravel);
       const moved = distance(point, returning.pose);
       returning.stuck = moved < .001 ? returning.stuck + step : 0;
       if (moved > .001) returning.pose = { ...point, yaw: Math.atan2(point.x - returning.pose.x, point.z - returning.pose.z), gait: "walk" };
@@ -141,13 +126,13 @@ export class DogEncounter {
         return;
       }
       chase.elapsed += step;
-      const next = stepToward(chase.pose, frame.player, CHASE_SPEED * step, frame.blocked);
+      const next = stepDogToward(chase.pose, frame.player, CHASE_SPEED * step, canTravel);
       if (distance(next, chase.pose) > .001) {
         chase.pose = { ...next, yaw: Math.atan2(next.x - chase.pose.x, next.z - chase.pose.z), gait: "run" };
         chase.stuck = 0;
-      } else if (separation > BITE_RANGE) chase.stuck += step;
+      } else if (separation > BITE_RANGE || !canSee(chase.pose, frame.player)) chase.stuck += step;
       if (chase.elapsed >= START_GRACE && distance(chase.pose, frame.player) <= BITE_RANGE &&
-        clearPath(chase.pose, frame.player, frame.blocked)) {
+        canSee(chase.pose, frame.player)) {
         this.finish("bitten");
         return;
       }
@@ -169,11 +154,11 @@ export class DogEncounter {
       const range = distance(frame.player, dog.position);
       if (range > BARK_RESET) this.barked.delete(dog.id);
       if (!frame.interactable) continue;
-      if (range <= BARK_RANGE && !this.barked.has(dog.id) && clearPath(dog.position, frame.player, frame.blocked)) {
+      if (range <= BARK_RANGE && !this.barked.has(dog.id) && canSee(dog.position, frame.player)) {
         this.barked.add(dog.id);
         this.bark(dog.id);
       }
-      if (range <= closest && clearPath(dog.position, frame.player, frame.blocked)) {
+      if (range <= closest && canSee(dog.position, frame.player)) {
         this.approach = dog;
         closest = range;
       }

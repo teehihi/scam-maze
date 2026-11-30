@@ -1,7 +1,8 @@
 import type { Object3D } from "three";
 import type { OpenWorldEngine } from "../../../testbus/openworld/world/OpenWorldEngine";
 import { CITY_STRAY_ACTOR, setCityStrayBark, setCityStrayPose } from "../../../citymap/cityStrayControl";
-import { DogEncounter, type DogEncounterHost, type DogPoint } from "./dogEncounter";
+import { worldDogCollision, type DogTraversal } from "../../../citymap/dogStaticCollision";
+import { DogEncounter, type DogEncounterHost } from "./dogEncounter";
 
 const SFX_PATH = "/assets/saigon/encounters/";
 
@@ -48,8 +49,9 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
   let repeatFind = 0;
   let controlled: Object3D | undefined;
 
-  const blocked = ({ x, z }: DogPoint) => world.citySolids.some(solid =>
-    x > solid.x0 - .20 && x < solid.x1 + .20 && z > solid.z0 - .20 && z < solid.z1 + .20);
+  const collision = worldDogCollision(world);
+  const canTravel: DogTraversal = (from, to) => collision.clear(from, to);
+  const hasLineOfSight: DogTraversal = (from, to) => collision.clear(from, to, 0);
 
   const findDogs = (dt: number) => {
     repeatFind -= dt;
@@ -86,7 +88,7 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
         }
       }
       const wasChasing = Boolean(encounter.hud.marker);
-      encounter.update(dt, { outdoors: groundedStreet, player: world.feet, interactable: eligible, dogs: visibleDogs, blocked });
+      encounter.update(dt, { outdoors: groundedStreet, player: world.feet, interactable: eligible, dogs: visibleDogs, canTravel, hasLineOfSight });
       const posed = encounter.pose;
       const next = posed ? dogs.get(posed.dogId) : undefined;
       if (controlled && controlled !== next) setCityStrayPose(controlled, null);

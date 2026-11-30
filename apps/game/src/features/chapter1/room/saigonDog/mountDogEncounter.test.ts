@@ -25,7 +25,8 @@ function fixture() {
   outdoorRoot.add(wildlife);
   const engine = {
     outdoorRoot, feet: new Vector3(202, .1, -90), playing: true, onBus: false,
-    lastSnapshot: null, citySolids: [], hudPrompt: null as string | null, interact: vi.fn(),
+    lastSnapshot: null, citySolids: [] as { x0: number; x1: number; z0: number; z1: number }[],
+    street: { solids: [] as { x0: number; x1: number; z0: number; z1: number }[] }, hudPrompt: null as string | null, interact: vi.fn(),
   };
   const settle = vi.fn((_outcome, amount: number) => amount);
   let paused = false;
@@ -62,6 +63,24 @@ describe("chapter outside-world dog mount", () => {
     expect(Playback.played.filter(url => url.endsWith("escape-cash.mp3"))).toHaveLength(1);
     dog.dispose();
     expect(getCityStrayPose(stray)).toBeUndefined();
+  });
+
+  it("blocks pursuit and a bite through ground walls even when they are missing from citySolids", () => {
+    const { engine, stray, dog, settle } = fixture();
+    engine.street.solids.push({ x0: 200.8, x1: 200.85, z0: -93, z1: -87 });
+    dog.update(.1, true);
+    expect(dog.interact()).toBe(false);
+    engine.feet.x = 198;
+    dog.update(.1, true);
+    expect(dog.interact()).toBe(true);
+    engine.feet.x = 201.1;
+    for (let i = 0; i < 25; i++) {
+      dog.update(.1, true);
+      expect(getCityStrayPose(stray)?.x ?? stray.position.x).toBeLessThanOrEqual(200.101);
+    }
+    expect(dog.hud.result).toBeNull();
+    expect(settle).not.toHaveBeenCalled();
+    dog.dispose();
   });
 
   it("opens only the barking stray's jaw for the clip, repeats on pursuit, and clears on pause", () => {

@@ -1,5 +1,6 @@
 import { mountCityRiderHelmets } from "./cityRiderHelmets";
 import { addCityWildlife } from "./cityWildlife";
+import { worldDogCollision } from "./dogStaticCollision";
 import { protectBitexcoJunction } from "./bitexcoJunction";
 import { installSaigonDaySky } from "./saigonDaySky";
 import { generateCity } from "./cityGen";
@@ -66,6 +67,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let vinfast: ReturnType<typeof mountVinfastShowroom> | null = null;
   let vinfastStaff: ReturnType<typeof mountVinfastStaff> | null = null;
   let riderHelmets: ReturnType<typeof mountCityRiderHelmets> | null = null;
+  let restoreLeashCollisions: (() => void) | undefined;
   let restoreMotoTurnGuard: (() => void) | undefined;
   let showroom: ReturnType<typeof mountCityShowroom> = null;
   let cityCrosswalks: THREE.Group | null = null;
@@ -80,6 +82,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     vinfast?.dispose();
     vinfastStaff?.dispose();
     // Wildlife wraps traffic.step after the turn guard; unwind in reverse order.
+    restoreLeashCollisions?.();
     wildlife?.dispose();
     restoreMotoTurnGuard?.();
     cityPopulation?.dispose();
@@ -320,7 +323,21 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       });
     }
     if (cityEnabled && layer.surface && options.wildlife !== false) {
-      wildlife = addCityWildlife(root, layer.surface, engine.traffic, software);
+      wildlife = addCityWildlife(root, layer.surface, engine.traffic, software, worldDogCollision(engine));
+      // Extend the public player-body resolver just for mounted Saigon, after stock
+      // wall/vehicle collision and before the actual player position is committed.
+      const presence = engine.humanPresence;
+      const originalCollision = presence.resolvePlayerCollision;
+      const withLeashes: typeof originalCollision = function (x, z, y, r, speed, now, dt) {
+        const result = originalCollision.call(presence, x, z, y, r, speed, now, dt);
+        if (engine.onBus || y >= 1.35 || speed <= .01 || !wildlife) return result;
+        const rope = wildlife.resolvePlayerLeashes(engine.feet, result, y, r);
+        return rope.caught ? { ...result, x: rope.x, z: rope.z } : result;
+      };
+      presence.resolvePlayerCollision = withLeashes;
+      restoreLeashCollisions = () => {
+        if (presence.resolvePlayerCollision === withLeashes) presence.resolvePlayerCollision = originalCollision;
+      };
     }
     if (citySignals || cityCrosswalks) engine.renderer.shadowMap.needsUpdate = true;
     if (cityEnabled && options.vehicles !== false) {

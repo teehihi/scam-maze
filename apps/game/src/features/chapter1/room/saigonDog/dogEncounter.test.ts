@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createDogStaticCollision, type DogTraversal } from "../../../citymap/dogStaticCollision";
 import { DogEncounter, type DogPoint, type EncounterDog } from "./dogEncounter";
 
 const home = { x: 200, z: -90 };
@@ -10,7 +11,7 @@ function scenario(roll = .5) {
   const settle = vi.fn((outcome: "escaped" | "bitten", amount: number) => outcome === "escaped" ? amount : -amount);
   const game = new DogEncounter({ available: () => true, settle }, { bark, cash, random: () => roll });
 
-  function step(offset: number, seconds = .10, options: { interactable?: boolean; blocked?: (point: DogPoint) => boolean } = {}) {
+  function step(offset: number, seconds = .10, options: { interactable?: boolean; canTravel?: DogTraversal; hasLineOfSight?: DogTraversal } = {}) {
     for (let i = 0; i < Math.ceil(seconds / .10); i++) {
       game.update(.10, { outdoors: true, player: at(offset), dogs: [stray], interactable: true, ...options });
     }
@@ -83,7 +84,8 @@ describe("Saigon stray dog side challenge", () => {
 
   it("does not provoke across a wall or during other interactions", () => {
     const { game, step, bark, settle } = scenario();
-    step(1.4, 1, { blocked: p => p.x > home.x + .4 && p.x < home.x + .95 });
+    const fence = createDogStaticCollision(() => [[{ x0: home.x + .40, x1: home.x + .42, z0: -92, z1: -88 }]]);
+    step(1.4, 1, { hasLineOfSight: (from, to) => fence.clear(from, to, 0) });
     expect(game.interact()).toBe(false);
     expect(bark).not.toHaveBeenCalled();
     step(1.4, 1, { interactable: false });
