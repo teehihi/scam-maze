@@ -234,7 +234,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     if (disposed || room.disposed || hooks.signal?.aborted) return;
     const attachCity = () => {
       if (disposed || room.disposed || hooks.signal?.aborted) return;
-      try { city = mount(world, { recoverAuthoredTraffic: true }); }
+      try { city = mount(world, { recoverAuthoredTraffic: true, skyPresentation: "chapter" }); }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
     };
     if (hooks.resumePose) attachCity(); // Restore only once both the terrain and its colliders exist.

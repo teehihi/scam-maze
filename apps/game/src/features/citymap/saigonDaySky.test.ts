@@ -47,4 +47,39 @@ describe("visible daytime sky", () => {
     expect(sky.material).toBe(original);
     expect(dispose).toHaveBeenCalledOnce();
   });
+
+  it.each([["preview", 1, 1.3], ["chapter", 2, 1.26]] as const)(
+    "calibrates only the HDR gameplay target in %s",
+    (presentation, mode, exposure) => {
+      const original = new THREE.ShaderMaterial({fragmentShader:"void main(){ gl_FragColor = vec4(col, 1.0); }"});
+      const sky = new THREE.Mesh(new THREE.SphereGeometry(), original);
+      const onBeforeRender = vi.fn();
+      sky.onBeforeRender = onBeforeRender;
+      const loader = new THREE.TextureLoader();
+      vi.spyOn(loader, "load").mockReturnValue(new THREE.Texture());
+      const restore = installSaigonDaySky(sky, loader, presentation);
+      const renderTarget = vi.fn();
+      const renderer = { getRenderTarget: renderTarget, toneMappingExposure: 1.3 } as unknown as THREE.WebGLRenderer;
+      const draw = () => sky.onBeforeRender(renderer, new THREE.Scene(), new THREE.Camera(), sky.geometry, sky.material, null as never);
+
+      draw();
+      expect(sky.material.uniforms.uSaigonSkyPresentation.value).toBe(0);
+
+      const hdr = new THREE.WebGLRenderTarget(16, 16, {type:THREE.HalfFloatType});
+      renderTarget.mockReturnValue(hdr);
+      draw();
+      expect(sky.material.uniforms.uSaigonSkyPresentation.value).toBe(0);
+      hdr.depthTexture = new THREE.DepthTexture(16, 16);
+      draw();
+      expect(sky.material.uniforms.uSaigonSkyPresentation.value).toBe(mode);
+      expect(sky.material.uniforms.uSaigonSkyExposure.value).toBe(exposure);
+      expect(onBeforeRender).toHaveBeenCalledTimes(3);
+      hdr.dispose();
+
+      restore();
+      expect(sky.onBeforeRender).toBe(onBeforeRender);
+      expect(sky.material).toBe(original);
+    },
+  );
+
 });
