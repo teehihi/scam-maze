@@ -49,6 +49,7 @@ import {
   type PersistentFlagId,
   type ResourceId,
 } from "./resources";
+import { MISSION_02_CONFIG } from "./chapter1/mission02";
 import { applyEffect, applyEffects, evaluateConditions, recordTransaction } from "./conditions";
 import { canRecordDeduction, matchDeduction } from "./deductions";
 import { findSessionInterruptions, simulateThesisSession, THESIS_FOCUS_MODES } from "./thesisSession";
@@ -239,6 +240,12 @@ export function isCoreAction(value: unknown): value is CoreAction {
       return isShortId(value.itemId) && isShortId(value.actionId);
     case "ARRIVE_ON_BUS_06":
       return true;
+    case "SEND_COBA_RESCHEDULE":
+      return typeof value.roll === "number" && Number.isInteger(value.roll) && value.roll >= 0 && value.roll < 100;
+    case "ARRIVE_ON_SUPER_CUB":
+      return value.minutesRidden === 0 || isWholeMinutes(value.minutesRidden, 58);
+    case "RESOLVE_SUPER_CUB_STOP":
+      return value.choice === "walk" || value.choice === "pay-extra";
     case "RESOLVE_SAIGON_STRAY_DOG":
       return isSaigonDogAmount(value.outcome, value.amount);
     default:
@@ -868,10 +875,28 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       return accept(next, [`${WORLD_TAG_PREFIX}item:${action.itemId}:opened`]);
     }
     case "ARRIVE_ON_BUS_06":
+    case "SEND_COBA_RESCHEDULE":
+    case "ARRIVE_ON_SUPER_CUB":
+    case "RESOLVE_SUPER_CUB_STOP":
     case "USE_DEVICE_ITEM": {
-      const physicalArrival = action.type === "ARRIVE_ON_BUS_06";
-      const itemId = physicalArrival ? "travel.bus06" : action.itemId;
-      const actionId = physicalArrival ? "arrive" : action.actionId;
+      const bus = action.type === "ARRIVE_ON_BUS_06";
+      const request = action.type === "SEND_COBA_RESCHEDULE";
+      if (request) {
+        const mission = state.world.missions["m02.the-ride"];
+        const start = (scenario.initial ?? CHAPTER_1_INITIAL_STATE).resources.timeMinutes;
+        if (mission?.status !== "open" || start - state.resources.timeMinutes >= MISSION_02_CONFIG.latestRescheduleMinute ||
+            !state.device.items["msg.coba-reschedule"]?.read) return reject(REASONS.itemActionUnavailable);
+      }
+      const cub = action.type === "ARRIVE_ON_SUPER_CUB";
+      const stop = action.type === "RESOLVE_SUPER_CUB_STOP";
+      const itemId = request ? "msg.coba-reschedule" : bus ? "travel.bus06" : cub ? "ride.off-platform" : stop ? "ride.wrong-stop" : action.itemId;
+      const actionId = request ? "request" : bus ? "arrive" : cub ? "take-ride" : stop ? action.choice : action.actionId;
+      if (itemId === "msg.coba-reschedule" && actionId === "request" && !request) return reject(REASONS.itemActionUnavailable);
+      if (stop && !state.persistent.superCubPhysicalDrop) return reject(REASONS.itemActionUnavailable);
+      if (itemId === "ride.wrong-stop") {
+        if (state.persistent.superCubPhysicalDrop && !stop) return reject(REASONS.itemActionUnavailable);
+        if (state.device.items[itemId]?.done.some((id) => id === "walk" || id === "pay-extra")) return reject(REASONS.itemActionDone);
+      }
       const item = deviceItemDef(scenario, itemId);
       if (item === undefined) return reject(REASONS.unknownItem);
       if (!Object.hasOwn(state.device.items, itemId)) return reject(REASONS.itemNotArrived);
@@ -879,12 +904,12 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       if (def === undefined) return reject(REASONS.unknownItemAction);
       const current = state.device.items[itemId];
       if (def.once === true && current.done.includes(def.id)) return reject(REASONS.itemActionDone);
-      if (!evaluateConditions(def.visibleWhen, state, scenario) || !evaluateConditions(def.requires, state, scenario)) {
+      if ((!cub && !evaluateConditions(def.visibleWhen, state, scenario)) || !evaluateConditions(def.requires, state, scenario)) {
         return reject(REASONS.itemActionUnavailable);
       }
       const cashCost = def.cashCost ?? 0;
       if (cashCost > 0 && def.allowDebt !== true && cashForDeviceAction(state, item.id, def.id) < cashCost) return reject(REASONS.notEnoughCash);
-      const timeCost = physicalArrival ? 0 : def.timeCostMinutes ?? 0;
+      const timeCost = bus ? 0 : Math.max(0, (def.timeCostMinutes ?? 0) - (cub ? action.minutesRidden : 0));
       if (timeCost > 0 && state.resources.timeMinutes <= 0) return reject(REASONS.timeIsUp);
       if (timeCost > state.resources.timeMinutes) return reject(REASONS.notEnoughTimeForAction);
       if (def.callId !== undefined) {
@@ -915,6 +940,8 @@ function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "R
       if (timeCost > 0) next = applyEffect(next, { kind: "adjustResource", resource: "timeMinutes", delta: -timeCost }, scenario);
       if (cashCost > 0) next = recordTransaction(next, scenario, def.ledgerLabel ?? def.id, -cashCost, def.counterparty ?? null, item.id, def.id, def.ledgerCategory ?? null);
       if (def.moveTo !== undefined) next = applyEffect(next, { kind: "setLocation", placeId: def.moveTo }, scenario);
+      if (request) next = applyEffect(next, { kind: "setPersistent", flag: "interviewRescheduleWillDecline", value: action.roll < MISSION_02_CONFIG.rescheduleRefusalPercent }, scenario);
+      if (cub) next = applyEffect(next, { kind: "setPersistent", flag: "superCubPhysicalDrop", value: true }, scenario);
       next = applyEffects(next, def.effects, scenario);
       if (def.callId !== undefined) next = startOutgoingCall(next, def.callId as CallId, scenario);
       return accept(next, [`${WORLD_TAG_PREFIX}item:${itemId}:${def.id}`]);

@@ -7,7 +7,7 @@ import type { ChapterProgressV3, SavedGame, SavedPlayerPose } from "../saves/sav
 /** Chapter_State and player pose rebuilt by replaying a saved Checkpoint. */
 export interface RestoredChapterProgress {
   state: ChapterState;
-  /** Clamped to the Play_Area bounds; null means the chapter spawn point. */
+  /** The live map validates the placement; null means the chapter spawn point. */
   pose: SavedPlayerPose | null;
 }
 
@@ -47,7 +47,7 @@ export function applyRestoredProgress(session: ChapterSession, scenario?: Scenar
   const { state, pose, trimmed, acceptedActions } = replayed;
   const next: ChapterSession = {
     ...session,
-    restored: { state, pose: trimmed && acceptedActions === 0 ? null : pose },
+    restored: { state, pose: trimmed && (acceptedActions === 0 || pose?.placement) ? null : pose },
   };
   if (trimmed) next.saveTrimmed = true;
   return { ok: true, session: next };

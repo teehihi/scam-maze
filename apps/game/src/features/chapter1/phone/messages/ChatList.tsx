@@ -1,12 +1,12 @@
 // The list of conversations: the newest first, with an avatar, the name, the last line, its time and
 // an unread mark. Opening a conversation reads it (the parent dispatches the open action).
 import React, { useEffect, useRef } from "react";
+import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DeviceAppId } from "../../../../game/narrative/types";
 import type { DeviceItemView } from "../../../../game/narrative/device";
 import type { Tx } from "../../device/deviceFormat";
-import { PHONE_COLORS } from "../phoneTheme";
-import { ChatAvatar } from "./ChatThread";
+import { ChatAvatar } from "./MessageChrome";
 import { clockLabel, lastActivity, sortChats } from "./chatModel";
 
 export interface ChatListProps {
@@ -37,39 +37,22 @@ export const ChatList: React.FC<ChatListProps> = ({ chats, onOpen, onView }) => 
   if (sorted.length === 0) return null;
   return (
     <section aria-label={t("phone.chat.listHeading")} data-testid="device-app-messages">
-      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider" style={{ color: PHONE_COLORS.textMuted }}>
-        {t("phone.chat.listHeading")}
-      </h3>
-      <ul className="space-y-1.5">
+      <ul className="messages-rows">
         {sorted.map((item) => {
           const unread = item.tracksUnread && !item.read;
           return (
             <li key={item.id}>
-              <button
-                type="button"
-                data-testid={`device-row-${item.id}`}
-                onClick={() => onOpen(item)}
-                className="flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left motion-safe:transition-colors cursor-pointer hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8fe0e8]"
-                style={{ background: "rgba(0,0,0,0.3)", borderColor: "rgba(255,255,255,0.12)", color: PHONE_COLORS.text }}
-              >
-                <ChatAvatar name={item.title} size={38} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className={`line-clamp-1 break-words text-sm ${unread ? "font-bold" : "font-semibold"}`}>{item.title}</span>
-                    <span className="shrink-0 text-[12px] tabular-nums" style={{ color: PHONE_COLORS.textMuted }}>
-                      {clockLabel(lastActivity(item))}
-                    </span>
+              <button type="button" data-testid={`device-row-${item.id}`} onClick={() => onOpen(item)} className="messages-row">
+                <span className="messages-unread" data-unread={unread || undefined} aria-hidden="true" />
+                <ChatAvatar name={item.title} compact />
+                <span className="messages-row-copy">
+                  <span className="messages-row-title">
+                    <strong>{item.title}</strong>
+                    <span>{clockLabel(lastActivity(item))} <ChevronRight size={13} aria-hidden="true" /></span>
                   </span>
-                  <span className={`line-clamp-2 break-words text-[13px] leading-snug ${unread ? "font-semibold" : ""}`} style={{ color: unread ? PHONE_COLORS.text : PHONE_COLORS.textMuted }}>
-                    {preview(item, t)}
-                  </span>
+                  <span className="line-clamp-2">{preview(item, t)}</span>
                 </span>
-                {unread && (
-                  <>
-                    <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: PHONE_COLORS.notice }} />
-                    <span className="sr-only">{t("device.unreadMark")}</span>
-                  </>
-                )}
+                {unread && <span className="sr-only">{t("device.unreadMark")}</span>}
               </button>
             </li>
           );

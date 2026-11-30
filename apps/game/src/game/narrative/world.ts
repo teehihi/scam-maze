@@ -629,7 +629,7 @@ export function validateWorldContent(scenario: ScenarioDefinition): string[] {
   };
   const checkEffects = (where: string, effects: ReadonlyArray<{ kind: string; missionId?: string }> | undefined): void => {
     for (const effect of effects ?? []) {
-      if ((effect.kind === "openMission" || effect.kind === "lockMission") && !missionIds.has(effect.missionId ?? "")) {
+      if ((effect.kind === "openMission" || effect.kind === "lockMission" || effect.kind === "failMission") && !missionIds.has(effect.missionId ?? "")) {
         problems.push(`${where} changes the unknown mission "${effect.missionId}".`);
       }
     }

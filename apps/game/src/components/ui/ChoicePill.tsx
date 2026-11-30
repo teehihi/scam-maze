@@ -15,6 +15,8 @@ export interface ChoicePillProps {
   /** Small cue before the text, for example a tone dot. Decorative. */
   cue?: React.ReactNode;
   disabled?: boolean;
+  testId?: string;
+  describedBy?: string;
   onClick: () => void;
   onPointerEnter?: () => void;
   onFocus?: () => void;
@@ -25,13 +27,14 @@ export interface ChoicePillProps {
  * Genshin-style reply pill: rounded, chat icon on the left, a white highlight that sweeps in from
  * the left when selected. Presentational only; the caller owns selection and key handling.
  */
-export const ChoicePill: React.FC<ChoicePillProps> = ({ selected, keyHint, dimmed = false, cue, disabled, onClick, onPointerEnter, onFocus, children }) => {
+export const ChoicePill: React.FC<ChoicePillProps> = ({ selected, keyHint, dimmed = false, cue, disabled, testId = "choice-pill", describedBy, onClick, onPointerEnter, onFocus, children }) => {
   const reducedMotion = useReducedMotion();
   const tone = selected ? "border-white/80 text-[#171521]" : dimmed ? "border-white/20 bg-black/45 text-zinc-300/70" : "border-white/30 bg-black/55 text-zinc-100";
   return (
     <button
       type="button"
-      data-testid="choice-pill"
+      data-testid={testId}
+      aria-describedby={describedBy}
       aria-current={selected ? "true" : undefined}
       data-selected={selected ? "true" : "false"}
       disabled={disabled}

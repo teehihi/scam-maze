@@ -100,10 +100,11 @@ const phone: LocaleShape<typeof en> = {
       label: "Trạng thái điện thoại",
     },
     chat: {
-      listHeading: "Cuộc trò chuyện",
+      listHeading: "Tin nhắn",
       empty: "Chưa có cuộc trò chuyện nào.",
       you: "Bạn",
       typing: "{{name}} đang nhập tin nhắn",
+      composerPlaceholder: "Tin nhắn văn bản · SMS",
       replyHeading: "Trả lời",
       actionsHeading: "Việc khác",
       noReply: "Hiện không có gì để trả lời.",

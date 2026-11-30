@@ -196,7 +196,7 @@ const hud: LocaleShape<typeof en> = {
       objectiveCompleted: "Đã hoàn thành mục tiêu: {{objective}}",
     },
   },
-  busRide: { fastForward: "Tua nhanh chuyến xe" },
+  busRide: { fastForward: "Tua nhanh chuyến xe", superCubBoard: "Lên xe · 60.000đ", superCubTalk: "Nói chuyện với tài xế" },
   dogEncounter: {
     provoke: "Chọc chó hoang",
     missionTitle: "Chạy trời không khỏi chó",

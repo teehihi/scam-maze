@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createLocalStorageSaveSource,
   parseSaveEnvelopeV3,
+  PLAYER_PLACEMENT_VERSION,
   SAVE_CONTENT_VERSION,
   SAVE_FORMAT_VERSION_V3,
   SAVE_MAX_ACTIONS,
@@ -62,6 +63,25 @@ describe("parseSaveEnvelopeV3", () => {
     expect(withPose.status === "valid" && withPose.save.progress.playerPose).toEqual(pose);
     expect(parseSaveEnvelopeV3(VALID_V3).status).toBe("valid");
   });
+
+  it("round-trips feet, world and two look angles, dropping unknown nested JSON fields", () => {
+    const placement = { version: PLAYER_PLACEMENT_VERSION, space: "saigon", pitch: -.36 };
+    const playerPose = { position: [184.69, .16, -96.29], yaw: 2.81, placement: { ...placement, marker: "ignored" } };
+    const raw = { ...VALID_V3, progress: { ...VALID_V3.progress, playerPose } };
+    const result = parseSaveEnvelopeV3(JSON.parse(JSON.stringify(raw)));
+    expect(result).toMatchObject({ status: "valid", save: { progress: { actions: VALID_V3.progress.actions } } });
+    expect(result.status === "valid" && result.save.progress.playerPose).toEqual({ ...playerPose, placement });
+  });
+
+  it.each([{ version: 55, space: "saigon", pitch: 0 }, { version: 1, space: "testbus", pitch: 0 }, { version: 1, space: "saigon", pitch: 20 }])(
+    "does not discard a valid action log when a placement format is unusable (%j)",
+    (placement) => {
+      const pose = { position: [1, 2, 3], yaw: .5 };
+      const progress = { ...VALID_V3.progress, playerPose: { ...pose, placement } };
+      const result = parseSaveEnvelopeV3({ ...VALID_V3, progress });
+      expect(result).toEqual({ status: "valid", save: { ...VALID_V3, progress: { ...progress, playerPose: pose } } });
+    },
+  );
 
   it.each([
     ["version 1", { ...VALID_V3, formatVersion: 1 }],

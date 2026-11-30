@@ -21,7 +21,8 @@ function alexLineVoiceIds(): string[] {
 describe("Mission 02 Alex line manifest", () => {
   it("covers every line Alex speaks, as a recording or a placeholder", () => {
     const ids = alexLineVoiceIds();
-    expect(ids.length).toBeGreaterThan(20);
+    // Roadside Super Cub options are subtitle-only; keep checking every authored voiced ID.
+    expect(ids.length).toBeGreaterThanOrEqual(20);
     for (const id of ids) expect(mission02VoiceStem(id), id).not.toBeNull();
   });
 

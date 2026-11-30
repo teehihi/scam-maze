@@ -157,7 +157,7 @@ describe("PhoneOverlay call details and records", () => {
         fireEvent.click(button);
       }
       noAnchors();
-      fireEvent.click(within(dialog()).getByRole("button", { name: /Back/ }));
+      fireEvent.click(within(dialog()).getByTestId("phone-home-indicator"), { detail: 0 });
     }
     // The old street bank app is gone.
     expect(within(dialog()).queryByRole("button", { name: /Bank/ })).toBeNull();

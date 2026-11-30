@@ -1,3 +1,4 @@
+import type { SavedPlayerPose } from "../../../game/saves/saveGame";
 import type { LaptopFrame, PhoneMode } from './screens';
 import type { ScreenCornersPx, ScreenDeviceId, TaskMarkerPlacement } from './screenProjection';
 
@@ -30,6 +31,8 @@ export interface RoomStoryPort {
 
 /** Presentation commands the engine accepts from a story host. */
 export interface RoomStoryCommands {
+  /** The current safe standing pose (or the last one while seated/in transit). */
+  getCheckpointPose?(): SavedPlayerPose | null;
   setPhoneMode(mode: PhoneMode): void;
   /** Vibration and ringtone on (true) or off (false). */
   ring(on: boolean): void;

@@ -51,16 +51,10 @@ const openPhone = (rig: ReturnType<typeof mountLayer>) => {
   fireEvent.click(screen.getByTestId("phone-unlock"));
   return screen.getByRole("dialog", { name: /Phone|Điện thoại/ });
 };
-/** Presses Back until the phone home (with the Jobs app) is showing. */
-const goHome = (phone: HTMLElement) => {
-  for (let i = 0; i < 4 && !within(phone).queryByTestId("phone-app-jobs"); i += 1) {
-    fireEvent.click(within(phone).getAllByRole("button", { name: /Quay lại|Back/ })[0]);
-  }
-};
 const text = (element: HTMLElement) => element.textContent ?? "";
 
 describe("EASY MONEY in the phone", () => {
-  it("shows the job page with real money, the balance shown, nothing to withdraw and the money kept apart", () => {
+  it("shows the job page with real money, the balance shown, nothing to withdraw and the money kept apart", async () => {
     applyLocale("en");
     const rig = mountLayer();
     act(() => void rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 150 }));
@@ -68,10 +62,9 @@ describe("EASY MONEY in the phone", () => {
     const phone = openPhone(rig);
     fireEvent.click(within(phone).getByRole("button", { name: /Messages|Tin nhắn/ }));
     fireEvent.click(within(phone).getByTestId("device-row-msg.easy-money"));
-    fireEvent.click(within(phone).getByTestId("device-action-msg.easy-money-open-link"));
-    goHome(phone);
-    fireEvent.click(within(phone).getByTestId("phone-app-jobs"));
-    fireEvent.click(within(phone).getByTestId("device-row-job.platform"));
+    fireEvent.click(within(phone).getByRole("button", { name: "quickpay-tasks.vn" }));
+    await within(phone).findByTestId("browser-message-offer", {}, { timeout: 3000 });
+    expect(within(phone).getByTestId("device-item-job.platform")).toBeTruthy();
     expect(text(within(phone).getByTestId("platform-figure-shown"))).toContain("not money");
     expect(text(within(phone).getByTestId("platform-figure-real"))).toContain("2,500,000");
     fireEvent.click(within(phone).getByTestId("device-action-job.platform-do-task-1"));
@@ -86,22 +79,45 @@ describe("EASY MONEY in the phone", () => {
     expect(screen.getByTestId("resource-cash").textContent).toContain("2,200,000");
   });
 
-  it("shows the same page in Vietnamese with the four labels", () => {
+  it("shows the same page in Vietnamese with the four labels", async () => {
     applyLocale("vi");
     const rig = mountLayer();
     act(() => void rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 150 }));
     const phone = openPhone(rig);
     fireEvent.click(within(phone).getByRole("button", { name: /Messages|Tin nhắn/ }));
     fireEvent.click(within(phone).getByTestId("device-row-msg.easy-money"));
-    expect(text(phone)).toContain("Hỏi Linh");
-    fireEvent.click(within(phone).getByTestId("device-action-msg.easy-money-open-link"));
-    goHome(phone);
-    fireEvent.click(within(phone).getByTestId("phone-app-jobs"));
-    fireEvent.click(within(phone).getByTestId("device-row-job.platform"));
+    expect(text(screen.getByTestId("chat-game-replies"))).toContain("Bạn được trả tiền thế nào?");
+    fireEvent.click(within(phone).getByRole("button", { name: "quickpay-tasks.vn" }));
+    await within(phone).findByTestId("browser-message-offer", {}, { timeout: 3000 });
+    expect(within(phone).getByTestId("device-item-job.platform")).toBeTruthy();
     expect(text(within(phone).getByTestId("platform-figure-real"))).toContain("Tiền thật");
     expect(text(within(phone).getByTestId("platform-figure-shown"))).toContain("không phải tiền");
     expect(text(within(phone).getByTestId("platform-figure-withdrawable"))).toContain("rút");
     expect(text(within(phone).getByTestId("platform-figure-locked"))).toContain("giữ lại");
     applyLocale("en");
   });
+});
+
+it("opens Hùng’s offer in the simulated browser and can revisit it without replaying the action", async () => {
+  applyLocale("en");
+  const rig = mountLayer();
+  act(() => void rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 400 }));
+  const phone = openPhone(rig);
+  const openMessages = () => fireEvent.click(within(phone).getByRole("button", { name: /Messages/ }));
+  openMessages();
+  fireEvent.click(within(phone).getByTestId("device-row-msg.golden-friend"));
+  const openLink = () => {
+    const link = within(phone).getByRole("button", { name: "golden-platform-invest.com" });
+    expect(link.hasAttribute("href")).toBe(false);
+    fireEvent.click(link);
+  };
+  expect(within(phone).queryByTestId("device-action-msg.golden-friend-open-link")).toBeNull();
+  openLink();
+  await within(phone).findByTestId("device-item-page.golden", {}, { timeout: 3000 });
+  expect(rig.store().getState().device.items["msg.golden-friend"].done).toEqual(["open-link"]);
+  fireEvent.click(within(phone).getByTestId("phone-home-indicator"));
+  openMessages();
+  openLink();
+  await within(phone).findByTestId("device-item-page.golden", {}, { timeout: 3000 });
+  expect(rig.store().getState().device.items["msg.golden-friend"].done).toEqual(["open-link"]);
 });

@@ -49,6 +49,13 @@ export interface RoomStoryHandlers extends Partial<RoomStoryPort> {
   transitCancelled?(): void;
   transitAdvanceRide?(seconds: number): boolean;
   transitInProgress?(): boolean;
+  superCubAvailable?(): boolean;
+  superCubDepart?(): void;
+  superCubArrive?(): boolean;
+  superCubPending?(): boolean;
+  superCubCanChoose?(choice: "walk" | "pay-extra"): boolean;
+  superCubChoose?(choice: "walk" | "pay-extra"): boolean;
+  superCubCancel?(): void;
   dogEncounter?: RoomDogEncounterHost;
   /** A street NPC reply selected by the player; may return the updated story flags synchronously. */
   onStoryReply?(npcId: string, replyId: string): StoryContextPatch | void;
@@ -62,6 +69,8 @@ export class RoomStoryBridge implements RoomStoryPort {
    * `null` when the engine is destroyed. Independent from `attach` and `detach`.
    */
   commands: RoomStoryCommands | null = null;
+  /** The room host flushes this before switching screens and disposing the live world. */
+  saveCheckpoint?: () => boolean;
 
   private handlers: RoomStoryHandlers | null = null;
 
@@ -77,6 +86,16 @@ export class RoomStoryBridge implements RoomStoryPort {
       read: () => this.handlers?.transitBalance?.() ?? 0,
       debit: (amount: number) => this.handlers?.transitDebit?.(amount) ?? false,
     },
+  };
+
+  readonly superCubHost = {
+    canStart: () => this.handlers?.superCubAvailable?.() ?? false,
+    depart: () => this.handlers?.superCubDepart?.(),
+    arrive: () => this.handlers?.superCubArrive?.() ?? false,
+    pending: () => this.handlers?.superCubPending?.() ?? false,
+    canChoose: (choice: "walk" | "pay-extra") => this.handlers?.superCubCanChoose?.(choice) ?? false,
+    choose: (choice: "walk" | "pay-extra") => this.handlers?.superCubChoose?.(choice) ?? false,
+    cancel: () => this.handlers?.superCubCancel?.(),
   };
 
   readonly dogEncounterHost: RoomDogEncounterHost = {

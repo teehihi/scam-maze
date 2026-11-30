@@ -102,6 +102,8 @@ const laptop: LocaleShape<typeof en> = {
       },
       pageHost: "Trang web: {{host}}",
       sites: {
+        "job-offer": { title: "QuickPay Tasks" },
+        "investment-offer": { title: "Golden Platform" },
         library: {
           title: "Thư viện trường",
           heading: "Giờ mở cửa",

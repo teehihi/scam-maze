@@ -153,13 +153,34 @@ describe("Mission 02 content", () => {
     expect(mission(state)?.path).toBe("off-platform");
   });
 
-  it("reaches the market office on foot after the wrong stop, and the ledger keeps the cash fare", () => {
+  it("settles only the unplayed minutes of the physical Super Cub ride, once", () => {
+    const base = run([...MET_DRIVER]);
+    const ridden = { type: "ARRIVE_ON_SUPER_CUB", minutesRidden: 3 } as const;
+    const arrived = run([...MET_DRIVER, advance(3), ridden]);
+    expect(arrived.resources.cash).toBe(base.resources.cash - MISSION_02_CONFIG.unofficialFareVnd);
+    expect(arrived.resources.timeMinutes).toBe(base.resources.timeMinutes - MISSION_02_CONFIG.unofficialRideMinutes);
+    expect(arrived.device.items["ride.wrong-stop"]).toBeDefined();
+    expect(arrived.persistent.interviewArrived).not.toBe(true);
+    expect(chapterReducer(arrived, ridden, M02).accepted).toBe(false);
+    expect(chapterReducer(base, { ...ridden, minutesRidden: -1 }, M02).accepted).toBe(false);
+    const phone = selectDeviceView(arrived, M02, "phone");
+    expect(phone.apps.map.some((item) => item.id.startsWith("ride."))).toBe(false);
+    expect(phone.bank.ledger.some((entry) => entry.itemId === "ride.off-platform")).toBe(false);
+    expect(chapterReducer(arrived, use("ride.wrong-stop", "pay-extra"), M02).accepted).toBe(false);
+    const paid = chapterReducer(arrived, { type: "RESOLVE_SUPER_CUB_STOP", choice: "pay-extra" }, M02);
+    expect(paid.accepted).toBe(true);
+    expect(paid.state.resources.cash).toBe(arrived.resources.cash - 30_000);
+    expect(chapterReducer(paid.state, { type: "RESOLVE_SUPER_CUB_STOP", choice: "walk" }, M02).accepted).toBe(false);
+  });
+
+  it("reaches the market office on foot after the wrong stop, and only the internal ledger keeps the cash fare", () => {
     const actions = [...MET_DRIVER, use("ride.off-platform", "take-ride"), use("ride.wrong-stop", "walk")];
     const state = run(actions);
     expect(state.persistent.interviewArrived).toBe(true);
     expect(state.persistent.interviewCompleted).toBe(false);
-    const ledger = selectDeviceView(state, M02, "phone").bank.ledger;
-    expect(ledger.map((entry) => entry.label)).toContain(MISSION_02_LEDGER_LABELS["ledger.unofficial-ride"]);
+    const ledger = state.device.ledger;
+    expect(ledger.map((entry) => entry.label)).toContain("ledger.unofficial-ride");
+    expect(selectDeviceView(state, M02, "phone").bank.ledger).toEqual([]);
     expect(ledger.every((entry) => entry.counterparty !== "")).toBe(true);
     // The interview still has to happen face to face.
     const completed = run([...actions, use("interview.coba", "start"), use("interview.coba", "ask-process")]);
@@ -172,6 +193,52 @@ describe("Mission 02 content", () => {
     // It is recoverable: the mission stays open for the late/rescheduled conversation.
     expect(selectClosedMissions(state, M02)).toEqual([]);
     expect(mission(state)?.id).toBe("m02.the-ride");
+  });
+
+  it("sends in Messages, waits for a reply, then offers the approved interview", () => {
+    const late = [START, advance(MISSION_02_CONFIG.interviewEndMinute + 1)];
+    const request = { type: "SEND_COBA_RESCHEDULE", roll: 25 } as const;
+    const unread = run(late);
+    expect(mission(unread)?.current?.id).toBe("request");
+    expect(chapterReducer(unread, request, M02).accepted).toBe(false);
+    expect(chapterReducer(unread, use("msg.coba-reschedule", "request"), M02).accepted).toBe(false);
+    const before = [...late, open("msg.coba-reschedule"), request];
+    const pending = run(before);
+    expect(pending.persistent.interviewRescheduled).toBe(false);
+    expect(mission(pending)?.current?.id).toBe("wait");
+    expect(selectDeviceView(pending, M02, "phone").apps.calendar.map((item) => item.id)).toContain("cal.m02-interview");
+    expect(selectDeviceView(pending, M02, "phone").apps.calendar.map((item) => item.id)).not.toContain("cal.m02-interview-updated");
+    const thread = (state: ChapterState) => selectDeviceView(state, M02, "phone").apps.messages.find((item) => item.id === "msg.coba-reschedule")!;
+    expect(thread(pending).conversation.map((line) => line.speaker)).toEqual(["alex"]);
+    expect(chapterReducer(pending, request, M02).accepted).toBe(false);
+    expect(run([...before, advance(1)]).persistent.interviewMissed).toBe(true);
+    const accepted = run([...before, advance(MISSION_02_CONFIG.rescheduleResponseMinutes)]);
+    expect(accepted.persistent.interviewRescheduled).toBe(true);
+    expect(accepted.persistent.interviewMissed).toBe(false);
+    expect(mission(accepted)?.path).toBe("reschedule-replied");
+    expect(thread(accepted).conversation.map((line) => line.speaker)).toEqual(["alex", "other"]);
+    expect(thread(accepted).conversation.at(-1)?.text).toContain("before 2 pm");
+    const calendar = selectDeviceView(accepted, M02, "phone").apps.calendar;
+    expect(calendar.map((item) => item.id)).not.toContain("cal.m02-interview");
+    expect(calendar.find((item) => item.id === "cal.m02-interview-updated")).toMatchObject({
+      startsAtMinute: MISSION_02_CONFIG.interviewEndMinute + 1 + MISSION_02_CONFIG.rescheduleResponseMinutes,
+      endsAtMinute: MISSION_02_CONFIG.missionDeadlineMinute,
+    });
+  });
+
+  it("replays a refusal without rerolling and cancels only the interview mission", () => {
+    const actions: CoreAction[] = [
+      START, advance(MISSION_02_CONFIG.interviewEndMinute + 1), open("msg.coba-reschedule"),
+      { type: "SEND_COBA_RESCHEDULE", roll: 24 }, advance(MISSION_02_CONFIG.rescheduleResponseMinutes),
+    ];
+    const refused = run(actions);
+    expect(refused.status).toBe("playing");
+    expect(refused.persistent.interviewCanceled).toBe(true);
+    expect(refused.persistent.interviewRescheduled).toBe(false);
+    expect(refused.world.missions["m02.the-ride"].status).toBe("failed");
+    expect(selectDeviceView(refused, M02, "phone").apps.calendar.filter((item) => item.id.startsWith("cal.m02-interview"))).toEqual([]);
+    expect(selectDeviceView(refused, M02, "phone").apps.messages.find((item) => item.id === "msg.coba-reschedule")?.conversation.at(-1)?.text).toContain("cancel");
+    expect(run(refused.events.map((entry) => entry.action)).world).toEqual(refused.world);
   });
 
   it("can reschedule a late arrival and still complete the physical interview", () => {

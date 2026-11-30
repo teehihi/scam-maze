@@ -8,7 +8,7 @@
 // pressing Home never dispatches a game action; only opening an item does, as before.
 // Escape is handled by the page through the overlay stack. Calls are shown on the 3D phone in
 // the world, not in this overlay.
-import React, { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import React, { useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ClaimId, DeviceActionId, EvidenceId } from "../../../game/narrative/chapter1/ids";
 import { clockAtMinute, type DeviceItemView, type DeviceView } from "../../../game/narrative/device";
@@ -33,6 +33,7 @@ import { DeviceApp, type DeviceAppProps } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
 import type { Tx } from "../device/deviceFormat";
 import { CallsApp, type CallsTab } from "./calls/CallsApp";
+import { PhoneReplyLayer } from "./messages/PhoneReplyLayer";
 import { MessagesHub } from "./messages/MessagesHub";
 import { PhoneAppTile } from "./PhoneAppIcon";
 import { PhoneCloseButton, PhoneCloseHiddenContext, PhoneHomeIndicator } from "./PhoneChrome";
@@ -158,6 +159,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   useEffect(() => {
     onBrowserStateRef.current?.(browser);
   }, [browser]);
+  const [replyHost, setReplyHost] = useState<HTMLDivElement | null>(null);
+  const replyHostId = useId();
+  const phoneFrame = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const time = usePhoneClock();
   // The incoming call that was answered: Calls opens on it, connected. Cleared when Calls is left.
@@ -250,9 +254,10 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   if (route === "messages") {
     content = (
       <MessagesHub
+        replyHost={replyHost}
+        closeControl={<PhoneCloseButton onClose={onClose} />}
         storyMessages={otherMessages}
         onInspectEvidence={onInspectEvidence}
-        onBack={goHome}
         storyOpenId={openItems[MESSAGE_KEY] ?? null}
         onStoryOpen={(id) => remember(MESSAGE_KEY, id)}
         chats={device?.view.apps.messages ?? []}
@@ -309,7 +314,8 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
 
   const theme = phoneThemeFor(appKey ?? "");
   // The phone's Mail, Bank, Files and Browser draw their own surface edge to edge and scroll inside.
-  const fullBleed = device !== undefined && mobile !== undefined && (route === "browser" || deviceApp === "mail" || deviceApp === "bank" || deviceApp === "files");
+  const messagesOpen = route === "messages" && !locked && !incomingCall;
+  const fullBleed = messagesOpen || (device !== undefined && mobile !== undefined && (route === "browser" || deviceApp === "mail" || deviceApp === "bank" || deviceApp === "files"));
   let screen: ReactNode;
   if (incomingCall) {
     const { caller } = incomingCall;
@@ -376,9 +382,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
       <div
         className="flex min-h-0 flex-1 flex-col motion-safe:animate-[phoneAppIn_180ms_ease-out_both]"
         data-testid={`phone-screen-${appKey}`}
-        style={{ background: theme.bodyBg }}
+        style={{ background: messagesOpen ? "#000" : theme.bodyBg }}
       >
-        <div className="flex shrink-0 items-center gap-2.5 px-3 py-2" style={{ background: theme.headerBg }}>
+        <div className={messagesOpen ? "sr-only" : "flex shrink-0 items-center gap-2.5 px-3 py-2"} style={{ background: theme.headerBg }}>
           <PhoneAppTile app={appKey ?? ""} size={30} />
           <h2
             ref={headingRef}
@@ -388,7 +394,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
           >
             {title}
           </h2>
-          <PhoneCloseButton onClose={onClose} />
+          {!messagesOpen && <PhoneCloseButton onClose={onClose} />}
         </div>
         <div
           className={fullBleed ? "relative flex min-h-0 flex-1 flex-col overflow-hidden text-[#f7f5ff]" : "flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-[#f7f5ff]"}
@@ -397,21 +403,26 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
         >
           <DesktopNavProvider value={phoneNav}>{content}</DesktopNavProvider>
         </div>
-        <PhoneHomeIndicator onHome={goHome} />
+        <PhoneHomeIndicator onHome={goHome} swipeOnly={messagesOpen} />
       </div>
     );
   }
+
+  const threadOpen = messagesOpen && openItems[deviceKey("messages")] != null;
+  const choices = threadOpen ? <PhoneReplyLayer id={replyHostId} phoneFrame={phoneFrame} onHost={setReplyHost} /> : null;
 
   if (held) {
     return (
       <div className="pointer-events-none fixed inset-0 z-[43]" data-testid="held-phone" data-screen-mode="held" data-held-mode={held.mode}>
         <PhoneScreenHost mode={held.mode} layout={heldLayout} screenSink={held.screenSink}>
           <div
+            ref={phoneFrame}
+            aria-owns={threadOpen ? replyHostId : undefined}
             role="dialog"
             aria-modal="true"
             aria-label={t("phone.overlay.name")}
             className="pointer-events-auto flex h-full w-full flex-col overflow-hidden text-[#f2f7fb]"
-            style={{ background: PHONE_COLORS.wallpaper, borderRadius: "inherit" }}
+            style={{ background: messagesOpen ? "#000" : PHONE_COLORS.wallpaper, borderRadius: "inherit" }}
             data-phone-frame
             data-phone-locked={locked ? "true" : "false"}
           >
@@ -420,12 +431,15 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
             <PhoneCloseHiddenContext.Provider value={true}>{screen}</PhoneCloseHiddenContext.Provider>
           </div>
         </PhoneScreenHost>
+        {choices}
       </div>
     );
   }
   return (
-    <ScreenSurface layout={layout} device="phone" panelWrapperClassName="fixed inset-0 z-40 flex items-center justify-center bg-[#0a1220]/70 sm:p-4">
+    <ScreenSurface layout={layout} device="phone" overlay={choices} panelWrapperClassName="fixed inset-0 z-40 flex items-center justify-center bg-[#0a1220]/70 sm:p-4">
       <div
+        ref={phoneFrame}
+        aria-owns={threadOpen ? replyHostId : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={t("phone.overlay.name")}
@@ -434,8 +448,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
             ? "flex h-full w-full flex-col overflow-hidden text-[#f2f7fb]"
             : "flex h-full max-h-full w-full flex-col overflow-hidden text-[#f2f7fb] shadow-xl sm:h-[min(720px,100%)] sm:max-w-[380px] sm:rounded-[2rem] sm:border-4 sm:border-[#0b1624]"
         }
-        style={{ background: PHONE_COLORS.wallpaper }}
+        style={{ background: messagesOpen ? "#000" : PHONE_COLORS.wallpaper }}
         data-phone-frame
+        data-message-thread={threadOpen && !onScreen ? "true" : undefined}
         data-phone-locked={locked ? "true" : "false"}
       >
         {!incomingCall && <PhoneTopBar time={time} island={!onScreen} />}

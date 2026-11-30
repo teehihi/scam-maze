@@ -27,6 +27,8 @@ export interface DeviceAppProps {
   onView?: (view: { app: DeviceAppId; itemIds: readonly string[] } | null) => void;
   /** Shows the app without its header (the contacts section of the calls app). */
   embedded?: boolean;
+  /** The browser supplies its own back navigation for an embedded story page. */
+  hideItemBack?: boolean;
   /** Adds a Back button to the list that leaves the app (the phone returns to its home screen). */
   onExit?: () => void;
   /**
@@ -161,6 +163,7 @@ export const DeviceApp: React.FC<DeviceAppProps> = ({
   onUseItem,
   onView,
   embedded = false,
+  hideItemBack = false,
   onExit,
   selectedId,
   onSelect,
@@ -213,10 +216,10 @@ export const DeviceApp: React.FC<DeviceAppProps> = ({
   if (current !== null) {
     return (
       <article className="space-y-3" data-testid={`device-item-${current.id}`}>
-        <button type="button" className={UI.buttonSecondary} onClick={() => setSelected(null)}>
+        {!hideItemBack && <button type="button" className={UI.buttonSecondary} onClick={() => setSelected(null)}>
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>{t("device.back")}</span>
-        </button>
+        </button>}
         <header>
           <h3 className={UI.heading}>{current.title}</h3>
           {meta(current) && <p className="mt-1 text-xs text-[#a9a4c4]">{meta(current)}</p>}

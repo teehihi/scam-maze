@@ -11,7 +11,7 @@
 // Every site is a simulation made for the game. None of them is, or claims to be, an official site.
 import { HISTORY_URL, NEW_TAB_URL, parseAddress, isInternalUrl } from "./urls";
 
-export type VirtualPageKind = "static" | "portal" | "clearance" | "parcel";
+export type VirtualPageKind = "static" | "portal" | "clearance" | "parcel" | "message-offer";
 export type PortalSection = "dashboard" | "thesis" | "services" | "account";
 export type ClearanceStep = "notice" | "login" | "payment" | "verify" | "complete";
 
@@ -28,7 +28,21 @@ export interface VirtualPage {
   bookmarkedByDefault?: boolean;
 }
 
+const MESSAGE_OFFER_PAGES = [
+  { id: "job-offer", url: "https://quickpay-tasks.vn/", kind: "message-offer", sourceId: "msg.easy-money", itemApp: "jobs", itemId: "job.platform" },
+  { id: "investment-offer", url: "https://golden-platform-invest.com/", kind: "message-offer", sourceId: "msg.golden-friend", itemApp: "mail", itemId: "page.golden" },
+] as const;
+
+export function messageOfferPage(sourceId: string) {
+  return MESSAGE_OFFER_PAGES.find((page) => page.sourceId === sourceId);
+}
+
+export function messageOfferItem(pageId: string) {
+  return MESSAGE_OFFER_PAGES.find((page) => page.id === pageId);
+}
+
 export const VIRTUAL_PAGES: readonly VirtualPage[] = [
+  ...MESSAGE_OFFER_PAGES,
   { id: "portal", url: "https://student.ueh.edu.vn/", kind: "portal", section: "dashboard", bookmarkedByDefault: true },
   { id: "portal-thesis", url: "https://student.ueh.edu.vn/thesis", kind: "portal", section: "thesis" },
   { id: "portal-services", url: "https://student.ueh.edu.vn/services", kind: "portal", section: "services" },

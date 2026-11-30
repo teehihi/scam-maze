@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS } from "../../../app/settingsStorage";
 import { INTRO_SEQUENCE } from "../../../game/narrative/chapter1/dialogues/intro";
 import type { CoreAction } from "../../../game/narrative/types";
 import { restoreProgress } from "../../../game/saves/chapterProgress";
+import { makePlayerPlacement } from "../../../game/saves/playerPlacement";
 import {
   SAVE_FORMAT_VERSION_V3,
   SAVE_STORAGE_KEY_V2,
@@ -202,6 +203,28 @@ describe("closing overlays", () => {
 });
 
 describe("quit to the menu mid-chapter and continue", () => {
+  it("flushes the exact standing pose before menu exit without changing the replayed story state", () => {
+    const source = createLocalStorageSaveSource();
+    const first = setupLayer({ saveSource: source });
+    finishIntro();
+    fireEvent.click(screen.getByTestId("incoming-call-decline"));
+    const actions = state(first).events.map(({ action }) => action);
+    const before = makePlayerPlacement({ x: 1.31, y: 0, z: 1.42 }, "room-607", .83, -.44);
+    const outside = makePlayerPlacement({ x: 407.22, y: .16, z: -172.92 }, "saigon", -1.88, .23);
+    let current = before;
+    first.bridge.commands!.getCheckpointPose = () => current;
+    act(() => { expect(first.bridge.saveCheckpoint?.()).toBe(true); });
+    current = outside;
+    act(() => window.dispatchEvent(new Event("pagehide")));
+    first.bridge.commands = null; // outside renderer may be gone by the final React cleanup.
+    first.unmount();
+    const read = source.read();
+    if (read.status !== "valid") throw Error("Expected a playable save after quit.");
+    expect(read.save.progress).toMatchObject({ actions, playerPose: outside });
+    expect(restoreProgress(read.save.progress)).toMatchObject({ ok: true, pose: outside });
+  });
+
+
   it("restores the saved state through a v3 save and shows the continue intro", () => {
     const save = memorySaveSource();
     const first = setupLayer({ saveSource: save.source });

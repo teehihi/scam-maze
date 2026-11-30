@@ -419,12 +419,16 @@ describe("createChapterLoader", () => {
         expect(session?.restored?.pose?.position).toEqual([0, -200, 0]);
       });
 
-      it("trims a rejected action and restores the accepted prefix with saveTrimmed", async () => {
+      it.each([null, {
+        position: [408.2806, .16, -187.1525],
+        yaw: 1.83,
+        placement: { version: 1, space: "saigon", pitch: -.24 },
+      }] as SavedGameV3["progress"]["playerPose"][])("keeps accepted replay progress but drops the later pose on a trimmed save (%j)", async (playerPose) => {
         const fake = serveAssets();
         const progress = {
           checkpointId: "start",
           actions: [...actions, { type: "OPEN_PHONE" }],
-          playerPose: null,
+          playerPose,
         } as SavedGameV3["progress"];
         const loader = createChapterLoader({ kind: "continue" }, createTestDeps(fake.fetchImpl, { save: v3Save(progress) }));
         loader.start();
@@ -436,6 +440,7 @@ describe("createChapterLoader", () => {
         expect(snapshot.error).toBeNull();
         expect(snapshot.session).toMatchObject({ origin: "saved-game", saveTrimmed: true });
         expect(snapshot.session?.restored?.state).toEqual(prefix.state);
+        expect(snapshot.session?.restored?.pose).toBeNull();
         expect(snapshot.session?.restored?.state.events.map((entry) => entry.action)).toEqual(actions);
       });
 

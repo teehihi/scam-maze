@@ -101,6 +101,8 @@ const laptop = {
       },
       pageHost: "Site: {{host}}",
       sites: {
+        "job-offer": { title: "QuickPay Tasks" },
+        "investment-offer": { title: "The Golden Platform" },
         library: {
           title: "University Library",
           heading: "Opening hours",

@@ -151,7 +151,7 @@ describe("the phone with device content", () => {
     const phone = openPhone(rig);
     fireEvent.click(within(phone).getByRole("button", { name: /Messages/ }));
     expect(within(phone).getByTestId("device-row-msg.minh")).toBeTruthy();
-    fireEvent.click(within(phone).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(phone).getByTestId("phone-home-indicator"), { detail: 0 });
 
     fireEvent.click(within(phone).getByTestId("phone-app-map"));
     expect(within(phone).getByTestId("map-location").textContent).toContain("You have not gone anywhere yet.");

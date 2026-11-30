@@ -17,6 +17,7 @@ import { AssetLoadError, createLoadingError, type LoadingError } from "../../../
 import type { GameSettings } from "@scammaze/shared-types";
 import type { ChapterSession } from "../../../game/chapters/chapterSession";
 import type { SaveGameSource } from "../../../game/saves/saveGame";
+import { isPlacedPlayerPose } from "../../../game/saves/playerPlacement";
 import { SettingsModal } from "../../menu/SettingsModal";
 import { PrologueHud, ProloguePauseMenu } from "../../prologue/PrologueHud";
 import type { Engine as RoomEngine, UIState as RoomUI } from "../../roomv2/game/engine";
@@ -76,6 +77,16 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   // The Saigon open world around the room: live through the window and the open door, walkable with no cut.
   const [roomEngine, setRoomEngine] = useState<RoomEngine | null>(null);
   const [storyContext, setStoryContext] = useState<Partial<StoryNpcRuntimeContext> | undefined>(undefined);
+  // Flush before the outside hook detaches the world. The saver may run again during layer
+  // cleanup, but the layer retains this last exact standing pose after commands are detached.
+  useEffect(() => () => {
+    bridge.saveCheckpoint?.();
+    bridge.commands = null;
+  }, [bridge]);
+
+  const savedPose = session.origin === "saved-game" && isPlacedPlayerPose(session.restored?.pose)
+    ? session.restored.pose : undefined;
+  const outsidePose = savedPose?.placement.space === "saigon" ? savedPose : undefined;
   const outside = useOutsideWorld(
     roomEngine,
     true,
@@ -86,25 +97,29 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     bridge.transitHost,
     dogEncounterHost,
     timeline,
+    bridge,
+    outsidePose,
   );
+  const restoringStreet = Boolean(outsidePose && !outside.resumeSettled);
+  const readyToPlay = engineReady && !restoringStreet;
+  const returnToMenu = useCallback(() => {
+    bridge.saveCheckpoint?.();
+    onReturnToMenu();
+  }, [bridge, onReturnToMenu]);
 
   // The chapter happens in the apartment, whatever scene a new or old session names.
   const layerSession = useMemo<ChapterSession>(() => ({ ...session, sceneId: "apartment" }), [session]);
-
-  useEffect(() => {
-    return () => {
-      bridge.commands = null;
-    };
-  }, [bridge]);
 
   const handleReady = useCallback(
     (engine: RoomEngine) => {
       engineRef.current = engine;
       bridge.commands = engine;
+      if (outsidePose) engine.holdStreetCheckpoint?.(outsidePose);
+      else if (savedPose?.placement.space === "room-607") engine.finishCheckpointRestore?.(savedPose);
       setEngineReady(true);
       setRoomEngine(engine);
     },
-    [bridge],
+    [bridge, outsidePose, savedPose],
   );
 
   const handleEntryError = useCallback((error: unknown) => {
@@ -117,7 +132,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     engineRef.current?.audio.setMuted(!soundOn);
   }, [soundOn, engineReady]);
 
-  const playing = engineReady && !!roomUI?.started && !roomUI.ended;
+  const playing = readyToPlay && !!roomUI?.started && !roomUI.ended;
 
   const openPause = useCallback(() => {
     dogPaused.current = true;
@@ -182,7 +197,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
         <RoomV2Page
           key={entryAttempt}
           settings={settings}
-          onBackToMenu={onReturnToMenu}
+          onBackToMenu={returnToMenu}
           embedded
           prepareEntry
           onPreparationError={handleEntryError}
@@ -199,11 +214,11 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               settings={settings}
               bridge={bridge}
               saveSource={saveSource}
-              engineReady={engineReady}
+              engineReady={readyToPlay}
               clockPaused={paused || settingsOpen}
               timeline={timeline}
               onOpenSettings={openPause}
-              onReturnToMenu={onReturnToMenu}
+              onReturnToMenu={returnToMenu}
               onHoverSound={onHoverSound}
               outsideDoor={outside.ready}
               outdoors={outside.outdoors}
@@ -218,16 +233,16 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
 
       {/* Normally the menu's chapter loader already staged the renderer. This also covers a lost
           preload context or a direct chapter mount without one, with the same retry/menu paths. */}
-      {!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed) && (
+      {((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet) && (
         <div className="absolute inset-0 z-50">
           <LoadingScreen
             eyebrow={tLoading(session.origin === "saved-game" ? "continueEyebrow" : "newGameEyebrow")}
             chapterTitle={tLoading(session.origin === "saved-game" ? "continueTitle" : "newGameTitle")}
-            loadingStage={tLoading("prologueHome.stage.build")}
+            loadingStage={tLoading(engineReady && restoringStreet ? "prologueStreet.world" : "prologueHome.stage.build")}
             progress={null}
             error={entryError}
-            onCancel={entryError ? undefined : onReturnToMenu}
-            onBackToMenu={onReturnToMenu}
+            onCancel={entryError ? undefined : returnToMenu}
+            onBackToMenu={returnToMenu}
             onRetry={() => { setEntryError(null); setEntryAttempt((value) => value + 1); }}
           />
         </div>
@@ -250,7 +265,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
           onHoverSound={onHoverSound}
           onResume={resume}
           onOpenSettings={() => setSettingsOpen(true)}
-          onReturnToMenu={onReturnToMenu}
+          onReturnToMenu={returnToMenu}
           note={null}
         />
       )}

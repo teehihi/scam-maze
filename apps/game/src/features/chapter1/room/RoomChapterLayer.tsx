@@ -74,7 +74,8 @@ import { effectiveWorkMinutes, fatigueLevel, workSlowdown } from "../../../game/
 import { EventArrivalNotice } from "../hud/EventArrivalNotice";
 import { DeviceApp } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
-import { selectDeviceView } from "../../../game/narrative/device";
+import { chapterReducer } from "../../../game/narrative/reducer";
+import { isStreetRideRecord, selectDeviceView } from "../../../game/narrative/device";
 import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import { ThesisPanel, type ThesisPanelProps } from "../world/ThesisPanel";
 import { useWorldClock } from "../world/useWorldClock";
@@ -453,6 +454,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [onIntroBegin, store]);
 
   // --- Overlay stack ------------------------------------------------------------------------
+  const cubStart = useRef<number | null>(null);
   const [overlays, setOverlays] = useState<OverlayStack>(EMPTY_OVERLAYS);
   const overlaysRef = useRef<OverlayStack>(EMPTY_OVERLAYS);
   const openersRef = useRef(new Map<OverlayKind, HTMLElement>());
@@ -665,9 +667,16 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   // `useCheckpointSaver` writes when the active or completed objectives change and no call is in
   // progress. Each act starts with an objective change and the decision completes `obj.decide`, so
   // this covers "each act start and after each decision". A change during a call is written when
-  // the call ends (the saver's own rule). The room has no player pose, so the pose getter is null.
+  // the call ends (the saver's own rule). Keep the last pose if the engine is detached
+  // ahead of the saver's page cleanup.
   const [saveFailed, setSaveFailed] = useState(false);
-  const poseGetterRef = useRef<(() => SavedPlayerPose) | null>(null);
+  const lastCheckpointPose = useRef<SavedPlayerPose | null>(session.restored?.pose ?? null);
+  const poseGetterRef = useRef<(() => SavedPlayerPose | null) | null>(null);
+  poseGetterRef.current = () => {
+    const pose = bridge.commands?.getCheckpointPose?.();
+    if (pose) lastCheckpointPose.current = pose;
+    return lastCheckpointPose.current;
+  };
   const handleWriteFailure = useCallback(() => setSaveFailed(true), []);
   const { saveNow } = useCheckpointSaver({
     store,
@@ -677,6 +686,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     sceneId: session.sceneId,
     onWriteFailure: handleWriteFailure,
   });
+  useEffect(() => {
+    bridge.saveCheckpoint = saveNow;
+    return () => { if (bridge.saveCheckpoint === saveNow) bridge.saveCheckpoint = undefined; };
+  }, [bridge, saveNow]);
   const [saveTrimmedOpen, setSaveTrimmedOpen] = useState(() => session.saveTrimmed === true);
 
   // --- Dispatch helpers ---------------------------------------------------------------------
@@ -737,6 +750,25 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       doorLocked: () => cacheRef.current.doorLocked,
       overlayOpen: () => cacheRef.current.overlayOpen,
       ...chapterTransit(store, scenario, timeline),
+      superCubAvailable: () => !bridge.transitInProgress() && chapterReducer(store.getState(), { type: "USE_DEVICE_ITEM", itemId: "ride.off-platform", actionId: "take-ride" }, scenario).accepted,
+      superCubDepart: () => {
+        cubStart.current = store.getState().resources.timeMinutes;
+        updateOverlays((stack) => Object.freeze(stack.filter((entry) => entry.kind !== "phone")));
+        bridge.commands?.closeInspect();
+      },
+      superCubArrive: () => {
+        if (cubStart.current === null) return false;
+        const minutesRidden = Math.min(58, Math.max(0, cubStart.current - store.getState().resources.timeMinutes));
+        cubStart.current = null;
+        return store.dispatch({ type: "ARRIVE_ON_SUPER_CUB", minutesRidden }).accepted;
+      },
+      superCubPending: () => {
+        const state = store.getState();
+        return state.persistent.superCubPhysicalDrop && !state.device.items["ride.wrong-stop"]?.done.length;
+      },
+      superCubCanChoose: (choice) => chapterReducer(store.getState(), { type: "RESOLVE_SUPER_CUB_STOP", choice }, scenario).accepted,
+      superCubChoose: (choice) => store.dispatch({ type: "RESOLVE_SUPER_CUB_STOP", choice }).accepted,
+      superCubCancel: () => { cubStart.current = null; },
       dogEncounter: {
         available() {
           const state = store.getState();
@@ -759,7 +791,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         const before = store.getState();
         // Late or already-rescheduled visits stay in their own conversation branch; the player's reply
         // is what accepts or starts that interview. A normal on-time visit starts as they walk up.
-        if (before.persistent.interviewMissed || before.persistent.interviewRescheduled) {
+        if (before.persistent.interviewMissed || before.persistent.interviewRescheduled || before.persistent.interviewCanceled) {
           return { flags: before.persistent };
         }
         const result = store.dispatch({ type: "USE_DEVICE_ITEM", itemId: "interview.coba", actionId: "start" });
@@ -782,9 +814,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           coba_transfer_check: "ask-transfer",
           coba_process: "ask-process",
           coba_exception: "ask-exception",
-          // Late acceptance is deliberately two-step: reschedule now, then reopen the conversation
-          // and explicitly begin the rescheduled interview.
-          coba_late_reschedule: "reschedule",
           coba_start_rescheduled: "start-rescheduled",
         };
         const actionId = actionByReply[replyId];
@@ -969,6 +998,18 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     arrivalCounterRef.current += 1;
     setArrival({ key: arrivalCounterRef.current, title: fresh[fresh.length - 1].title });
   }, [pendingEvents]);
+  const rescheduleReplyId = useChapterState(store, (state) =>
+    state.world.events["m02.coba-reschedule-declined"] ? "m02.coba-reschedule-declined" :
+      state.world.events["m02.coba-reschedule-accepted"] ? "m02.coba-reschedule-accepted" : null);
+  const seenRescheduleReply = useRef(rescheduleReplyId);
+  useEffect(() => {
+    if (!rescheduleReplyId || seenRescheduleReply.current === rescheduleReplyId) return;
+    seenRescheduleReply.current = rescheduleReplyId;
+    const reply = scenario.events?.find((event) => event.id === rescheduleReplyId);
+    if (!reply) return;
+    arrivalCounterRef.current += 1;
+    setArrival({ key: arrivalCounterRef.current, title: reply.title, onPhone: true });
+  }, [rescheduleReplyId, scenario]);
   // New mail, chats, listings and job offers also arrive with a notice (items that start on the device do not).
   const arrivedItems = useChapterState(store, (state) => state.device.items);
   const seenItemsRef = useRef<Set<string> | null>(null);
@@ -980,7 +1021,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     if (fresh.length === 0) return;
     for (const id of fresh) seen.add(id);
     const notable = (scenario.deviceItems ?? []).filter(
-      (item) => fresh.includes(item.id) && (item.app === "mail" || item.app === "messages" || item.app === "housing" || item.app === "jobs"),
+      (item) => fresh.includes(item.id) && !isStreetRideRecord(item.id) && (item.app === "mail" || item.app === "messages" || item.app === "housing" || item.app === "jobs"),
     );
     if (notable.length === 0) return;
     arrivalCounterRef.current += 1;
@@ -1284,7 +1325,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const openDeviceItem = useCallback((itemId: string) => void store.dispatch({ type: "OPEN_DEVICE_ITEM", itemId }), [store]);
   const useDeviceItem = useCallback(
     (itemId: string, actionId: string) => {
-      if (itemId === "travel.bus06" && actionId === "arrive" && bridge.transitInProgress()) return;
+      if (itemId === "travel.bus06" && actionId === "arrive" && (bridge.transitInProgress() || cubStart.current !== null)) return;
+      if (itemId === "ride.off-platform" || itemId === "ride.wrong-stop") return;
+      if (itemId === "interview.coba" && ["reschedule", "reschedule-and-start", "decline-reschedule"].includes(actionId)) return;
+      if (itemId === "msg.coba-reschedule" && actionId === "request") {
+        store.dispatch({ type: "SEND_COBA_RESCHEDULE", roll: Math.floor(Math.random() * 100) });
+        return;
+      }
       void store.dispatch({ type: "USE_DEVICE_ITEM", itemId, actionId });
     },
     [bridge, store],

@@ -235,6 +235,15 @@ export function applyEffect(
         world: { ...state.world, missions: { ...state.world.missions, [effect.missionId]: { ...mission, status: "open", openedAtMinute: now } } },
       };
     }
+    case "failMission": {
+      if (!Object.hasOwn(state.world.missions, effect.missionId)) return state;
+      const mission = state.world.missions[effect.missionId];
+      if (mission.status !== "open") return state;
+      const start = (scenario.initial ?? CHAPTER_1_INITIAL_STATE).resources.timeMinutes;
+      return { ...state, world: { ...state.world, missions: {
+        ...state.world.missions, [effect.missionId]: { ...mission, status: "failed", closedAtMinute: Math.max(0, start - state.resources.timeMinutes) },
+      } } };
+    }
     case "lockMission": {
       if (!Object.hasOwn(state.world.missions, effect.missionId)) return state;
       const mission = state.world.missions[effect.missionId];

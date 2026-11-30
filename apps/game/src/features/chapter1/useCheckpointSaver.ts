@@ -37,7 +37,7 @@ export interface CheckpointSaverOptions {
   store: ChapterStore;
   saveSource: SaveGameSource;
   /** Reads the current player pose on demand; `null` (or a null getter) saves the spawn point. */
-  poseGetterRef: RefObject<(() => SavedPlayerPose) | null>;
+  poseGetterRef: RefObject<(() => SavedPlayerPose | null) | null>;
   chapterId: string;
   sceneId: SceneId;
   /** Called once when a write fails after the last write succeeded (or after mount). */

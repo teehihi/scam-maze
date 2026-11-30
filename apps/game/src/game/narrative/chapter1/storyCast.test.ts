@@ -115,6 +115,12 @@ describe("Chapter 1 canonical 5-mission Story NPC system", () => {
     const seenBadges = new Set<string>();
     for (const flags of states) {
       const turn = resolveStoryNpcDialogue("interviewee_q5", { ...baseCtx, flags });
+      if ("interviewMissed" in flags && flags.interviewMissed) {
+        expect(turn.lines[0].vi).toContain("nhắn cô");
+        expect(turn.replies.map((reply) => reply.id)).toEqual(["coba_acknowledge_missed"]);
+        seenBadges.add(turn.missionBadge);
+        continue;
+      }
       expect(turn.replies.length).toBeGreaterThanOrEqual(3);
       expect(turn.openingVoiceId).toMatch(/^m02\.coba\./);
       for (const reply of turn.replies) {

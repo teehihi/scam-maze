@@ -78,6 +78,9 @@ export type CoreAction =
   | { type: "USE_DEVICE_ITEM"; itemId: string; actionId: string }
   /** Physical bus disembarkation; the active chapter clock already accounted for the ride. */
   | { type: "ARRIVE_ON_BUS_06" }
+  | { type: "SEND_COBA_RESCHEDULE"; roll: number }
+  | { type: "ARRIVE_ON_SUPER_CUB"; minutesRidden: number }
+  | { type: "RESOLVE_SUPER_CUB_STOP"; choice: "walk" | "pay-extra" }
   /** Settles the optional Saigon stray dog encounter once; never advances the story. */
   | { type: "RESOLVE_SAIGON_STRAY_DOG"; outcome: "escaped" | "bitten"; amount: number };
 
@@ -335,6 +338,7 @@ export type Effect =
   | { kind: "openMission"; missionId: string }
   /** Locks an open mission. Does nothing once it is completed or failed. */
   | { kind: "lockMission"; missionId: string }
+  | { kind: "failMission"; missionId: string }
   /** Makes a device item arrive now (a new email, a reply, a listing). Does nothing if it already arrived. */
   | { kind: "deliverItem"; itemId: string }
   /** Moves money and adds a bank ledger line. `amount` is negative for money out. Cash may go below zero. */
@@ -822,6 +826,8 @@ export interface DeviceItemDef {
   /** Appointments: start and end, minutes since the chapter started. */
   startsAtMinute?: number;
   endsAtMinute?: number;
+  /** The confirmed time is revealed by this calendar item’s scheduled arrival. */
+  startsWhenDelivered?: boolean;
   /** Listings and payees: an amount in VND. */
   amount?: number;
   /** Applied the first time the item is opened. */
@@ -829,6 +835,8 @@ export interface DeviceItemDef {
   /** Money figures of a platform page (job or investment). Simulated amounts only. */
   figures?: PlatformFiguresDef[];
   actions?: DeviceItemActionDef[];
+  /** Incoming conversation lines tied to the actual arrival of a world event. */
+  incomingReplies?: { eventId: string; text: string }[];
 }
 /** One way to handle a thesis review: how long it takes, what it gains and what it leaves behind. */
 export interface ThesisApproachDef {
