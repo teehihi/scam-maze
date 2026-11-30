@@ -23,7 +23,7 @@ import { chapterTransit } from "./chapterTransit";
  * stops being free, and 0 disables it.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, NotebookText, PhoneIncoming, PhoneMissed, Save, Smartphone } from "lucide-react";
+import { NotebookText, PhoneIncoming, PhoneMissed, Save, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { GameSettings } from "@scammaze/shared-types";
 import { useReducedMotion } from "../../../components/ui/useReducedMotion";
@@ -405,7 +405,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [store]);
 
   const status = useChapterState(store, (state) => state.status);
-  const discoveredCount = useChapterState(store, (state) => state.discovered.length);
   const resources = useChapterState(store, (state) => state.resources);
 
   // --- Intro --------------------------------------------------------------------------------
@@ -1114,13 +1113,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     setDecideRequest((count) => count + 1);
   }, [onOpenDecision]);
 
-  const [journalSeen, setJournalSeen] = useState(() => store.getState().discovered.length);
-
   const toggleJournal = useCallback(() => {
     if (introOpenRef.current || store.getState().status !== "playing") return;
     const stack = overlaysRef.current;
     if (stack.length === 0) {
-      if (openOverlay({ kind: "journal" })) setJournalSeen(store.getState().discovered.length);
+      openOverlay({ kind: "journal" });
     } else if (top(stack)?.kind === "journal") {
       closeTop();
     }
@@ -1157,7 +1154,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   /** The Notes control of a call: opens the journal on top of the call. The call keeps going. */
   const openJournal = useCallback(() => {
     if (introOpenRef.current || store.getState().status !== "playing" || overlaysRef.current.length > 0) return;
-    if (openOverlay({ kind: "journal" })) setJournalSeen(store.getState().discovered.length);
+    openOverlay({ kind: "journal" });
   }, [openOverlay, store]);
 
   useEffect(() => {
@@ -1566,7 +1563,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     },
     [bridge],
   );
-  const journalUnread = Math.max(0, discoveredCount - journalSeen);
   const completedObjective = completed !== null && Object.hasOwn(scenario.objectives, completed) ? scenario.objectives[completed] : null;
   const objectiveText = (id: ObjectiveId): string => (Object.hasOwn(scenario.objectives, id) ? scenario.objectives[id].text : id);
 
@@ -1592,8 +1588,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   );
 
   const currentFatigue = fatigueOn ? fatigueLevel(resources.fatigue, gameplay.fatigue) : undefined;
-  const hasUnreadHudBadge = phoneUnread > 0 || journalUnread > 0 || pendingEvents.length > 0;
-  const chipRailCalm = !callFocused && !hasUnreadHudBadge && overlays.length === 0 && !hintOn;
+  const chipRailCalm = !callFocused && phoneUnread === 0 && overlays.length === 0;
 
   return (
     <ScreenQuadContext.Provider value={screenSource}>
@@ -1752,76 +1747,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                     )}
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={HUD_CHIP_CLASS}
-                  style={HUD_CHIP_STYLE}
-                  aria-pressed={isOpen(overlays, "journal")}
-                  aria-keyshortcuts="J"
-                  onClick={toggleJournal}
-                >
-                  <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>
-                    J
-                  </kbd>
-                  <span>{text("hud.journal")}</span>
-                  {journalUnread > 0 && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#b9a5f5] px-1 text-[10px] font-bold leading-4 text-[#171521]"
-                      >
-                        {journalUnread}
-                      </span>
-                      <span className="sr-only">
-                        {text("hud.newEntries", { count: journalUnread, number: formatNumber(locale, journalUnread) })}
-                      </span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className={HUD_CHIP_CLASS}
-                  style={HUD_CHIP_STYLE}
-                  aria-pressed={isOpen(overlays, "planner")}
-                  aria-keyshortcuts="K"
-                  data-testid="hud-planner-chip"
-                  onClick={togglePlanner}
-                >
-                  <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>
-                    K
-                  </kbd>
-                  <CalendarClock className="h-3.5 w-3.5 text-zinc-200" aria-hidden="true" />
-                  <span>{text("planner.chip")}</span>
-                  {pendingEvents.length > 0 && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#b9a5f5] px-1 text-[10px] font-bold leading-4 text-[#171521]"
-                      >
-                        {pendingEvents.length}
-                      </span>
-                      <span className="sr-only">
-                        {text("planner.pendingCount", { count: pendingEvents.length, number: formatNumber(locale, pendingEvents.length) })}
-                      </span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className={HUD_CHIP_CLASS}
-                  style={HUD_CHIP_STYLE}
-                  aria-pressed={hintOn}
-                  aria-keyshortcuts="H"
-                  aria-label={hintOn ? text("room.hints.hide") : text("room.hints.show")}
-                  data-testid="hud-hints-chip"
-                  onClick={() => setHintOn((on) => !on)}
-                >
-                  <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>
-                    H
-                  </kbd>
-                  <span aria-hidden="true">{text("room.hints.heading")}</span>
-                </button>
-                {/* Only while a call is active and nothing is on top of it. Same rail style as Journal and Hint. */}
+                {/* The call can surface Notes temporarily without adding a permanent Journal button. */}
                 {callStatus === "active" && overlays.length === 0 && (
                   <button
                     type="button"

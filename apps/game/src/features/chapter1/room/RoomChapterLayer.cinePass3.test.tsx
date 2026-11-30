@@ -40,15 +40,13 @@ afterEach(() => {
 });
 
 describe("Notes chip", () => {
-  it("is the last chip of the same row as Journal, Schedule and Hint, only while a call is active", () => {
+  it("is the only chip in the classic HUD during an active call", () => {
     setupLayer({ restoreActions: [START, RING_ALEX, ANSWER] });
     finishIntro();
     const row = screen.getByTestId("hud-chip-row");
     const notes = screen.getByTestId("room-call-notes");
     const chips = Array.from(row.querySelectorAll("button"));
-    expect(chips).toHaveLength(4);
-    expect(chips[3]).toBe(notes);
-    expect(notes.parentElement).toBe(screen.getByTestId("hud-hints-chip").parentElement);
+    expect(chips).toEqual([notes]);
     // The row rises above the call presentation (z-40) so the chip is reachable.
     expect(Number((row as HTMLElement).style.zIndex)).toBeGreaterThan(40);
     // No separate floating tools group any more.
@@ -59,7 +57,7 @@ describe("Notes chip", () => {
     setupLayer({ restoreActions: AFTER_DECLINE });
     finishIntro();
     expect(screen.queryByTestId("room-call-notes")).toBeNull();
-    expect(screen.getByTestId("hud-chip-row").querySelectorAll("button")).toHaveLength(3);
+    expect(screen.getByTestId("hud-chip-row").querySelectorAll("button")).toHaveLength(0);
   });
 });
 
@@ -68,15 +66,15 @@ describe("objective tracker in investigation mode", () => {
     const rig = setupLayer({ restoreActions: AFTER_DECLINE });
     finishIntro();
     expect(screen.getByTestId("objective-tracker-slot")).toBeTruthy();
-    expect(screen.getByTestId("hud-hints-chip")).toBeTruthy();
+    expect(screen.getByTestId("hud-chip-row")).toBeTruthy();
     act(() => rig.bridge.onProp("laptop", "inspect-ready"));
     expect(screen.getByTestId("room-chapter-layer").getAttribute("data-ui-mode")).toBe("investigation");
     expect(screen.queryByTestId("objective-tracker-slot")).toBeNull();
-    expect(screen.queryByTestId("hud-hints-chip")).toBeNull();
+    expect(screen.queryByTestId("hud-chip-row")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
     act(() => rig.bridge.onProp("laptop", "inspect-end"));
     expect(screen.getByTestId("objective-tracker-slot")).toBeTruthy();
-    expect(screen.getByTestId("hud-hints-chip")).toBeTruthy();
+    expect(screen.getByTestId("hud-chip-row")).toBeTruthy();
   });
 
   it("is hidden while the journal is open", () => {

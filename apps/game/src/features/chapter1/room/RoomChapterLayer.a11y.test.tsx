@@ -70,7 +70,7 @@ describe("dialog accessible names", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     act(() => rig.bridge.onProp("phone", "inspect-end"));
 
-    fireEvent.click(screen.getByRole("button", { name: /^Journal/ }));
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
     const journal = screen.getByRole("dialog", { name: /journal/i });
     expect(journal.getAttribute("aria-modal")).toBe("true");
     expect(labelledName(journal)).not.toBe("");
@@ -104,9 +104,9 @@ describe("focus trap and focus return", () => {
   it("moves focus in, wraps Tab and Shift+Tab inside the journal and returns focus to the opener", () => {
     setupLayer({ restoreActions: AFTER_DECLINE });
     finishIntro();
-    const opener = screen.getByRole("button", { name: /^Journal/ });
+    const opener = screen.getByTestId("hud-task-button");
     opener.focus();
-    fireEvent.click(opener);
+    fireEvent.keyDown(opener, { key: "j", code: "KeyJ" });
 
     const dialog = screen.getByRole("dialog", { name: /journal/i });
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -168,7 +168,7 @@ describe("focus trap and focus return", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("returns focus to the journal button after the journal closes from a call, and keeps the call", () => {
+  it("returns focus to the call after the journal closes from Notes, and keeps the call", () => {
     const rig = setupLayer({ restoreActions: [START, RING_ALEX, ANSWER] });
     finishIntro();
     const notes = screen.getByTestId("room-call-notes");

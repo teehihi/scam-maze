@@ -172,12 +172,12 @@ describe("closing overlays", () => {
 
   it("closes the journal with Escape and with the close button", () => {
     freeRoom();
-    fireEvent.click(screen.getByRole("button", { name: /^Journal/ }));
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
     expect(journalOpen()).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(journalOpen()).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Journal/ }));
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
     const dialog = screen.getAllByRole("dialog").at(-1)!;
     fireEvent.click(within(dialog).getByRole("button", { name: enStory.journal.close }));
     expect(journalOpen()).toBeNull();
@@ -191,7 +191,7 @@ describe("closing overlays", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(panel()).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Journal/ }));
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
     fireEvent.click(within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: enStory.journal.decide }));
     expect(panel()).toBeTruthy();
     fireEvent.click(within(panel()!).getByRole("button", { name: DECISION.close }));

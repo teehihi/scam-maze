@@ -108,15 +108,15 @@ describe("RoomChapterLayer with a running world clock", () => {
     await waitFor(() => expect(timeLeft(rig)).toBeLessThan(72 * 60), { timeout: 3000 });
   });
 
-  it("brings the scheduled event on time, with a notice and a badge, and answers it from the schedule", async () => {
+  it("brings the scheduled event on time, with a notice, and answers it from the schedule", async () => {
     const rig = mountLayer();
     finishIntro();
     await waitFor(() => expect(rig.store().getState().world.events["test.offer"]?.status).toBe("pending"), { timeout: 3000 });
     expect(await screen.findByTestId("event-arrival-notice")).toBeTruthy();
-    expect(screen.getByTestId("hud-planner-chip").textContent).toContain("1");
+    expect(screen.queryByTestId("hud-planner-chip")).toBeNull();
     expect(screen.getByTestId("world-live-region").textContent).toContain("A test offer");
 
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
+    fireEvent.keyDown(window, { key: "k", code: "KeyK" });
     const planner = await screen.findByTestId("planner-overlay");
     const card = within(planner).getByTestId("planner-event-test.offer");
     expect(within(card).getByText("Someone asks for help.")).toBeTruthy();
@@ -137,7 +137,7 @@ describe("RoomChapterLayer with a running world clock", () => {
     const rig = mountLayer();
     finishIntro();
     await waitFor(() => expect(timeLeft(rig)).toBeLessThan(72 * 60), { timeout: 3000 });
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
+    fireEvent.keyDown(window, { key: "k", code: "KeyK" });
     await screen.findByTestId("planner-overlay");
     const frozen = timeLeft(rig);
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -156,7 +156,7 @@ describe("RoomChapterLayer with a running world clock", () => {
     const rig = mountLayer({ clockPaused: false });
     finishIntro();
     await waitFor(() => expect(rig.store().getState().status).toBe("playing"));
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
+    fireEvent.keyDown(window, { key: "k", code: "KeyK" });
     const planner = await screen.findByTestId("planner-overlay");
     const before = rig.store().getState().resources;
     act(() => {
@@ -171,7 +171,7 @@ describe("RoomChapterLayer with a running world clock", () => {
   it("completes a thesis task from the schedule: progress by achievement, not by waiting", async () => {
     const rig = mountLayer({ clockPaused: true });
     finishIntro();
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
+    fireEvent.keyDown(window, { key: "k", code: "KeyK" });
     const planner = await screen.findByTestId("planner-overlay");
     expect(within(planner).getByTestId("thesis-limit").textContent).toContain("90%");
     const before = rig.store().getState().resources;

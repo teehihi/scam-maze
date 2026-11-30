@@ -159,7 +159,7 @@ describe("Mission 01 in the phone", () => {
 
   it("way C: writing the draft with the planner completes the mission and keeps the access unverified", () => {
     const rig = mountLayer();
-    fireEvent.click(screen.getByTestId("hud-planner-chip"));
+    fireEvent.keyDown(window, { key: "k", code: "KeyK" });
     const planner = screen.getByTestId("planner-overlay");
     fireEvent.click(within(planner).getByTestId("thesis-task-draft.final"));
     const state = rig.store().getState();

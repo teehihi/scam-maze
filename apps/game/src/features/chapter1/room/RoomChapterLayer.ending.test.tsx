@@ -140,7 +140,7 @@ describe("decision panel opening", () => {
     expect(screen.queryByRole("dialog", { name: DECISION.heading })).toBeNull();
 
     // The journal offers "Decide" and the panel opens again.
-    fireEvent.click(screen.getByRole("button", { name: /^Journal/ }));
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
     const journal = screen.getByRole("dialog", { name: /journal/i });
     fireEvent.click(within(journal).getByRole("button", { name: "Decide" }));
     expect(decisionDialog()).toBeTruthy();
