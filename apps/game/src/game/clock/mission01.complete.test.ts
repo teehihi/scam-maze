@@ -176,7 +176,7 @@ describe("the submission consequences", () => {
     expect(state.persistent.submissionDeadlineMissed).toBe(true);
   });
 
-  it("rejects tasks and device actions that cannot finish in the remaining time", () => {
+  it("rejects a thesis work skip larger than the remaining time, but lets the player check the portal", () => {
     const initial = S.initial!;
     const limited = {
       ...S,
@@ -185,7 +185,7 @@ describe("the submission consequences", () => {
         persistent: { ...initial.persistent },
       },
     };
-    let state = chapterReducer(createInitialState(limited), START, limited).state;
+    const state = chapterReducer(createInitialState(limited), START, limited).state;
     const taskResult = chapterReducer(state, task("draft.final"), limited);
     expect(taskResult.accepted).toBe(false);
     expect(taskResult.reason).toBe("There is not enough time left to complete this action.");
@@ -193,9 +193,22 @@ describe("the submission consequences", () => {
     expect(taskResult.state.world.thesisTasksDone).not.toContain("draft.final");
 
     const itemResult = chapterReducer(state, use("portal.saved", "check-account"), limited);
-    expect(itemResult.accepted).toBe(false);
-    expect(itemResult.reason).toBe("There is not enough time left to complete this action.");
-    expect(itemResult.state.device.items["portal.saved"].done).not.toContain("check-account");
+    expect(itemResult.accepted).toBe(true);
+    expect(itemResult.state.resources.timeMinutes).toBe(4);
+    expect(itemResult.state.device.items["portal.saved"].done).toContain("check-account");
+  });
+
+  it("permits an instantaneous submit in the final minute, but not after Friday 17:00", () => {
+    const ready = run([START, task("draft.final"), use("portal.saved", "check-account")]);
+    const lastMinute = step(ready, toMinute(ready, CHAPTER_DURATION_MINUTES - 1));
+    const submitted = step(lastMinute, use("portal.saved", "submit-thesis"));
+    expect(submitted.device.submission).toBe("submitted");
+    expect(submitted.resources.timeMinutes).toBe(1);
+    const expired = step(lastMinute, toMinute(lastMinute, CHAPTER_DURATION_MINUTES));
+    const result = chapterReducer(expired, use("portal.saved", "submit-thesis"), S);
+    expect(result.accepted).toBe(false);
+    expect(result.state.device.submission).toBe("not-submitted");
+    expect(result.state.persistent.submissionDeadlineMissed).toBe(true);
   });
 
   it("keeps a taken-over account locked on Friday morning until it is recovered, at a cost in time", () => {

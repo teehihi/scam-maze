@@ -7,7 +7,7 @@
 //      leads to unauthorized transfers until the player reports to the bank on its official line.
 //   B. Verification: check the account through the saved portal; this alone confirms access. The
 //      Training Office can also corroborate the fee in a multi-turn call and leave a written record.
-//      These checks cost time; no money is lost.
+//      The clock runs while playing these checks; confirming them adds no separate time skip.
 //   C. Ignore the email and keep writing. No money is lost, the access stays unverified, and the
 //      question comes back on Friday morning.
 // Everything is simulated: no real login, card, code or URL is used, and addresses are plain text on
@@ -59,25 +59,25 @@ export const MISSION_01_CONFIG = {
   lateAccessCheckMinutes: 90,
   /** Friday morning: an account that was taken over and never recovered still blocks the submission system. */
   lateRecoveryMinutes: 120,
-  /** Simulated minutes of each device action. */
+  /** Ordinary phone and desktop interactions use the running clock, not an extra skip. */
   minutes: {
-    openLink: 3,
-    closePage: 1,
-    signIn: 2,
-    payCard: 3,
-    enterCode: 1,
-    checkPortal: 15,
-    officeCall: 10,
-    officeDescribe: 20,
-    officeAsk: 10,
-    changePasswords: 20,
+    openLink: 0,
+    closePage: 0,
+    signIn: 0,
+    payCard: 0,
+    enterCode: 0,
+    checkPortal: 0,
+    officeCall: 0,
+    officeDescribe: 0,
+    officeAsk: 0,
+    changePasswords: 0,
     recoverAccess: 60,
-    bankCall: 5,
-    submitThesis: 5,
-    bankReport: 15,
-    bankNext: 5,
+    bankCall: 0,
+    submitThesis: 0,
+    bankReport: 0,
+    bankNext: 0,
     /** Saving a record of the email, the page address or a bank transaction as evidence. */
-    saveRecord: 3,
+    saveRecord: 0,
   },
   /** Change of Digital Security by each step. */
   security: {
@@ -242,6 +242,7 @@ export const MISSION_01_DEVICE_ITEMS: DeviceItemDef[] = [
         id: "submit-thesis",
         label: "Submit the final thesis and save the receipt",
         requires: [
+          { kind: "resourceAtLeast", resource: "timeMinutes", value: 1 },
           { kind: "thesisTaskDone", taskId: "draft.final" },
           flag("schoolAccessVerified"),
           flag("accountCompromised", false),

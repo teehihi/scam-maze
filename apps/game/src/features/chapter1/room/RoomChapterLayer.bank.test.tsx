@@ -224,8 +224,12 @@ describe("SECURITY BREACH in the Banking app", () => {
     fireEvent.click(within(laptop).getByTestId("bank-tab-security"));
     expect(within(laptop).getByTestId("bank-security-level")).toBeTruthy();
     const cash = rig.store().getState().resources.cash;
-    // The change takes long enough for the first planned transfer to happen: changing passwords did not stop it.
+    const before = rig.store().getState().resources.timeMinutes;
     fireEvent.click(within(laptop).getByTestId("device-action-settings.security-change-passwords"));
+    expect(rig.store().getState().resources.timeMinutes).toBe(before);
+    expect(rig.store().getState().resources.cash).toBe(cash);
+    // The real clock reaches the transfer after the change; only reporting to the bank stops it.
+    play(rig, [advance(T1.afterMinutes)]);
     expect(rig.store().getState().resources.cash).toBe(cash - T1.amountVnd);
     expect(rig.store().getState().persistent.bankReported).toBeFalsy();
   });

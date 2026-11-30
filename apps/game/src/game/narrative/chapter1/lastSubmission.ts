@@ -7,6 +7,7 @@
 import { SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL } from "../saigonDogLedger";
 import type { NpcDef, ScenarioDefinition } from "../types";
 import { CHAPTER_1_INITIAL_STATE } from "../resources";
+import { CHAPTER1_REAL_MS_PER_GAME_MINUTE } from "../world";
 import {
   MISSION_01_DEVICE_ITEMS,
   MISSION_01_EVENTS,
@@ -87,7 +88,7 @@ export const LAST_SUBMISSION_SCENARIO: ScenarioDefinition = {
   // Free thesis work: 30 minutes per percent, so one 60-minute session (one writing sprint) adds 2%.
   // Faster rates break the balance intent in `clock/balance.test.ts` (at 20 minutes per percent,
   // writing through the night reaches 90% before sleeping does); 30 keeps every assert there.
-  gameplay: { ...FOUNDATION_SCENARIO.gameplay, fatigue: { enabled: true }, thesisMinutesPerPercent: 30 },
+  gameplay: { ...FOUNDATION_SCENARIO.gameplay, msPerGameMinute: CHAPTER1_REAL_MS_PER_GAME_MINUTE, fatigue: { enabled: true }, thesisMinutesPerPercent: 30 },
   events: [...MISSION_01_EVENTS, MISSION_01_LATE_RECOVERY_EVENT, ...MISSION_01_OFFERS_EVENTS, ...MISSION_02_EVENTS, ...PARCEL_EVENTS],
   missions: [...MISSION_01_MISSIONS, ...MISSION_01_OFFERS_MISSIONS, ...MISSION_02_MISSIONS],
   thesisTasks: MISSION_01_THESIS_TASKS,

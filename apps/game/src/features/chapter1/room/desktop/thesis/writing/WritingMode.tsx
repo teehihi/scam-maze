@@ -10,7 +10,7 @@
 // unlike the system serif fonts that split stacked diacritics), and in runs of characters that share
 // a state, so the browser shapes whole words. The caret is a zero-width inline mark: it adds no space
 // and no line-break opportunity inside a word.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, BellRing, CheckCircle2, Pause, PenLine, Play, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -142,6 +142,7 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
     stats: ReturnType<typeof typingStats>;
     before: { progress: number; timeLeft: number } | null;
   } | null>(null);
+  const [result, setResult] = useState<{ spent: number; from: number; to: number } | null>(null);
   const [revealed, setRevealed] = useState(false);
   const composing = useRef(false);
   const committing = useRef(false);
@@ -160,6 +161,15 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
     // `update` only writes state and calls the host.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sprintKey, sprintText, relaxed]);
+
+  // Keep the accepted session's actual delta fixed while the ordinary clock continues behind it.
+  useLayoutEffect(() => {
+    const before = done?.before;
+    const { progress, timeLeftMinutes } = props;
+    if (!before || result || progress === undefined || timeLeftMinutes === undefined) return;
+    if (before.progress === progress && before.timeLeft === timeLeftMinutes) return;
+    setResult({ spent: Math.max(0, before.timeLeft - timeLeftMinutes), from: before.progress, to: progress });
+  }, [done, result, props.progress, props.timeLeftMinutes]);
 
   // The result of a commit slides in on the next frame (at once with reduced motion).
   useEffect(() => {
@@ -280,6 +290,7 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
 
   const next = () => {
     setDone(null);
+    setResult(null);
     focusInput();
   };
 
@@ -287,11 +298,6 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
   const gain = props.gainPercent;
   const reward =
     gain !== undefined && gain > 0 ? t("laptop.thesisDesk.writing.reward", { percent: gain, time: props.commitTime }) : props.commitTime;
-  // What the commit changed, read back from the core's resources (never computed here).
-  const result =
-    done?.before && props.progress !== undefined && props.timeLeftMinutes !== undefined
-      ? { gained: Math.max(0, props.progress - done.before.progress), spent: Math.max(0, done.before.timeLeft - props.timeLeftMinutes), from: done.before.progress, to: props.progress }
-      : null;
   const motion = reducedMotion ? "" : "transition-all duration-500 ease-out";
 
   const content = (
@@ -418,10 +424,17 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
             <div data-testid="writing-done" className={`flex flex-wrap items-center gap-2 text-xs ${motion} ${revealed ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"}`}>
               <CheckCircle2 className="h-4 w-4 shrink-0 text-[#17624a]" aria-hidden="true" />
               <span className="font-semibold text-[#17624a]" role="status" data-testid="writing-result">
-                {result && format
-                  ? t("laptop.thesisDesk.writing.result", { percent: result.gained, time: format(result.spent), progress: result.to })
+                {result
+                  ? t("laptop.thesisDesk.writing.result", { progress: result.to })
                   : t("laptop.thesisDesk.writing.committed")}
               </span>
+              {result && format && result.spent > 0 && (
+                <span className="rounded-full bg-[#eee9df] px-2 py-0.5 text-[11px] font-medium text-[#5c5547]" data-testid="writing-time-cut">
+                  {result.spent === 60
+                    ? t("laptop.thesisDesk.writing.oneHourLater")
+                    : t("laptop.thesisDesk.writing.timeLater", { time: format(result.spent) })}
+                </span>
+              )}
               {result && (
                 <div className="h-1 w-20 overflow-hidden rounded-full bg-[#dcefe5]" aria-hidden="true">
                   <div className={`h-full rounded-full bg-[#17624a] ${reducedMotion ? "" : "transition-[width] duration-700 ease-out"}`} style={{ width: `${revealed ? result.to : result.from}%` }} />

@@ -203,6 +203,7 @@ const hud = {
       objectiveCompleted: "Objective complete: {{objective}}",
     },
   },
+  busRide: { fastForward: "Fast-forward the ride" },
   dogEncounter: {
     provoke: "Provoke the stray dog",
     missionTitle: "You Can Run, But So Can the Dog",

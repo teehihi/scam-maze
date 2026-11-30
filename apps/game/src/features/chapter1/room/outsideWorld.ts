@@ -6,6 +6,10 @@
  * sees the live street and walks out and back in with no cut. Nothing inside the room changes: the room engine
  * keeps its props, story port and UI, and only gains a real door and a real outside.
  */
+import { installChapterBusRide, type ChapterBusRideHost } from "./chapterBusRide";
+import { mountChapterBusStopDisplays } from "./chapterBusStopDisplay";
+import { bindChapterTrafficClock } from "./chapterTrafficClock";
+import type { ChapterTimeline } from "../world/chapterTimeline";
 import { mountGameplayDogEncounter } from "./saigonDog/mountDogEncounter";
 import type { DogEncounterHost, DogEncounterHud } from "./saigonDog/dogEncounter";
 import { loadStreetFurniture } from "../../khupho/world/streetFurniture";
@@ -17,12 +21,13 @@ import type { mountSaigonCity } from "../../citymap/mountSaigonCity";
 
 export interface OutsideWorldHooks {
   /** HUD data (about 8 times a second). `outdoors` is true while the player is out of the room. */
-  onSnapshot: (snap: OpenWorldSnapshot, outdoors: boolean, dog?: DogEncounterHud) => void;
+  onSnapshot: (snap: OpenWorldSnapshot, outdoors: boolean, dog?: DogEncounterHud, canFastForwardRide?: boolean) => void;
   /** Only Chapter 1 supplies its wallet; no dog challenge in the standalone preview. */
   dogEncounterHost?: DogEncounterHost;
+  timeline?: ChapterTimeline;
   /** Bus 06 events from the route controller, for the chapter store. */
   onTransit?: (event: TransitEvent) => void;
-  transitHost?: Pick<TransitHost, "chapterSeconds" | "wallet">;
+  transitHost?: Pick<TransitHost, "chapterSeconds" | "wallet"> & ChapterBusRideHost;
   /** A street NPC reply selected by the player; the host may return updated narrative context. */
   onStoryReply?: (npcId: string, replyId: string) => Partial<StoryNpcRuntimeContext> | void;
   /** A street Story NPC conversation opened; the host may return updated narrative context synchronously. */
@@ -51,15 +56,16 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   const { OpenWorldEngine: World } = await import("../../testbus/openworld/world/OpenWorldEngine");
   let world: OpenWorldEngine;
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
+  let ride: ReturnType<typeof installChapterBusRide> = null;
   try {
     await loadStreetFurniture();
     world = new World(container, (snap) => {
-      if (dog) hooks.onSnapshot(snap, room.outdoors, dog.hud);
-      else hooks.onSnapshot(snap, room.outdoors);
+      const canFastForwardRide = snap.onBus && ride?.canFastForward() === true;
+      hooks.onSnapshot(snap, room.outdoors, dog?.hud, canFastForwardRide);
     }, {
       renderer: room.renderer,
       viewTarget: room.cityRT,
-      clockHours: () => (room.storyClockSeconds === null ? null : room.storyClockSeconds / 3600),
+      clockHours: () => (room.storyClockSeconds === null ? null : (room.storyClockSeconds + (hooks.timeline?.readFractionSeconds() ?? 0)) / 3600),
       onDoor: () => room.toggleOutsideDoor(),
       onThunder: (intensity) => room.outsideThunder(intensity),
       onTransit: hooks.onTransit,
@@ -71,6 +77,33 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     console.error("Outside world failed to start, keeping the built-in city:", error);
     return null;
   }
+  if (hooks.transitHost) {
+    const transitHost = hooks.transitHost;
+    // Read the seat selected by the existing boarding controller without changing TestBus.
+    // Standing in the aisle (or at the stop) never unlocks transit fast-forward.
+    const passenger: { onBus: boolean } = world;
+    const passengerSeated = () => passenger.onBus && "busSeat" in passenger && passenger.busSeat != null;
+    ride = installChapterBusRide(world.route, {
+      ...transitHost,
+      ridePlayable: () => !document.hidden && transitHost.ridePlayable(),
+    }, {
+      passengerSeated,
+      replan: () => {
+        const { x, z, yaw, speed, accel } = world.route;
+        const trafficYaw = Math.PI + yaw;
+        world.traffic.syncBus06(x, z, trafficYaw, speed, accel, world.feet.x, world.feet.z);
+        return world.traffic.planBus06(x, z, 12, { yaw: trafficYaw, aggressive: true });
+      },
+    });
+    if (ride) {
+      // The Chapter 1 timetable exclusively controls arrival. Preserve all other E
+      // interactions and the original TestBus/Saigon preview routes.
+      world.callBus = () => false;
+    }
+  }
+  const stopBoards = ride ? mountChapterBusStopDisplays(world.outdoorRoot, () => ride!.getStopArrivals()) : null;
+  const unbindTrafficClock = hooks.timeline ? bindChapterTrafficClock(world.traffic, hooks.timeline) : undefined;
+  const activeDelta = (dt: number) => hooks.timeline && (!hooks.timeline.isRunning() || document.hidden) ? 0 : dt;
   if (hooks.dogEncounterHost) dog = mountGameplayDogEncounter(world, hooks.dogEncounterHost);
   // Dev-only handle for the browser console and automated checks; never set in production builds.
   const debugWindow = window as unknown as { __outsideWorld?: OpenWorldEngine };
@@ -87,21 +120,28 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   };
   room.setOutside({
     stepView: (dt, pose) => {
-      world.stepView(dt, pose);
-      updateCity(dt);
-      dog?.update(dt, false);
+      const delta = activeDelta(dt);
+      world.stepView(delta, pose);
+      stopBoards?.update();
+      if (delta > 0) updateCity(delta);
+      if (delta > 0 || hooks.dogEncounterHost?.isPaused?.()) dog?.update(delta, false);
     },
     enterPlay: (eye, yaw, pitch) => world.enterPlay(eye, yaw, pitch),
     stepPlay: (dt, input) => {
-      const out = world.stepPlay(dt, input);
-      updateCity(dt);
-      dog?.update(dt, !out.inRoom);
+      const delta = activeDelta(dt);
+      const out = world.stepPlay(delta, input);
+      stopBoards?.update();
+      if (delta > 0) updateCity(delta);
+      if (delta > 0 || hooks.dogEncounterHost?.isPaused?.()) dog?.update(delta, !out.inRoom);
       return out;
     },
     interact: () => {
       if (world.hudPrompt !== null || !dog?.interact()) world.interact();
     },
-    confirm: () => world.confirmRide(),
+    confirm: () => {
+      if (ride?.canFastForward()) { ride.fastForward(); return; }
+      if (!hooks.transitHost || (!document.hidden && hooks.transitHost.ridePlayable())) world.confirmRide();
+    },
     setMuted: (muted) => {
       world.setStreetMuted(muted);
       dog?.setMuted(muted);
@@ -139,6 +179,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       room.setOutside(null);
       dog?.dispose();
       city?.dispose();
+      stopBoards?.dispose();
+      unbindTrafficClock?.();
       if (debugWindow.__outsideWorld === world) delete debugWindow.__outsideWorld;
       world.dispose();
     },

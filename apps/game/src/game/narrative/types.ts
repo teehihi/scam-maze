@@ -76,6 +76,8 @@ export type CoreAction =
   | { type: "OPEN_DEVICE_ITEM"; itemId: string }
   /** Uses one action of a device item: reply, pay, travel, apply, submit, call. Costs time and cash as the item says. */
   | { type: "USE_DEVICE_ITEM"; itemId: string; actionId: string }
+  /** Physical bus disembarkation; the active chapter clock already accounted for the ride. */
+  | { type: "ARRIVE_ON_BUS_06" }
   /** Settles the optional Saigon stray dog encounter once; never advances the story. */
   | { type: "RESOLVE_SAIGON_STRAY_DOG"; outcome: "escaped" | "bitten"; amount: number };
 

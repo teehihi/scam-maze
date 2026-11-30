@@ -143,7 +143,7 @@ describe("a link in the Mail client", () => {
     const after = rig.store().getState();
     expect(after.device.items["page.fee"]).toBeDefined();
     expect(after.resources.cash).toBe(before.resources.cash);
-    expect(after.resources.timeMinutes).toBe(before.resources.timeMinutes - 3);
+    expect(after.resources.timeMinutes).toBe(before.resources.timeMinutes);
     expect(after.persistent.loginCredentialsExposed).toBeFalsy();
     expect(after.persistent.verificationCodeExposed).toBeFalsy();
     expect(after.persistent.accountCompromised).toBeFalsy();

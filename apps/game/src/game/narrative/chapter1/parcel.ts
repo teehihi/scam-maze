@@ -19,7 +19,7 @@
 //   - every amount and minute lives in `PARCEL_CONFIG`;
 //   - addresses are plain text on reserved domains and are never rendered as links;
 //   - numbers are fictional and start with `+000`;
-//   - a page action costs its own minutes, and money leaves only through `cashCost`.
+//   - page actions run on the ordinary game clock, and money leaves only through `cashCost`.
 import type { DeviceItemDef, GameEventDef, InteractableDef, ScenarioDefinition } from "../types";
 import { minutesFromStart } from "../resources";
 
@@ -32,17 +32,15 @@ export const PARCEL_CONFIG = {
   opensAtMinute: minutesFromStart(3, 8, 0),
   /** The amount the message asks for. */
   redeliveryFeeVnd: 22_000,
-  /** Minutes each step of the page takes. */
+  /** No artificial time skip for a regular courier app interaction. */
   minutes: {
-    readMessage: 1,
-    openPage: 1,
-    enterDetails: 2,
-    payFee: 3,
-    closePage: 1,
-    /** Searching the courier app by phone number: the slower route, because the phone is not the code. */
-    lookupByPhone: 8,
-    /** Reading the code off the paper slip makes the same lookup four minutes shorter. */
-    lookupWithSlip: 4,
+    readMessage: 0,
+    openPage: 0,
+    enterDetails: 0,
+    payFee: 0,
+    closePage: 0,
+    lookupByPhone: 0,
+    lookupWithSlip: 0,
   },
   /** Digital security lost when the player types the student number and the card into the page. */
   security: { enterDetails: -25 },
@@ -173,8 +171,8 @@ export const PARCEL_DEVICE_ITEMS: DeviceItemDef[] = [
   // its own address clickable would teach the habit this game exists to break.
   //
   // --- The app that could have answered the message ------------------------------------------------
-  // Two routes to the same fact, and they cost different amounts: the slip's code is on the desk,
-  // the phone number is in the message. Neither route is called right or wrong.
+  // Two routes to the same fact: the paper gives a verified tracking code, while the phone number
+  // finds the counter but needs its staff to confirm the code. Neither route is called right or wrong.
   {
     id: "app.courier",
     app: "files",

@@ -29,8 +29,10 @@ import type {
 
 /**
  * Placeholders: the brief gives no pacing numbers. Override with `ScenarioDefinition.gameplay`.
- * One real second is one simulated minute (`msPerGameMinute`), as the owner decided.
+ * The legacy fixture default is one real second per in-game minute; playable chapters set their own pace.
  */
+export const CHAPTER1_REAL_MS_PER_GAME_MINUTE = 20_000;
+
 export const DEFAULT_GAMEPLAY_CONFIG: GameplayConfig = {
   thesisMinutesPerPercent: 60,
   thesisSessionMinutes: 60,

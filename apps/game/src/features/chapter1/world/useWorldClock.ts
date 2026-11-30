@@ -1,28 +1,41 @@
-// Free-roam clock: while the player explores, simulated time passes by itself. It dispatches
-// `ADVANCE_TIME`; the reducer decides what is due. Quiet ticks merge into one saved action, so
-// this adds no growth to the save while nothing happens.
-import { useEffect } from "react";
+// Chapter clock: elapsed play time advances the replayable story store.
+import { useEffect, useLayoutEffect } from "react";
 import type { ChapterStore } from "../../../game/narrative/store";
 import type { ScenarioDefinition } from "../../../game/narrative/types";
-import { gameplayConfig } from "../../../game/narrative/world";
+import { elapsedMinutes, gameplayConfig } from "../../../game/narrative/world";
+import type { ChapterTimeline } from "./chapterTimeline";
 
 export interface WorldClockOptions {
   store: ChapterStore;
   scenario: ScenarioDefinition;
-  /** True only while the player is free in the room: no intro, overlay, call, pause or ending. */
+  timeline: ChapterTimeline;
   running: boolean;
-  isPaused?: () => boolean;
 }
 
-export function useWorldClock({ store, scenario, running, isPaused }: WorldClockOptions): void {
+export function useWorldClock({ store, scenario, timeline, running }: WorldClockOptions): void {
   const config = gameplayConfig(scenario);
+  useLayoutEffect(() => timeline.attach({
+    readMinutes: () => elapsedMinutes(store.getState(), scenario),
+    commitMinutes: (minutes) => store.dispatch({ type: "ADVANCE_TIME", minutes }).accepted,
+    msPerGameMinute: config.msPerGameMinute,
+  }), [timeline, store, scenario, config.msPerGameMinute]);
+  useLayoutEffect(() => {
+    timeline.setRunning(running && config.clockRuns);
+    return () => timeline.setRunning(false);
+  }, [timeline, running, config.clockRuns]);
   useEffect(() => {
     if (!running || !config.clockRuns) return undefined;
-    const id = window.setInterval(() => {
-      // A hidden tab does not advance the story.
-      if (document.hidden || isPaused?.()) return;
-      store.dispatch({ type: "ADVANCE_TIME", minutes: config.tickMinutes });
-    }, config.tickMinutes * config.msPerGameMinute);
-    return () => window.clearInterval(id);
-  }, [store, running, isPaused, config.clockRuns, config.tickMinutes, config.msPerGameMinute]);
+    let frame: number;
+    const reset = () => timeline.resetFrame();
+    const tick = (now: number) => {
+      timeline.step(now, !document.hidden);
+      frame = window.requestAnimationFrame(tick);
+    };
+    document.addEventListener("visibilitychange", reset);
+    frame = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", reset);
+    };
+  }, [timeline, running, config.clockRuns]);
 }
