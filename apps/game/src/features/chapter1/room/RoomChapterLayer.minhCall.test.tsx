@@ -52,6 +52,10 @@ function mountLayer() {
   return { store: get, ring, bridge };
 }
 const finishDraft = (store: ChapterStore) => act(() => void store.dispatch({ type: "COMPLETE_THESIS_TASK", taskId: "draft.final" }));
+const deliverFirstMail = (store: ChapterStore) => act(() => {
+  store.dispatch({ type: "ADVANCE_TIME", minutes: 10 });
+  expect(store.getState().device.items["mail.clearance"]).toBeDefined();
+});
 const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
 describe("Minh's independent interview call", () => {
@@ -64,6 +68,7 @@ describe("Minh's independent interview call", () => {
     expect(screen.getByTestId("progress-saved-notice").textContent).toContain("Draft saved · thesis 67%");
     expect(screen.queryByText(/mission complete/i)).toBeNull();
     expect(rig.ring).not.toHaveBeenCalledWith(true);
+    deliverFirstMail(rig.store());
     wait(INCOMING_RING_DELAY_MS);
     expect(rig.ring).toHaveBeenLastCalledWith(true);
     expect(screen.getByTestId("incoming-call-notice").textContent).toContain("Minh is calling");
@@ -71,6 +76,7 @@ describe("Minh's independent interview call", () => {
 
   it("answering before the draft connects and opens the interview task", () => {
     const rig = mountLayer();
+    deliverFirstMail(rig.store());
     wait(INCOMING_RING_DELAY_MS);
     fireEvent.click(screen.getByTestId("incoming-call-notice"));
     const phone = screen.getByTestId("held-phone");
@@ -95,6 +101,7 @@ describe("Minh's independent interview call", () => {
 
   it("declining leaves Minh's SMS and shows the two opening tasks to choose from", () => {
     const rig = mountLayer();
+    deliverFirstMail(rig.store());
     wait(INCOMING_RING_DELAY_MS);
     fireEvent.click(screen.getByTestId("incoming-call-notice"));
     fireEvent.click(within(screen.getByTestId("held-phone")).getByTestId("incoming-call-decline"));
@@ -116,7 +123,7 @@ describe("Minh's independent interview call", () => {
     fireEvent.keyDown(window, { key: "t", code: "KeyT" });
     fireEvent.click(within(screen.getByTestId("task-list")).getByTestId("task-mission-pick-m01.missing-access"));
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.getByTestId("task-current").textContent).toBe("Type two sentences of your thesis");
+    expect(screen.getByTestId("task-current").textContent).toBe("Read the new email about your submission account");
   });
 
   it("routes a real outdoor dialogue selection through the same session and updates both task rows", () => {
@@ -137,7 +144,13 @@ describe("Minh's independent interview call", () => {
 
   it("a call nobody picks up becomes a missed call, changes nothing, and can be returned", () => {
     const rig = mountLayer();
-    wait(INCOMING_RING_DELAY_MS);
+    wait(INCOMING_RING_DELAY_MS * 4);
+    expect(rig.ring).not.toHaveBeenCalledWith(true);
+    expect(screen.queryByTestId("incoming-call-notice")).toBeNull();
+    deliverFirstMail(rig.store());
+    wait(INCOMING_RING_DELAY_MS - 1);
+    expect(rig.ring).not.toHaveBeenCalledWith(true);
+    wait(1);
     expect(rig.ring).toHaveBeenLastCalledWith(true);
     wait(INCOMING_RING_TIMEOUT_MS);
     expect(rig.ring).toHaveBeenLastCalledWith(false);

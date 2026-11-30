@@ -27,10 +27,16 @@ const loading: LocaleShape<typeof en> = {
   continueEyebrow: "Trò chơi đã lưu",
   continueTitle: "Tiếp tục",
   continueSubtitle: "Tiếp tục từ chỗ bạn đã dừng lại.",
+  resumeScene: {
+    prepare: "Đang mở điểm lưu",
+    street: "Đang tải khu phố quanh bạn",
+    ready: "Đã về đúng chỗ bạn dừng",
+  },
   continueToMenu: "Tiếp tục vào menu",
   tipLabel: "Mẹo cảnh giác",
   nextTip: "Mẹo tiếp theo",
   progressLabel: "Tiến trình tải",
+  estimatedPercent: "Khoảng {{percent}}",
   slowNotice: "Việc tải đang lâu hơn bình thường. Bạn có thể tiếp tục chờ hoặc tải lại trang.",
   fileCount_other: "{{completed}} / {{total}} tệp",
   prologueStreet: {

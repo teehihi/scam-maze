@@ -25,6 +25,7 @@ import { useChapterLoader } from "../../game/loading/useChapterLoader";
 import { useGameLocale } from "../../i18n";
 import { CHAPTER_LOADING_MIN_DISPLAY_MS } from "./loadingHold";
 import { shouldShowLoadingScreen, useMinimumDisplayTime } from "./useMinimumDisplayTime";
+import { useContinueProgress } from "./useContinueProgress";
 
 /** Minimum time the chapter loading screen stays visible, even when the load is instant. */
 export { CHAPTER_LOADING_MIN_DISPLAY_MS };
@@ -96,11 +97,20 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const error = snapshot.error ?? (needsRoom && preloadStatus === "failed" ? getRoomPreloadError() : null) ??
     (resumeStaged ? resumeStatus?.error ?? null : null);
   const entryReady = !stageResume || (resumeStaged && resumeStatus?.phase === "ready");
+  const ready = session !== null && (!needsRoom || roomPrepared) && entryReady && !error && (hold === null || hold.done);
   const visible = shouldShowLoadingScreen({
-    done: session !== null && (!needsRoom || roomPrepared) && entryReady && !error && (hold === null || hold.done),
+    done: ready,
     minElapsed,
     bypassed: leavingToMenu,
   });
+
+  const showContinueEstimate = request.kind === "continue" && roomEntry && onStageResume !== undefined;
+  const estimate = useContinueProgress(
+    showContinueEstimate && !ready && !error && !leavingToMenu
+      ? resumeStatus?.phase === "street" ? "street" : needsRoom ? "room" : "save"
+      : null,
+    attempt,
+  );
 
   useEffect(() => {
     if (needsRoom && prepareRoom && !leavingToMenu) startRoomPreload(prepareRoom);
@@ -167,25 +177,30 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const filesProgress = snapshot.stage === "loading-assets" ? snapshot.progress : snapshot.stage === "ready" ? 1 : null;
   // With extra work the bar is files first, then the scene; the scene's line is shown once the files are in.
   const progress =
-    roomEntry && !error
+    showContinueEstimate && !error
+      ? ready ? 1 : estimate
+      : roomEntry && !error
       ? roomPrepared && entryReady ? 1 : null
       : hold === null || error
         ? filesProgress
         : (filesProgress ?? 0) * FILES_SHARE + Math.min(1, Math.max(0, hold.progress)) * (1 - FILES_SHARE);
-  const stageText = resumeStaged && resumeStatus?.phase === "street"
-    ? t("loading:prologueStreet.world")
+  const stageText = stageResume
+    ? t(ready ? "loading:resumeScene.ready" : resumeStatus?.phase === "street" ? "loading:resumeScene.street" : "loading:resumeScene.prepare")
     : needsRoom && (!roomPrepared || !entryReady)
     ? t("loading:prologueHome.stage.build")
     : hold !== null && session !== null && !hold.done ? hold.stage : filesStageText;
 
   return (
-    <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50">
+    <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50"
+      durationMs={stageResume ? 340 : undefined}>
       <LoadingScreen
         eyebrow={eyebrow}
         chapterId={chapter?.id}
         chapterTitle={title}
         subtitle={subtitle}
         loadingStage={stageText}
+        ready={ready && !visible && !leavingToMenu}
+        estimate={showContinueEstimate && !ready && !error}
         progress={progress}
         progressDetail={detail}
         error={error}

@@ -65,7 +65,14 @@ export function doorForcedOpen(): boolean {
 }
 
 let checkpointFurniture: Promise<void> | undefined;
-const loadCheckpointFurniture = () => checkpointFurniture ??= loadStreetFurniture();
+function loadCheckpointFurniture(): Promise<void> {
+  // A return from the menu and the preloader may overlap; share decode/preparation once.
+  checkpointFurniture ??= loadStreetFurniture().catch((error: unknown) => {
+    checkpointFurniture = undefined;
+    throw error;
+  });
+  return checkpointFurniture;
+}
 const loadNativeStreet = () => Promise.all([
   import("../../testbus/openworld/world/OpenWorldEngine"),
   import("./chapterStreetCheckpoint"),
@@ -80,8 +87,6 @@ export function prewarmStreetCheckpoint(): Promise<unknown> {
 export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHooks): Promise<OutsideWorldHandle | null> {
   const container = room.renderer.domElement.parentElement;
   if (!container) return null;
-  const furnitureWarmup = hooks.resumePose ? loadCheckpointFurniture() : null;
-  const [{ OpenWorldEngine: World }, { checkpointStreetFeet, restoreStreetFeet }] = await loadNativeStreet();
   let world: OpenWorldEngine;
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
   let ride: ReturnType<typeof installChapterBusRide> = null;
@@ -92,8 +97,13 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   let driverResponse: { sourceKey: number; dialogue: ActiveStoryNpcDialogue; boardIn?: number } | null = null;
   const driverTurn = (native: ActiveStoryNpcDialogue) =>
     driverResponse?.sourceKey === native.lineKey ? driverResponse.dialogue : native;
+  let checkpointStreetFeet: typeof import("./chapterStreetCheckpoint").checkpointStreetFeet;
+  let restoreStreetFeet: typeof import("./chapterStreetCheckpoint").restoreStreetFeet;
   try {
-    await (furnitureWarmup ?? loadStreetFurniture());
+    const [[{ OpenWorldEngine: World }, checkpoint]] = await Promise.all([
+      loadNativeStreet(), loadCheckpointFurniture(),
+    ]);
+    ({ checkpointStreetFeet, restoreStreetFeet } = checkpoint);
     if (room.disposed || hooks.signal?.aborted) return null;
     world = new World(container, (snap) => {
       const canFastForwardRide = snap.onBus && ride?.canFastForward() === true;
@@ -166,6 +176,12 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   let city: ReturnType<typeof mountSaigonCity> | null = null;
   let disposed = false;
   let citySeconds = 0;
+  let ambientPending = Boolean(hooks.resumePose);
+  const startVisibleLife = () => {
+    if (!city || !ambientPending || room.isEntryCovered) return;
+    ambientPending = false;
+    city.startAmbientLife();
+  };
   let cancelCityMount: (() => void) | undefined;
   const updateCity = (dt: number) => {
     if (!city) return;
@@ -178,6 +194,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       const delta = activeDelta(dt);
       world.stepView(delta, pose);
       stopBoards?.update();
+      startVisibleLife();
       if (delta > 0) updateCity(delta);
       if (delta > 0 || hooks.dogEncounterHost?.isPaused?.()) dog?.update(delta, false);
     },
@@ -202,6 +219,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       const playStep = () => world.stepPlay(delta, playInput);
       const out = stableCamera ? stableCamera.step(delta <= 0 || !hasWalkingInput(playInput.keys), playStep) : playStep();
       stopBoards?.update();
+      startVisibleLife();
       if (delta > 0) updateCity(delta);
       if (delta > 0 || hooks.dogEncounterHost?.isPaused?.()) dog?.update(delta, !out.inRoom);
       return camera ? { ...out, moved: 0, rideCamera: { yaw: camera.yaw, pitch: camera.pitch } } : out;
@@ -234,7 +252,14 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     if (disposed || room.disposed || hooks.signal?.aborted) return;
     const attachCity = () => {
       if (disposed || room.disposed || hooks.signal?.aborted) return;
-      try { city = mount(world, { recoverAuthoredTraffic: true, skyPresentation: "chapter" }); }
+      try {
+        const feet = hooks.resumePose?.position;
+        city = mount(world, {
+          recoverAuthoredTraffic: true,
+          skyPresentation: "chapter",
+          ...(feet ? { resumePosition: { x: feet[0], z: feet[2] } } : {}),
+        });
+      }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
     };
     if (hooks.resumePose) attachCity(); // Restore only once both the terrain and its colliders exist.

@@ -1122,11 +1122,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [draftDone]);
   const dismissProgressNotice = useCallback(() => setProgressNoticeKey(null), []);
   const thesisPercent = useChapterState(store, (state) => state.resources.thesisProgress);
+  // Mission 1 first gets its actual mail objective. Keeping the contact itself available
+  // preserves previous saves and the optional street route into Mission 2.
+  const firstMailArrived = useChapterState(store, (state) => Object.hasOwn(state.device.items, "mail.clearance"));
   const incoming = useIncomingCall({
     store, scenario,
-    enabled: taskMode && engineReady && !introOpen && !callOpen,
-    // The queued briefing may ring as soon as Alex is free, but never takes over another call/app.
-    allowStart: overlays.length === 0,
+    enabled: taskMode && engineReady && !introOpen && !callOpen && !clockPaused,
+    allowStart: firstMailArrived && overlays.length === 0 && inspecting === null,
   });
   const incomingCaller = incoming.callerId === null ? null : (phoneDevice.apps.contacts.find((item) => item.id === incoming.callerId) ?? null);
   const incomingRinging = incoming.phase === "ringing" && incomingCaller !== null;

@@ -567,6 +567,8 @@ export class Engine implements RoomStoryCommands {
     if (covered) this.keys.clear();
   }
 
+  get isEntryCovered(): boolean { return this.entryCovered; }
+
   /** Resolve only when the world and composite renderer have drawn the restored standing camera. */
   waitForCheckpointFrame(signal?: AbortSignal): Promise<void> {
     if (this.disposed || signal?.aborted) return Promise.resolve();

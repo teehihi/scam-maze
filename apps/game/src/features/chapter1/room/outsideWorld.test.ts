@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { attachOutsideWorld, prewarmStreetCheckpoint, type OutsideWorldHooks } from "./outsideWorld";
+import type { attachOutsideWorld, OutsideWorldHooks } from "./outsideWorld";
+let outsideWorld: typeof import("./outsideWorld");
 import { RoomStoryBridge } from "./roomStoryBridge";
 import { resolveStoryNpcDialogue } from "../../../game/narrative/chapter1/storyCast";
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   mount: vi.fn(),
   update: vi.fn(),
   disposeCity: vi.fn(),
+  startAmbientLife: vi.fn(),
   disposeWorld: vi.fn(),
   stepView: vi.fn(),
   stepPlay: vi.fn(),
@@ -59,24 +61,27 @@ const makeRoom = () => {
     cityRT: {},
     storyClockSeconds: 21_600,
     outdoors: false,
+    isEntryCovered: false,
     setOutside: vi.fn((next: OutsideView | null) => { active = next; }),
     toggleOutsideDoor: vi.fn(),
     outsideThunder: vi.fn(),
     finishCheckpointRestore: vi.fn(() => true),
     waitForCheckpointFrame: vi.fn<Room["waitForCheckpointFrame"]>(() => Promise.resolve()),
   };
-  return { room, container, attach: (hooks: OutsideWorldHooks) => attachOutsideWorld(room as unknown as Room, hooks),
+  return { room, container, attach: (hooks: OutsideWorldHooks) => outsideWorld.attachOutsideWorld(room as unknown as Room, hooks),
     view: () => active! };
 };
 
 describe("Chapter 1 embedded Saigon map", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers();
     vi.stubGlobal("requestIdleCallback", undefined);
+    vi.resetModules();
     vi.clearAllMocks();
     mocks.furniture.mockResolvedValue(undefined);
-    mocks.mount.mockReturnValue({ update: mocks.update, dispose: mocks.disposeCity });
+    mocks.mount.mockReturnValue({ update: mocks.update, dispose: mocks.disposeCity, startAmbientLife: mocks.startAmbientLife });
     mocks.stepPlay.mockReturnValue({ moved: .3, inRoom: false, position: new Vector3() });
+    outsideWorld = await import("./outsideWorld");
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -84,7 +89,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     const fixture = makeRoom();
     const hooks = { onSnapshot: vi.fn(), onStoryStart: vi.fn(), onStoryReply: vi.fn(), onTransit: vi.fn() };
     const host = (await fixture.attach(hooks))!;
-    expect(mocks.furniture).toHaveBeenCalledOnce();
+    expect(mocks.furniture).toHaveBeenCalledTimes(1);
     expect(mocks.constructor).toHaveBeenCalledOnce();
     const [container, snapshot, external] = mocks.constructor.mock.calls[0] as [HTMLElement, OutsideWorldHooks["onSnapshot"], ExternalHost];
     expect(container).toBe(fixture.container);
@@ -107,7 +112,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.mount).not.toHaveBeenCalled();
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(40);
-    expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(host.world, { recoverAuthoredTraffic: true });
+    expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(host.world, { recoverAuthoredTraffic: true, skyPresentation: "chapter" });
     const pose: Parameters<OutsideView["stepView"]>[1] = {
       ...sampleLens, position: new Vector3(1, 2, 3), quaternion: new Quaternion(),
       yaw: 1, pitch: .3, door: 1, window: 0, backdrop: true,
@@ -138,7 +143,9 @@ describe("Chapter 1 embedded Saigon map", () => {
 
   it("shares the exterior prewarm and resolves a saved street resume only after terrain, pose and the live composited frame", async () => {
     const fixture = makeRoom();
-    await prewarmStreetCheckpoint();
+    fixture.room.isEntryCovered = true;
+    const firstWarm = outsideWorld.prewarmStreetCheckpoint();
+    await Promise.all([firstWarm, outsideWorld.prewarmStreetCheckpoint()]);
     expect(mocks.furniture).toHaveBeenCalledOnce();
     expect(mocks.mount).not.toHaveBeenCalled();
 
@@ -150,14 +157,25 @@ describe("Chapter 1 embedded Saigon map", () => {
     const pending = fixture.attach({ onSnapshot: vi.fn(), resumePose: pose, signal: controller.signal }).then((host) => { finished(host); return host; });
     await vi.dynamicImportSettled();
     expect(mocks.furniture).toHaveBeenCalledOnce();
-    expect(mocks.mount).toHaveBeenCalledOnce();
+    expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      recoverAuthoredTraffic: true, skyPresentation: "chapter", resumePosition: { x: 408.2806, z: -187.1525 },
+    });
     expect(fixture.room.finishCheckpointRestore).toHaveBeenCalledExactlyOnceWith(pose);
     expect(mocks.mount.mock.invocationCallOrder[0]).toBeLessThan(fixture.room.finishCheckpointRestore.mock.invocationCallOrder[0]);
     expect(fixture.room.waitForCheckpointFrame).toHaveBeenCalledExactlyOnceWith(controller.signal);
     expect(finished).not.toHaveBeenCalled();
+    const input = { ...sampleLens, yaw: 1.83, pitch: -.24, door: 0, keys: new Set<string>() };
+    fixture.view().stepPlay(0, input);
+    expect(mocks.startAmbientLife).not.toHaveBeenCalled();
     paint();
     const handle = await pending;
     expect(finished).toHaveBeenCalledOnce();
+    fixture.view().stepPlay(0, input);
+    expect(mocks.startAmbientLife).not.toHaveBeenCalled();
+    fixture.room.isEntryCovered = false;
+    fixture.view().stepPlay(.016, input);
+    fixture.view().stepPlay(.016, input);
+    expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
     handle?.dispose();
   });
 

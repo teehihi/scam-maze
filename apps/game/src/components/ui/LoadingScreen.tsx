@@ -39,6 +39,9 @@ export interface LoadingScreenProps {
   backLabel?: string;
   tips?: readonly string[];
   initialTipIndex?: number;
+  /** True as the fully prepared first frame takes over from the loading artwork. */
+  ready?: boolean;
+  estimate?: boolean;
 }
 
 /** Presentational loading screen. Owns no loading logic; render it from any orchestrator. */
@@ -59,9 +62,11 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   backLabel,
   tips,
   initialTipIndex,
+  ready = false,
+  estimate = false,
 }) => {
   const { t } = useTranslation("common");
-  const escapeAction = error ? onBackToMenu : onCancel;
+  const escapeAction = error ? onBackToMenu : ready ? undefined : onCancel;
 
   useEffect(() => {
     if (!escapeAction) return;
@@ -75,7 +80,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   return (
     <section
       aria-labelledby="loading-screen-title"
-      aria-busy={!error}
+      data-testid="loading-screen"
+      data-ready={ready}
       data-chapter-id={chapterId}
       className="relative flex h-full w-full flex-col overflow-hidden bg-[#171521] text-[#f7f5ff] select-none"
     >
@@ -89,16 +95,15 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             width={1920}
             height={1080}
             decoding="async"
-            className="h-full w-full object-cover object-center brightness-[0.62] contrast-[1.05]"
+            className="h-full w-full object-cover object-[58%_45%]"
           />
         </picture>
-        {/* Same readability layers as the main menu: bottom and left fades plus fine grain. */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0d0c14] via-[#0d0c14]/45 to-[#0d0c14]/35" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0d0c14]/90 via-[#0d0c14]/30 to-transparent" />
-        <div className="menu-grain absolute inset-0 opacity-[0.07] mix-blend-overlay" />
+        {/* Static gradients keep the scene legible without a full-screen filter while WebGL warms. */}
+        <div className="absolute inset-0 bg-[linear-gradient(0deg,#0d0b14_0%,rgba(13,11,20,.87)_18%,rgba(13,11,20,.30)_56%,rgba(13,11,20,.08)_100%)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(13,11,20,.70),transparent_72%)]" />
       </div>
 
-      <header className="relative z-10 flex items-center px-[clamp(1.5rem,6vw,6rem)] pt-[clamp(1.5rem,6vh,3.5rem)]">
+      <header className="relative z-10 flex items-center px-[clamp(1.35rem,6vw,6rem)] pt-[clamp(1.35rem,6vh,3.5rem)]">
         <picture className="block">
           <source srcSet={LOGO_WEBP} type="image/webp" />
           <img
@@ -113,9 +118,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         <span className="sr-only">SCAMMAZE</span>
       </header>
 
-      <div className="relative z-10 mt-auto flex w-full flex-col gap-7 px-[clamp(1.5rem,6vw,6rem)] pb-[clamp(1.75rem,6vh,3.5rem)]">
-        <div className="menu-rise w-full max-w-3xl">
-          <p className="flex items-center gap-3 font-menu text-sm font-semibold uppercase tracking-[0.3em] text-[#c9bbf7]">
+      <div className="relative z-10 mt-auto flex w-full flex-col gap-6 px-[clamp(1.35rem,6vw,6rem)] pb-[clamp(1.35rem,6vh,3.5rem)]">
+        <div className="w-full max-w-3xl">
+          <p className="flex items-center gap-3 font-menu text-sm font-semibold uppercase tracking-[0.25em] text-[#c9bbf7]">
             <span className="inline-block h-4 w-1.5 -skew-x-[18deg] bg-[#7654d6]" aria-hidden="true" />
             {eyebrow}
           </p>
@@ -126,7 +131,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
           >
             {chapterTitle}
           </h2>
-          {subtitle && <p className="mt-3 text-base text-zinc-300 sm:text-lg">{subtitle}</p>}
+          {subtitle && <p className="mt-3 max-w-md text-sm text-zinc-300 sm:text-base">{subtitle}</p>}
         </div>
 
         {error ? (
@@ -140,8 +145,8 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             />
           </div>
         ) : (
-          <div className="w-full space-y-4">
-            <LoadingProgress progress={progress} status={loadingStage} detail={progressDetail} />
+          <div className="w-full max-w-[37rem] space-y-3">
+            <LoadingProgress progress={progress} status={loadingStage} detail={progressDetail} ready={ready} estimate={estimate} />
 
             {notice && (
               <div className="flex flex-col gap-2 rounded-lg border border-[#b9a5f5]/30 bg-[#1d1b2b]/85 p-3 text-xs text-[#f7f5ff]/90 sm:flex-row sm:items-center sm:justify-between">
@@ -163,9 +168,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
             {onCancel && (
               <button
+                disabled={ready}
                 type="button"
                 onClick={onCancel}
-                className="-ml-2 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[#a9a4c4] transition-colors hover:text-[#f7f5ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b9a5f5] cursor-pointer"
+                className="-ml-2 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[#c1b9d6] transition-colors hover:text-[#f7f5ff] disabled:pointer-events-none disabled:opacity-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b9a5f5] cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 {t("actions.cancel")}

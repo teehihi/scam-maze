@@ -1,3 +1,4 @@
+import { createCityAmbientQueue } from "./cityAmbientQueue";
 import { mountCityRiderHelmets } from "./cityRiderHelmets";
 import { addCityWildlife } from "./cityWildlife";
 import { worldDogCollision } from "./dogStaticCollision";
@@ -37,6 +38,8 @@ export interface SaigonCityOptions {
   vehicles?: boolean;
   recoverAuthoredTraffic?: boolean;
   skyPresentation?: "preview" | "chapter";
+  /** Critical terrain/solids are still built now; the caller starts life after exposing the restored frame. */
+  resumePosition?: { x: number; z: number };
   wildlife?: boolean;
   onCoreError?: (error: unknown) => void;
 }
@@ -77,10 +80,16 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let showroom: ReturnType<typeof mountCityShowroom> = null;
   let cityCrosswalks: THREE.Group | null = null;
   let cancelled = false;
+  const ambientQueue = options.resumePosition ? createCityAmbientQueue() : null;
+  const mountAmbient = (task: () => void) => {
+    if (ambientQueue) ambientQueue.add(task);
+    else task();
+  };
 
   function dispose() {
     if (cancelled) return;
     cancelled = true;
+    ambientQueue?.dispose();
     petrolimex?.dispose();
     showroom?.dispose();
     riderHelmets?.dispose();
@@ -152,8 +161,8 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           update() {},
         };
     layer.update(
-      engine.camera.position.x,
-      engine.camera.position.z,
+      options.resumePosition?.x ?? engine.camera.position.x,
+      options.resumePosition?.z ?? engine.camera.position.z,
       engine.atmosphere.state.nightFactor,
       engine.atmosphere.state.wetness,
     );
@@ -189,7 +198,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       });
       if (layer.vinfastSiteReady) {
         vinfast = mountVinfastShowroom(root, engine.scene, software, registerLotSolid);
-        vinfastStaff = mountVinfastStaff(root, layer.surface, software);
+        if (!ambientQueue) vinfastStaff = mountVinfastStaff(root, layer.surface, software);
       }
       showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid);
       mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
@@ -344,14 +353,18 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         solids: () => engine.citySolids,
       });
     }
-    if (cityEnabled) {
+    // Launch the extra traffic and background actors after an outdoor Continue. Loading or
+    // building them cannot delay a valid standing pose; the road graph, crossings and every
+    // static obstacle above must already be installed before the first visible frame.
+    if (citySignals || cityCrosswalks || streetNameSigns.length) engine.renderer.shadowMap.needsUpdate = true;
+    if (cityEnabled) mountAmbient(() => {
       cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, root, {
         software,
         humanPresence: engine.humanPresence,
       });
-    }
-    if (cityEnabled && layer.surface && options.wildlife !== false) {
-      wildlife = addCityWildlife(root, layer.surface, engine.traffic, software, worldDogCollision(engine));
+    });
+    if (cityEnabled && layer.surface && options.wildlife !== false) mountAmbient(() => {
+      wildlife = addCityWildlife(root, layer.surface!, engine.traffic, software, worldDogCollision(engine));
       // Extend the public player-body resolver just for mounted Saigon, after stock
       // wall/vehicle collision and before the actual player position is committed.
       const presence = engine.humanPresence;
@@ -366,16 +379,18 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       restoreLeashCollisions = () => {
         if (presence.resolvePlayerCollision === withLeashes) presence.resolvePlayerCollision = originalCollision;
       };
-    }
-    if (citySignals || cityCrosswalks || streetNameSigns.length) engine.renderer.shadowMap.needsUpdate = true;
-    if (cityEnabled && options.vehicles !== false) {
+    });
+    if (cityEnabled && options.vehicles !== false) mountAmbient(() => {
       riderHelmets = mountCityRiderHelmets(engine.traffic.vehicles);
       void spawnCityVehicles(engine.traffic, extension, root, {
         perEdge: 2,
         maxVehicles: software ? 160 : 260,
         isCancelled: () => cancelled,
       }).catch((err) => console.error("[saigon] xe thành phố lỗi", err));
-    }
+    });
+    if (ambientQueue && layer.surface && layer.vinfastSiteReady) mountAmbient(() => {
+      vinfastStaff = mountVinfastStaff(root, layer.surface!, software);
+    });
 
     engine.registerOutdoorLightSpecs(layer.lightSpecs);
     const diagnostics = {
@@ -396,18 +411,19 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       cityRoadEdges: extension.edgeIds.length,
       cityCrosswalks: extension.crosswalkIds.length,
       rejectedUtilitySites: layer.rejectedUtilitySites.length,
-      cityPedestrians: cityPopulation?.count ?? 0,
+      get cityPedestrians() { return cityPopulation?.count ?? 0; },
       get cityVehicles() {
         return engine.traffic.vehicles.filter((vehicle) => vehicle.id.startsWith("CITY_VEH_")).length;
       },
-      cityWalkers: cityPopulation?.walkingCount ?? 0,
-      cityGathering: cityPopulation?.gatheringCount ?? 0,
+      get cityWalkers() { return cityPopulation?.walkingCount ?? 0; },
+      get cityGathering() { return cityPopulation?.gatheringCount ?? 0; },
       bus06ConnectorEdges: extension.bus06Connector?.edgeIds.length ?? 0,
       bus06ConnectorStreet: extension.bus06Connector?.streetId ?? null,
     };
 
     return {
       city, layer, trafficExtension: extension, diagnostics,
+      startAmbientLife: () => ambientQueue?.start(),
       update(dt: number, elapsedSeconds: number, rawFrameSeconds = dt) {
         if (cancelled) return;
         coreAttachment.update(dt, elapsedSeconds);

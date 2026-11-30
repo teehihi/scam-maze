@@ -26,10 +26,16 @@ const loading = {
   continueEyebrow: "Saved game",
   continueTitle: "Continue",
   continueSubtitle: "Picking up where you left off.",
+  resumeScene: {
+    prepare: "Preparing your checkpoint",
+    street: "Restoring the street around you",
+    ready: "Back where you left off",
+  },
   continueToMenu: "Continue to menu",
   tipLabel: "Awareness tip",
   nextTip: "Next tip",
   progressLabel: "Loading progress",
+  estimatedPercent: "About {{percent}}",
   slowNotice: "This is taking longer than usual. You can keep waiting or reload the page.",
   // `count` selects the plural form; `completed` and `total` are numbers already formatted.
   fileCount_one: "{{completed}} of {{total}} file",
