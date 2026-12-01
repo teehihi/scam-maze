@@ -1,3 +1,4 @@
+import { createCityAssetReveal, createCityGeometryWarmup } from "./cityAssetReveal";
 import { createCityAmbientQueue } from "./cityAmbientQueue";
 import { mountCityRiderHelmets } from "./cityRiderHelmets";
 import { addCityWildlife } from "./cityWildlife";
@@ -91,6 +92,13 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let cityCrosswalks: THREE.Group | null = null;
   let cancelled = false;
   const ambientQueue = options.deferAmbient || options.resumePosition ? createCityAmbientQueue() : null;
+  // Own this per WebGL context/mount. Never hold a staged GLB across route disposal.
+  const geometryWarmup = createCityGeometryWarmup(engine.renderer);
+  const assetReveal = createCityAssetReveal({
+    texture: texture => engine.renderer.initTexture(texture),
+    geometry: geometryWarmup.upload,
+    programs: object => engine.warmStreamedPrograms(object),
+  });
   let trafficStaticsReady = false;
   const updateTrafficStatics = () => engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
     id: `saigon-city-solid:${index}`, x0: solid.x0, x1: solid.x1, z0: solid.z0, z1: solid.z1,
@@ -104,6 +112,8 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     if (cancelled) return;
     cancelled = true;
     ambientQueue?.dispose();
+    assetReveal.dispose();
+    geometryWarmup.dispose();
     petrolimex?.dispose();
     showroom?.dispose();
     riderHelmets?.dispose();
@@ -217,10 +227,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         traffic:engine.traffic,trafficParent:engine.outdoorRoot,player:()=>engine.feet,solids:()=>engine.citySolids,onSurface:layer.surface.onSurface,
       });
       if (layer.vinfastSiteReady) {
-        vinfast = mountVinfastShowroom(root, engine.scene, software, registerLotSolid);
+        vinfast = mountVinfastShowroom(root, engine.scene, software, registerLotSolid, assetReveal.stage);
         if (!ambientQueue) vinfastStaff = mountVinfastStaff(root, layer.surface, software);
       }
-      showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid);
+      showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid, assetReveal.stage);
       mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
       if (city.apartmentClearance) {
         mountApartmentClearance(root, city.apartmentClearance, software, registerLotSolid, false);
@@ -243,7 +253,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           },
           build: () => {
             const started = performance.now();
-            residence = mountCityResidence(detail,parcel,software,registerLotSolid);
+            residence = mountCityResidence(detail,parcel,software,registerLotSolid,assetReveal.stage);
             engine.cityStructure = residence.hooks;
             // Initial setup shares one registration below. Late district mounts
             // must also attach their new obstacles to the traffic simulator.

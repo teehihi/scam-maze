@@ -1,3 +1,4 @@
+import type { StageCityAsset } from "./cityAssetReveal";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
@@ -78,17 +79,31 @@ const ASSEMBLY=[
 ] as const;
 
 /** One local reflection HDR and three shared mesh templates, fetched only near the lobby. */
-export function createResidenceLobby(root:T.Group) {
+export function createResidenceLobby(root:T.Group, stage?:StageCityAsset) {
   const slots:Slot[]=[];
   const loader=new GLTFLoader();
   type Model=typeof ASSEMBLY[number]["asset"];
-  const models=new Map<Model,Promise<{source:T.Group;size:T.Vector3;center:T.Vector3;minY:number}>>();
+  type Template = {source:T.Group;size:T.Vector3;center:T.Vector3;minY:number};
+  const models=new Map<Model,Promise<Template|null>>();
+  const templates = new Set<T.Group>(), placed = new Set<T.Group>();
+  let prefetched = false, disposed = false;
+  let reflection: T.DataTexture | undefined;
   function load(asset:Model) {
     const cached=models.get(asset);if(cached)return cached;
     const pending=loader.loadAsync(`${ASSETS}${asset}.glb`).then(({scene})=>{
+      if (disposed) { disposeScene(scene); return null; }
       const bounds=new T.Box3().setFromObject(scene),size=bounds.getSize(new T.Vector3());
       if(Math.min(size.x,size.y,size.z)<=0){disposeScene(scene);throw new Error(`Invalid lobby asset ${asset}`);}
-      return {source:scene,size,center:bounds.getCenter(new T.Vector3()),minY:bounds.min.y};
+      const template = {source:scene,size,center:bounds.getCenter(new T.Vector3()),minY:bounds.min.y};
+      if (!stage) { templates.add(scene); return template; }
+      return new Promise<Template|null>(resolve => stage(scene, () => {
+        if (disposed) { disposeScene(scene); resolve(null); return; }
+        templates.add(scene);
+        resolve(template);
+      }, () => {
+        disposeScene(scene);
+        resolve(null);
+      }));
     });
     models.set(asset,pending);return pending;
   }
@@ -99,6 +114,23 @@ export function createResidenceLobby(root:T.Group) {
     register(parent:T.Group,warmMaterials:T.MeshStandardMaterial[]) {
       slots.push({ parent,warmMaterials });
     },
+    prefetch() {
+      if (prefetched || disposed) return;
+      prefetched = true;
+      for (const asset of new Set(ASSEMBLY.map(slot => slot.asset))) void load(asset).catch(() => {});
+    },
+    dispose() {
+      disposed = true;
+      for (const object of placed) object.removeFromParent();
+      for (const source of templates) disposeScene(source);
+      if (reflection) {
+        for (const {warmMaterials} of slots) for (const material of warmMaterials) {
+          if (material.envMap === reflection) material.envMap = null;
+        }
+        reflection.dispose();
+      }
+      placed.clear(); templates.clear(); models.clear(); started.clear(); slots.length = 0;
+    },
     update(camera:T.Vector3) {
       for(const {parent,warmMaterials} of slots){
         if(started.has(parent))continue;
@@ -107,21 +139,23 @@ export function createResidenceLobby(root:T.Group) {
         started.add(parent);
         for(const {asset,x,z,yaw,size} of ASSEMBLY){
           void load(asset).then(model=>{
-            if(!root.parent?.parent){disposeScene(model.source);return;}
+            if (!model || disposed || !root.parent) return;
             const g=new T.Group();g.name=`residence-lobby-${asset}`;
             g.position.set(x,.172,z);g.rotation.y=yaw;
             const copy=model.source.clone(true);
             copy.position.set(-model.center.x,-model.minY,-model.center.z);
             const fitted=new T.Group();fitted.scale.set(size[0]/model.size.x,size[1]/model.size.y,size[2]/model.size.z);
-            fitted.add(copy);g.add(fitted);parent.add(g);
+            fitted.add(copy);g.add(fitted);parent.add(g);placed.add(g);
           }).catch(error=>console.warn(`[residence] Lobby furniture unavailable: ${asset}`,error));
         }
         hdr??=new RGBELoader().loadAsync(`${ASSETS}cinema-reflections.hdr`).then(texture=>{
+          if (disposed) { texture.dispose(); return texture; }
+          reflection=texture;
           texture.mapping=T.EquirectangularReflectionMapping;
           return texture;
         });
         void hdr.then(texture=>{
-          if(!root.parent?.parent){texture.dispose();return;}
+          if(disposed || !root.parent)return;
           for(const material of warmMaterials){material.envMap=texture;material.needsUpdate=true;}
         }).catch(error=>console.warn("[residence] Lobby reflection map unavailable",error));
       }

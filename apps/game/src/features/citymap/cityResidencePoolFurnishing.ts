@@ -1,3 +1,4 @@
+import type { StageCityAsset } from "./cityAssetReveal";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -71,7 +72,7 @@ function addContactShadows(root:T.Group, layout:readonly Furniture[]) {
 }
 
 /** Bake each GLB's part matrices into instanced placements; one file fetch per model type. */
-export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRect)=>void, software=false) {
+export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRect)=>void, software=false, stage?:StageCityAsset) {
   const root = new T.Group();
   root.name = "residence-pool-reusable-models";
   parent.add(root);
@@ -85,8 +86,8 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
   }
   function bringProps() {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const loaded:Furniture[]=[];
-    const requests:Promise<void>[]=[];
+    const loaded: Furniture[] = [];
+    const requests: Promise<void>[] = [];
     for (const [kind,layout] of positions) requests.push(loader.loadAsync(ASSET + pieces[kind].asset + ".glb").then(({scene}) => {
       if (!parent.parent) { disposeScene(scene); return; }
       scene.updateMatrixWorld(true);
@@ -99,6 +100,7 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
       const fit = new T.Vector3(dims[0]/size.x,dims[1]/size.y,dims[2]/size.z);
       const fitMat = new T.Matrix4().makeScale(fit.x,fit.y,fit.z).multiply(new T.Matrix4().makeTranslation(-center.x,-bbox.min.y,-center.z));
       const pose = new T.Object3D(), combined = new T.Matrix4();
+      const batch = new T.Group();
       scene.traverse(obj => {
         if (!(obj instanceof T.Mesh)) return;
         const instances = new T.InstancedMesh(obj.geometry,obj.material,layout.length);
@@ -110,16 +112,27 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
           instances.setMatrixAt(i,combined.copy(pose.matrix).multiply(fitMat).multiply(obj.matrixWorld));
         }
         instances.computeBoundingSphere();
-        root.add(instances);
+        batch.add(instances);
       });
-      loaded.push(...layout);
+      if (!batch.children.length) { disposeScene(scene); return; }
+      return new Promise<void>(resolve => {
+        const discard = () => { disposeScene(batch); resolve(); };
+        const publish = () => {
+          if (!parent.parent) { discard(); return; }
+          root.add(batch);
+          loaded.push(...layout);
+          resolve();
+        };
+        if (stage) stage(batch, publish, discard);
+        else publish();
+      });
     }).catch(error=>console.warn("[residence] Pool furniture unavailable",kind,error)));
-    void Promise.all(requests).then(()=>{
-      if(parent.parent && loaded.length) addContactShadows(root,loaded);
+    void Promise.all(requests).then(() => {
+      if (parent.parent && loaded.length) addContactShadows(root, loaded);
     });
   }
   let requested=false;
   return (distance:number) => {
-    if(!requested && distance<54){requested=true;bringProps();}
+    if(!requested && distance<86){requested=true;bringProps();}
   };
 }

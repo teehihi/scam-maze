@@ -1,3 +1,4 @@
+import type { StageCityAsset } from "./cityAssetReveal";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -107,7 +108,7 @@ function disposeShowroom(root: T.Object3D) {
 }
 
 export function mountCityShowroom(parent: T.Object3D, city: City, surface: CitySurface, software: boolean,
-  protectedSolids: readonly CityRect[], register: (solid: CityRect) => void) {
+  protectedSolids: readonly CityRect[], register: (solid: CityRect) => void, stage?: StageCityAsset) {
   if (!showroomLotClear(city, surface, protectedSolids)) return null;
   const { x0, x1, z0, z1 } = SHOWROOM_LOT, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const group = new T.Group(); group.name = "saigon-d32-ev-showroom"; parent.add(group);
@@ -161,7 +162,7 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   let disposed = false, started = false;
   const mounted: { row: number; cars: T.Group }[] = [];
-  let shadow: T.MeshBasicMaterial | undefined;
+
   const loadModel = async (model: Vehicle) => {
     const source = (await loader.loadAsync(assetUrl(`saigon/showroom/${VEHICLES[model].file}`))).scene;
     if (disposed) { disposeShowroom(source); return; }
@@ -209,6 +210,10 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
     });
     for (const geometry of sourceGeometry) geometry.dispose();
 
+    const staging = new T.Group();
+    const rows: typeof mounted = [];
+    const solids: CityRect[] = [];
+    const shadow = new T.MeshBasicMaterial({ map: contactTexture(), depthWrite: false, transparent: true });
     for (const [index, row] of SHOWROOM_ROWS.entries()) {
       if (row.model !== model) continue;
       const cars = new T.Group();
@@ -221,26 +226,33 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
         batch.computeBoundingSphere();
         cars.add(batch);
       }
-      shadow ??= new T.MeshBasicMaterial({ map: contactTexture(), depthWrite: false, transparent: true });
       const contacts = new T.InstancedMesh(new T.PlaneGeometry(width * 1.30, length * 1.16)
         .rotateX(-Math.PI / 2), shadow, transforms.length);
       row.xs.forEach((x, i) => {
         contacts.setMatrixAt(i, new T.Matrix4().makeTranslation(x, FLOOR_Y + .007, row.z));
-        register(showroomCarFootprint(model, x, row.z));
+        solids.push(showroomCarFootprint(model, x, row.z));
       });
       contacts.computeBoundingSphere();
-      group.add(contacts);
-
-      mounted.push({ row: index, cars });
+      cars.add(contacts);
+      staging.add(cars);
+      rows.push({ row: index, cars });
     }
-    // Stable front-to-back order, independent of the three files' arrival order.
-    display.clear();
-    for (const { cars } of mounted.sort((a, b) => a.row - b.row)) display.add(cars);
+    const discard = () => disposeShowroom(staging);
+    const publish = () => {
+      if (disposed) { discard(); return; }
+      solids.forEach(register);
+      mounted.push(...rows);
+      // Stable front-to-back order, independent of the three files' arrival order.
+      display.clear();
+      for (const { cars } of mounted.sort((a, b) => a.row - b.row)) display.add(cars);
+    };
+    if (stage) stage(staging, publish, discard);
+    else publish();
   };
   return {
     update(x: number, z: number) {
       const distance = Math.hypot(x - cx, z - cz);
-      if (!started && distance < 115) {
+      if (!started && distance < 155) {
         started = true;
         for (const model of Object.keys(VEHICLES) as Vehicle[]) {
           void loadModel(model).catch(err => { if (!disposed) console.warn(`[saigon] showroom ${model} unavailable`, err); });

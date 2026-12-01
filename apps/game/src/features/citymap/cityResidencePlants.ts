@@ -1,3 +1,4 @@
+import type { StageCityAsset } from "./cityAssetReveal";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
@@ -6,7 +7,7 @@ type Plant = "potted_01" | "potted_02";
 export type PlaceResidencePlant = (parent: T.Object3D, kind: Plant, x: number, y: number, z: number, height: number, width: number, yaw?: number) => void;
 
 /** Fetched once per active district, only when a player approaches a placement. */
-export function createResidencePlants(root: T.Group) {
+export function createResidencePlants(root: T.Group, stage?: StageCityAsset) {
   const loader = new GLTFLoader();
   type Slot={kind:Plant;anchor:T.Group;height:number;width:number};
   type Template={normalized:T.Group;size:T.Vector3};
@@ -40,16 +41,23 @@ export function createResidencePlants(root: T.Group) {
       scene.position.set(-center.x, -bounds.min.y, -center.z);
       const normalized = new T.Group(); normalized.add(scene);
       const template={normalized,size};
-      for(const slot of slots)if(slot.kind===kind)attach(slot,template);
-      templates.set(kind,template);
+      const discard = () => disposeScene(normalized);
+      const publish = () => {
+        if (!root.parent) { discard(); return; }
+        for (const slot of slots) if (slot.kind === kind) attach(slot, template);
+        templates.set(kind, template);
+      };
+      if (stage) stage(normalized, publish, discard);
+      else publish();
     }).catch(error=>console.warn(`[residence] Plant asset unavailable: ${kind}`,error));
   }
   return { place, update(camera: T.Vector3) {
     for (const slot of slots) {
       slot.anchor.getWorldPosition(world);
-      const near = Math.abs(camera.y-world.y)<12 && Math.hypot(camera.x-world.x,camera.z-world.z)<45;
-      slot.anchor.visible = near;
-      if (near && !templates.has(slot.kind)) load(slot.kind);
+      const nearbyFloor = Math.abs(camera.y-world.y)<12;
+      const distance = nearbyFloor ? Math.hypot(camera.x-world.x,camera.z-world.z) : Infinity;
+      slot.anchor.visible = distance < 45;
+      if (distance < 62 && !templates.has(slot.kind)) load(slot.kind);
     }
   }};
 }
