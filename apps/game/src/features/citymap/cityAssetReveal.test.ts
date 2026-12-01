@@ -8,7 +8,7 @@ function harness() {
   const warmer = {
     texture: vi.fn((_: T.Texture) => { calls.push("texture"); }),
     geometry: vi.fn((_: T.BufferGeometry) => { calls.push("geometry"); }),
-    programs: vi.fn((_: T.Object3D) => { calls.push("programs"); }),
+    programs: vi.fn((_: T.Object3D): void | Promise<void> => { calls.push("programs"); }),
   };
   const queue = createCityAssetReveal(warmer, {
     schedule(run) { turns.add(run); return () => { turns.delete(run); }; },
@@ -98,6 +98,64 @@ describe("Saigon visible asset staging", () => {
     expect(publish).not.toHaveBeenCalled();
     expect(discard).toHaveBeenCalledTimes(2);
     expect(turns.size).toBe(0);
+  });
+
+  it("waits for shader readiness without queuing another compile or publishing early", async () => {
+    const { queue, asset, warmer, frame, turns } = harness();
+    let ready: () => void = () => {};
+    warmer.programs.mockImplementationOnce(() => new Promise<void>(resolve => {ready=resolve;}));
+    const published=vi.fn();
+    queue.stage(asset,published);
+    queue.stage(asset.clone(),published);
+    for(let i=0;i<4;i++)frame();
+    expect(warmer.programs).toHaveBeenCalledOnce();
+    expect(published).not.toHaveBeenCalled();
+    expect(queue.gpuStats()).toMatchObject({compiling:true,pending:2});
+    expect(turns.size).toBe(0);
+    ready();
+    await Promise.resolve(); await Promise.resolve();
+    while(turns.size)frame();
+    expect(warmer.programs).toHaveBeenCalledTimes(2);
+    expect(published).toHaveBeenCalledTimes(2);
+  });
+
+  it("slices asset discovery instead of traversing the GLB while its loader callback is running", () => {
+    const { queue, warmer, frame } = harness();
+    const object=new T.Group();
+    const material=new T.MeshBasicMaterial();
+    const geometry=new T.BoxGeometry();
+    for(let i=0;i<400;i++)object.add(new T.Mesh(geometry,material));
+    const published=vi.fn();
+    queue.stage(object,published);
+    frame();
+    expect(warmer.geometry).not.toHaveBeenCalled();
+    expect(published).not.toHaveBeenCalled();
+    for(let i=0;i<12&&!published.mock.calls.length;i++)frame();
+    expect(warmer.geometry).toHaveBeenCalledOnce();
+    expect(published).toHaveBeenCalledOnce();
+  });
+
+  it("revalidates unfinished uploads after WebGL context restoration", () => {
+    const texture=vi.fn(), geometry=vi.fn(), programs=vi.fn();
+    let lost=false;
+    const turns=new Set<()=>void>();
+    const queue=createCityAssetReveal({texture,geometry,programs,contextLost:()=>lost},{
+      schedule(run){turns.add(run);return()=>turns.delete(run);},
+    });
+    const frame=()=>{const cb=turns.values().next().value!;turns.delete(cb);cb();};
+    const asset=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial({map:new T.DataTexture(new Uint8Array(16),2,2)}));
+    const published=vi.fn();
+    queue.stage(asset,published);
+    frame();
+    lost=true;
+    frame();
+    expect(turns.size).toBe(0);
+    expect(texture).toHaveBeenCalledOnce();
+    lost=false;
+    queue.refreshPriority();
+    for(let i=0;i<4;i++)frame();
+    expect(texture).toHaveBeenCalledTimes(2);
+    expect(published).toHaveBeenCalledOnce();
   });
 
   it("restores draw range, renderer target, clear and shadow settings if the scratch pass fails", () => {

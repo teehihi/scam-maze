@@ -23,7 +23,7 @@ import { chapterTransit } from "./chapterTransit";
  * stops being free, and 0 disables it.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PhoneIncoming, PhoneMissed, Save, Smartphone } from "lucide-react";
+import { PhoneIncoming, PhoneMissed, Radio, Save, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { GameSettings } from "@scammaze/shared-types";
 import { useReducedMotion } from "../../../components/ui/useReducedMotion";
@@ -51,6 +51,9 @@ import { formatNumber } from "../../../i18n/format";
 import { useDisplayScenario } from "../../../i18n/narrative";
 import { useGameLocale } from "../../../i18n/useGameLocale";
 import type { RoomPropId } from "../../roomv2/game/outside";
+import type { RadioStation } from "../../roomv2/game/radioTracks";
+import { RADIO_KEY, useRadioPicker } from "../hud/radio/useRadioPicker";
+import { RadioPicker } from "../hud/radio/RadioPicker";
 import { createPhoneScreenSink, type PhoneScreenSink } from "../call/phoneScreenSink";
 import { ComfortProvider } from "../comfort/ComfortProvider";
 import { focusDialogStart, topDialog, trapTabKey } from "../focusTrap";
@@ -76,6 +79,7 @@ import { DeviceApp } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
 import { chapterReducer } from "../../../game/narrative/reducer";
 import { isStreetRideRecord, selectDeviceView } from "../../../game/narrative/device";
+import { SAIGON_DOG_BITTEN_LABEL } from "../../../game/narrative/saigonDogLedger";
 import { STORY_NPC_MAP, type StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import { ThesisPanel, type ThesisPanelProps } from "../world/ThesisPanel";
 import { useWorldClock } from "../world/useWorldClock";
@@ -407,18 +411,18 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
   const status = useChapterState(store, (state) => state.status);
   const resources = useChapterState(store, (state) => state.resources);
+  const dogDebitSeq = useChapterState(store, (state) => {
+    const entry = state.device.ledger.at(-1);
+    return entry?.label === SAIGON_DOG_BITTEN_LABEL ? entry.seq : undefined;
+  });
   const mealTaken = useChapterState(store, (state) => state.world.fridgeMealTaken === true);
   const gameplay = useMemo(() => gameplayConfig(scenario), [scenario]);
   const roomCare = selectRoomCare(resources.fatigue, gameplay.fatigue, mealTaken);
   const currentFatigue = gameplay.fatigue.enabled ? fatigueLevel(resources.fatigue, gameplay.fatigue) : undefined;
 
   // --- Intro --------------------------------------------------------------------------------
-  // A restored run that already ended has no intro (the ending and debrief belong to task 10.3).
-  const [introOpen, setIntroOpen] = useState(() => {
-    const state = store.getState();
-    return state.status === "not-started" || state.status === "playing";
-  });
-  const [introMode] = useState<"begin" | "continue">(() => (store.getState().status === "not-started" ? "begin" : "continue"));
+  // Continue restores directly into the chapter; only a game that has not started needs an intro.
+  const [introOpen, setIntroOpen] = useState(() => store.getState().status === "not-started");
   const introOpenRef = useRef(introOpen);
   introOpenRef.current = introOpen;
 
@@ -526,7 +530,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const narration = useNarrationPlayback({
     scenario,
     sequence: Object.hasOwn(scenario.dialogues, "dlg.intro") ? INTRO_NARRATION : null,
-    active: introOpen && introMode === "begin" && engineReady && !callOpen,
+    active: introOpen && engineReady && !callOpen,
     paused: clockPaused || overlays.length > 0,
     autoAdvance: false,
     settings: {
@@ -558,7 +562,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     locale,
     settings: { soundEnabled: settings.soundEnabled, voiceVolume: settings.voiceVolume },
     held: clockPaused,
-    introVisible: introOpen && introMode === "begin" && engineReady,
+    introVisible: introOpen && engineReady,
     // A street conversation (Mission 02: the driver, Cô Ba) is the scene: Alex's inner voice waits
     // until it closes, so a line reached by a reply follows the conversation instead of cutting in.
     callOpen: callOpen || lineVoiceActive || hideHud,
@@ -576,6 +580,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     bridge.commands?.duckForVoice?.(duckWorld);
   }, [bridge, engineReady, duckWorld]);
   const backgroundMusicVolume = settings.soundEnabled && !clockPaused ? settings.musicVolume : 0;
+  const musicReady = engineReady && status === "playing";
+  const canOpenRadio = musicReady && !introOpen && !hideHud && !clockPaused && !blocking &&
+    overlays.length === 0;
+  const playRadioStation = useCallback((station: RadioStation) => {
+    bridge.commands?.setBackgroundMusicStation?.(station);
+  }, [bridge]);
+  const radio = useRadioPicker(musicReady, canOpenRadio, playRadioStation);
   useEffect(() => {
     if (!engineReady) return;
     bridge.commands?.setBackgroundMusicVolume?.(backgroundMusicVolume);
@@ -1705,6 +1716,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         </div>
         {/* Outside the HUD: Alex's captions also show over the intro, when the HUD is hidden. */}
         <Mission01VoiceCaption cue={alexVoice.current} subtitlesEnabled={settings.subtitlesEnabled} getPositionMs={alexVoice.positionMs} />
+        {canOpenRadio && radio.selection !== null && (
+          <RadioPicker station={radio.selection} saved={radio.saved} muted={backgroundMusicVolume === 0}
+            onSelect={radio.select} onConfirm={radio.commit} onCancel={radio.cancel} />
+        )}
         {hudVisible && (
           <>
             {engineReady && markerTarget !== null && <TaskMarker target={markerTarget} source={markerSource} onDistance={setTaskDistance} />}
@@ -1783,7 +1798,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                 transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
               }}
             >
-              <ChapterTopBar cash={resources.cash} onOpenSettings={onOpenSettings} onHoverSound={onHoverSound} />
+              <ChapterTopBar cash={resources.cash} dogDebitSeq={dogDebitSeq} onOpenSettings={onOpenSettings} onHoverSound={onHoverSound} />
             </div>
 
             {/* Visual only: the live region above announces the same events once. */}
@@ -1802,6 +1817,15 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               onMouseDown={stopMouseDown}
             >
               <div className="flex items-center gap-1.5">
+                {canOpenRadio && (
+                  <button type="button" className={HUD_CHIP_CLASS} style={HUD_CHIP_STYLE}
+                    aria-expanded={radio.selection !== null} aria-keyshortcuts={RADIO_KEY}
+                    data-testid="hud-radio-chip" onClick={radio.toggle} onPointerEnter={onHoverSound}>
+                    <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>{RADIO_KEY}</kbd>
+                    <Radio size={13} aria-hidden="true" />
+                    {text("radio.title")}
+                  </button>
+                )}
                 {phoneCarried && (
                   <button
                     type="button"
@@ -1982,7 +2006,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         {introOpen && (
           <ChapterIntroOverlay
             ready={engineReady}
-            mode={introMode}
+            mode="begin"
             lines={introLines}
             cinematic={!Object.hasOwn(scenario.dialogues, "dlg.intro")}
             holdForVoice={alexVoice.introSpeaking}

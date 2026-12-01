@@ -59,7 +59,7 @@ function steelLadder(root:T.Object3D,x:number,z:number,m:T.Material,yaw=0){
   if(merged)group.add(new T.Mesh(merged,m));
 }
 
-function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false){
+function* prepareGroundPool(parent:T.Object3D,m:Materials,software:boolean,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false){
   const root=new T.Group();root.name="residence-malibu-ground-pools";parent.add(root);
   const {deck,main,kids}=P;
   const cheaperPool = software || lowPoolDetail;
@@ -67,11 +67,14 @@ function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register
   shell.envMapIntensity=.29;shell.roughness=.71;shell.clearcoat=.07;
   const paver=m.mortar.clone();paver.color.set("#dedad0");paver.roughness=.74;
   const poolPosts=mountPoolApproachLights(root,paver,cheaperPool,register,stage);
+  let complete=false;
+  try {
   mountPoolWalk(root,paver,shell);
   const deckShape=poolOutlineShape({...deck,radius:0},[main]);
   const terrace=new T.Mesh(poolGroundGeometry(deckShape,5.7),paver);
   terrace.position.y=.19;terrace.name="residence-pool-limestone-deck";
   terrace.receiveShadow=!software;root.add(terrace);
+  yield;
   const fascia=m.lobbyDarkMarble.clone();fascia.color.set("#91ada6");fascia.roughness=.59;fascia.clearcoat=.08;
   // Local spill on the submerged ceramic only; exterior limestone/walks keep their own material.
   const poolWallBounce={value:0};
@@ -121,6 +124,7 @@ function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register
     geometries.forEach(g=>g.dispose());
     if(geometry){const edge=new T.Mesh(geometry,material);edge.name=name;edge.receiveShadow=!software;root.add(edge);}
   }
+  yield;
   const stepTrim=fascia.clone();stepTrim.color.set("#688e88");stepTrim.roughness=.66;
   const entry=new T.Mesh(poolEntryStairs(main,kids,ENTRY),[paver,stepTrim]);
   entry.name="residence-pool-shelf-entry";entry.receiveShadow=!software;root.add(entry);
@@ -131,10 +135,12 @@ function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register
   sign(root,"HỒ BƠI  ·  SÔNG XANH",237.1,1.30,40.6,4.35,.50,0);
   batch(root,"residence-pool-plinth",shell,[[237.1,.66,40.87,4.66,1.32,.33]]);
   for(const s of RESIDENCE_POOL_SOLIDS)register(s);
+  complete=true;
   return {root,dispose:poolPosts.dispose,prefetch(distance:number,height:number){poolPosts.prefetch(distance,height);updateFurnishing(distance,height);},update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);poolWallBounce.value=.072*(1-dark)+.023;poolPosts.update(dark,sun?.y,cloud);updateSplash(t,dark,distance);}};
+  } finally { if(!complete)poolPosts.dispose(); }
 }
 
-function mountGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:StageCityAsset){
+function* prepareGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:StageCityAsset){
   const area=new T.Group();area.name="residence-basement-portal";parent.add(area);
   const root=new T.Group();root.name="residence-basement-b1";area.add(root);
   const {box,ramp,y}=G;
@@ -182,6 +188,7 @@ function mountGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:Stage
   ];
   masonry(root,"residence-b1-painted-wall-ribbon",finish.wallBand,ribbon,2.75);
   batch(root,"residence-b1-wall-traffic-keyline",finish.whiteLine,ribbon.map(([x,_py,z,w,_h,d])=>[x,y+.72,z,w,.035,d]));
+  yield;
   // Long precast/steel services stay on the bay side, outside the headroom over
   // the main lane. Expansion joints and tie spacing break up the planar ceiling.
   const ducts:Piece[]=[],ductJoints:Piece[]=[],pipes:Piece[]=[],clips:Piece[]=[],slabJoints:Piece[]=[];
@@ -265,6 +272,7 @@ function mountGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:Stage
   batch(root,"residence-b1-slab-expansion-joints",finish.joint,joints);
   batch(root,"residence-b1-pedestrian-crossing",finish.whiteLine,crosswalk);
   batch(root,"residence-b1-lane-centre",finish.stripe,dashes);
+  yield;
   const columnPaint:Piece[]=[],guards:Piece[]=[],reflectors:Piece[]=[];
   for(const [row,z] of [91.9,103.2,113.6].entries())for(const [bank,x] of [145.52,160.31].entries()){
     columnPaint.push([x,y+.60,z,.608,1.19,.807]);
@@ -368,9 +376,18 @@ function mountResidenceDriveMarkings(parent:T.Object3D,parcel:CityRect){
   batch(group,"residence-driveway-crosswalk-safety",mark("#d9d8cc"),crossing);
 }
 
-export function mountResidenceAmenities(parent:T.Object3D,parcel:CityRect,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false) {
-  const pool=mountGroundPool(parent,m,software,register,stage,lowPoolDetail);
-  const garage=mountGarage(parent,m,software,stage);
+export function mountResidenceAmenities(parent:T.Object3D,parcel:CityRect,m:Materials,software:boolean,plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false) {
+  const work=prepareResidenceAmenities(parent,parcel,m,software,plant,register,stage,lowPoolDetail);
+  for(;;){const next=work.next();if(next.done)return next.value;}
+}
+
+export function* prepareResidenceAmenities(parent:T.Object3D,parcel:CityRect,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false) {
+  const pool=yield* prepareGroundPool(parent,m,software,register,stage,lowPoolDetail);
+  let complete=false;
+  try {
+  yield;
+  const garage=yield* prepareGarage(parent,m,software,stage);
+  yield;
   mountResidenceDriveMarkings(parent,parcel);
   let elapsed=0;
   const {deck}=P;
@@ -378,6 +395,7 @@ export function mountResidenceAmenities(parent:T.Object3D,parcel:CityRect,m:Mate
     Math.max(deck.x0-camera.x,0,camera.x-deck.x1),
     Math.max(deck.z0-camera.z,0,camera.z-deck.z1),
   );
+  complete=true;
   return {
     dispose:pool.dispose,
     prefetchPool(camera:T.Vector3) { pool.prefetch(poolDistance(camera), camera.y); },
@@ -387,4 +405,5 @@ export function mountResidenceAmenities(parent:T.Object3D,parcel:CityRect,m:Mate
     if(pool.root.visible){elapsed=(elapsed+dt)%1800;pool.update(elapsed,night,distance,sun,cloud);}
     garage.update(night,camera);
   }};
+  } finally { if(!complete)pool.dispose(); }
 }

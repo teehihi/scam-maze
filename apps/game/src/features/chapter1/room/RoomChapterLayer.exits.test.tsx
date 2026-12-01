@@ -225,7 +225,7 @@ describe("quit to the menu mid-chapter and continue", () => {
   });
 
 
-  it("restores the saved state through a v3 save and shows the continue intro", () => {
+  it("restores the saved state through a v3 save without a second Continue screen", () => {
     const save = memorySaveSource();
     const first = setupLayer({ saveSource: save.source });
     finishIntro();
@@ -249,10 +249,8 @@ describe("quit to the menu mid-chapter and continue", () => {
     document.body.innerHTML = "";
     const second = setupLayer({ restoreActions: read.save.progress.actions });
     expect(state(second)).toEqual(savedState);
-    // "Continue" mode: the short resume intro (no controls list and no step dots).
-    expect(screen.getByTestId("chapter-intro")).toBeTruthy();
-    expect(screen.queryByTestId("chapter-intro-step")).toBeNull();
-    finishIntro();
+    expect(screen.queryByTestId("chapter-intro")).toBeNull();
+    expect(screen.getByTestId("objective-tracker-slot")).toBeTruthy();
     expect(state(second)).toEqual(savedState);
   });
 });

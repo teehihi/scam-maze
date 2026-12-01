@@ -35,8 +35,9 @@ const BARK_RESET = 6.4;
 const ACTION_RANGE = 2.3;
 const CHASE_SPEED = 6.30; // Faster than 4.2 m/s sidewalk walk, slower than the 8.8 m/s exterior sprint.
 const BITE_RANGE = .83;
-const ESCAPE_RANGE = 14;
-const TERRITORY_RADIUS = 24;
+// Let the player run across more than a short garden path before the dog gives up.
+const ESCAPE_RANGE = 24;
+const TERRITORY_RADIUS = 40;
 export const DOG_HEAD_START_SECONDS = 1.3;
 const MAX_CHASE_SECONDS = 50;
 const BARK_PERIOD = .85;
@@ -67,14 +68,16 @@ export class DogEncounter {
   private resultSeconds = 0;
   private readonly bark: (dogId: string) => void;
   private readonly cash: () => void;
+  private readonly bitten?: () => void;
   private readonly random: () => number;
 
   private readonly host: DogEncounterHost;
 
-  constructor(host: DogEncounterHost, effects: { bark(dogId: string): void; cash(): void; random?: () => number }) {
+  constructor(host: DogEncounterHost, effects: { bark(dogId: string): void; cash(): void; bitten?(): void; random?: () => number }) {
     this.host = host;
     this.bark = effects.bark;
     this.cash = effects.cash;
+    this.bitten = effects.bitten;
     this.random = effects.random ?? Math.random;
   }
 
@@ -215,5 +218,6 @@ export class DogEncounter {
     this.result = { outcome, amount: Math.abs(applied ?? 0) };
     this.resultSeconds = OUTCOME_SECONDS;
     if (outcome === "escaped" && applied !== null && applied > 0) this.cash();
+    if (outcome === "bitten" && applied !== null && applied < 0) this.bitten?.();
   }
 }

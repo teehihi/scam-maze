@@ -74,6 +74,7 @@ import {
   type BoardingHouse,
   type PooledLightSpec,
 } from "./boardingHouse";
+import type { CityPerformance } from "../../../citymap/cityPerformance";
 import { BITEXCO_POS, buildSaigonDistricts, LANDMARK81_POS, type SaigonDistricts } from "./saigonDistricts";
 import { WorldStreamer, type StreamingStats } from "./WorldStreamer";
 import { AtmosphereSystem, type AtmosphereState, type WeatherPreset } from "./AtmosphereSystem";
@@ -415,6 +416,7 @@ export class OpenWorldEngine {
   private fpsTimer = 0;
   private hudTimer = 0;
   private disposed = false;
+  private readonly perf?: CityPerformance;
   private onSnapshot?: (snap: OpenWorldSnapshot) => void;
 
   constructor(
@@ -422,7 +424,10 @@ export class OpenWorldEngine {
     onSnapshot?: (snap: OpenWorldSnapshot) => void,
     external?: ExternalHost,
     cityExpansion = false,
+    perf?: CityPerformance,
   ) {
+    this.perf = perf;
+    let phaseStart = perf?.now();
     this.container = container;
     this.onSnapshot = onSnapshot;
     this.external = external ?? null;
@@ -659,16 +664,23 @@ export class OpenWorldEngine {
     this.dropTex.minFilter = T.LinearFilter;
     this.dropTex.magFilter = T.LinearFilter;
 
+    if (phaseStart !== undefined) {
+      perf!.rendererAttached(this.renderer,this.renderer.getContext() as WebGL2RenderingContext);
+      perf!.recordStage("renderer, HDR targets and room light setup",phaseStart);
+      phaseStart = perf!.now();
+    }
+
     // 1. Dynamic 24h Day/Night Sky, Tropical Weather, Wet-Surface Planar Reflections & PMREM GI
     this.atmosphere = new AtmosphereSystem(this.scene, this.renderer, this.software, (intensity) => {
       if (this.external) this.external.onThunder?.(intensity);
       else if (this.audio.started) this.audio.thunder(intensity * 0.45);
-    });
+    }, this.cityExpansion);
     // Seen from the room, a full lightning flash whites out the doorway and the window; keep it a soft flicker.
     if (this.external) this.atmosphere.lightningScale = 0.3;
 
     // 2. Spatial Open-World Level Streamer (zero loading screens!)
     this.streamer = new WorldStreamer();
+    if (perf) this.streamer.profileHydration((...sample)=>perf.recordHydration(...sample));
 
     // 3. EXACT "THE ROOM" ANCHOR — 100% ORIGINAL HEARTFELT RAIN-ON-GLASS & CAUSTIC LIGHTING!
     this.apartment = buildApartment(this.scene, (panes) => {
@@ -922,6 +934,11 @@ export class OpenWorldEngine {
       alwaysVisible: true,
     });
 
+    if (phaseStart !== undefined) {
+      perf!.recordStage("atmosphere, room and boarding house",phaseStart);
+      phaseStart = perf!.now();
+    }
+
     // 5. UNIFIED SAIGON STREET SIMULATION ENGINE (CARLA 5-Stage + QCVN 41:2024 + ACC/IDM+ + Saigon Sublane)
     this.traffic = new SaigonTrafficManager();
 
@@ -975,6 +992,11 @@ export class OpenWorldEngine {
       this.traffic,
       this.humanPresence,
     );
+
+    if (phaseStart !== undefined) {
+      perf!.recordStage("street, traffic, bus and cast",phaseStart);
+      phaseStart = perf!.now();
+    }
 
     // 7. EXPANDED HO CHI MINH CITY DISTRICTS + EXACT BITEXCO TOWER & LANDMARK 81 + UNIFIED FLEET & NPCS
     this.districts = buildSaigonDistricts(
@@ -1032,6 +1054,20 @@ export class OpenWorldEngine {
     this.warmupCam.lookAt(35, 0, -145);
     this.warmupCam.updateMatrixWorld(true);
 
+    if (import.meta.env.DEV && perf?.renderAttributionEnabled) {
+      const attribution = perf.attachRenderAttribution(this.renderer, {
+        world: this.scene, mainCamera: this.camera, warmupCamera: this.warmupCam,
+        windowTarget: this.cityRT, backdropTarget: this.backdropRT ?? undefined,
+      });
+      attribution?.tag(this.atmosphere.skyMesh,"world","atmosphere","physical-sky");
+      attribution?.tag(this.apartment.root,"room-607","interior-furniture","room-607");
+      attribution?.tag(this.boardingHouse.root,"residential-streets","residential-buildings","authored-boarding-house");
+      attribution?.tag(this.bus.root,"ltt-bus-route","vehicles","bus-06");
+      for (const block of this.street.blocks) {
+        attribution?.tag(block.group,"residential-streets","residential-buildings","authored-residential-frontage");
+        attribution?.tag(block.far,"residential-streets","residential-buildings","authored-residential-far");
+      }
+    }
     // PHASE 0 ZERO-STUTTER BOOT PIPELINE:
     // Static ancestors: with matrixAutoUpdate on, every frame flags the whole subtree for a world-matrix recompute
     // (about 8% of frame CPU on the street). Both groups stay at identity, so freeze them.
@@ -1039,6 +1075,11 @@ export class OpenWorldEngine {
       g.updateMatrix();
       g.matrixAutoUpdate = false;
     }
+    if (phaseStart !== undefined) {
+      perf!.recordStage("core city districts and draw configuration",phaseStart);
+      phaseStart = perf!.now();
+    }
+
     // 1. Pre-apply initial night/wet state BEFORE compile so street.wet() NEVER triggers runtime shader recompiles!
     this.street.wet(true, 0.86);
     this.bus.night(true);
@@ -1053,38 +1094,48 @@ export class OpenWorldEngine {
       b.group.visible = true;
       b.far.visible = true;
     });
-    if (external) {
-      // Chapter 1 already renders its own Room 6.07; the detached room and its light
-      // set never appear here. Prepare just the exterior's actual shader variants.
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      this.renderer.shadowMap.needsUpdate = true;
-      this.renderer.setRenderTarget(this.warmupRT);
-      this.renderer.render(this.scene, this.warmupCam);
-      this.renderer.setRenderTarget(null);
-      this.renderer.shadowMap.needsUpdate = true;
-    } else {
-      const firstPane = this.apartment.glassPanes[0];
-      const savedPaneMat = firstPane?.material;
-      if (firstPane) firstPane.material = this.exteriorGlassMat;
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
-      this.roomLightsGroup.visible = false;
-      if (firstPane) firstPane.material = this.exteriorGlassMat;
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
-      // the first shadow refresh on the street does not link them on demand.
-      for (const lightsOn of [false, true]) {
-        this.roomLightsGroup.visible = lightsOn;
+    const bootAttribution = import.meta.env.DEV ? perf?.startRenderAttribution("startup") : undefined;
+    try {
+      if (external) {
+        // Chapter 1 already renders its own Room 6.07; the detached room and its light
+        // set never appear here. Prepare just the exterior's actual shader variants.
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
         this.renderer.shadowMap.needsUpdate = true;
         this.renderer.setRenderTarget(this.warmupRT);
         this.renderer.render(this.scene, this.warmupCam);
         this.renderer.setRenderTarget(null);
+        this.renderer.shadowMap.needsUpdate = true;
+      } else {
+        const firstPane = this.apartment.glassPanes[0];
+        const savedPaneMat = firstPane?.material;
+        if (firstPane) firstPane.material = this.exteriorGlassMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
+        this.roomLightsGroup.visible = false;
+        if (firstPane) firstPane.material = this.exteriorGlassMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
+        // the first shadow refresh on the street does not link them on demand.
+        for (const lightsOn of [false, true]) {
+          this.roomLightsGroup.visible = lightsOn;
+          this.renderer.shadowMap.needsUpdate = true;
+          this.renderer.setRenderTarget(this.warmupRT);
+          this.renderer.render(this.scene, this.warmupCam);
+          this.renderer.setRenderTarget(null);
+        }
+        this.renderer.shadowMap.needsUpdate = true;
+        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+        this.roomLightsGroup.visible = true;
       }
-      this.renderer.shadowMap.needsUpdate = true;
-      if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-      this.roomLightsGroup.visible = true;
+    } finally {
+      bootAttribution?.();
+    }
+
+    if (phaseStart !== undefined) {
+      perf!.recordStage("boot shader compilation and warm draws (CPU elapsed)",phaseStart);
+      phaseStart = perf!.now();
     }
 
     // 3. Synchronously pre-upload ALL Room 6.07 textures at boot, AND enqueue ALL exterior CanvasTextures/maps
@@ -1128,6 +1179,7 @@ export class OpenWorldEngine {
     this.renderer.initTexture(this.dropTex);
 
     placeStreetFurniture(extScene);
+    if (phaseStart !== undefined) perf!.recordStage("initial texture uploads and queue setup (CPU elapsed)",phaseStart);
     this.clock.start();
     if (!external) this.tick();
   }
@@ -1137,19 +1189,38 @@ export class OpenWorldEngine {
    * HDR composer target, so warming programs against the default framebuffer compiled variants that were never used
    * and every material then linked lazily on first sight (the freezes when turning a corner).
    */
-  public warmStreamedPrograms(object: T.Object3D) {
-    if (this.disposed || this.renderer.getContext().isContextLost()) return;
-    this.compileToMainTarget(() => this.renderer.compile(object, this.camera, this.scene));
+  public warmStreamedPrograms(object: T.Object3D): void | Promise<void> {
+    const gl=this.renderer.getContext();
+    if (this.disposed || gl.isContextLost()) return;
+    const materials = this.compileToMainTarget(() => this.renderer.compile(object, this.camera, this.scene));
+    if (!this.renderer.extensions.has("KHR_parallel_shader_compile") || materials.size===0) return;
+    // Match Three's compileAsync readiness check while stopping polls on engine dispose or
+    // context loss; its native timeout can otherwise outlive and inspect destroyed materials.
+    return new Promise(resolve=>{
+      const poll=()=>{
+        if(this.disposed||gl.isContextLost()){resolve();return;}
+        for(const material of materials){
+          const {currentProgram}=this.renderer.properties.get(material) as {currentProgram?:{isReady():boolean}};
+          if(!currentProgram||currentProgram.isReady())materials.delete(material);
+        }
+        if(materials.size)window.requestAnimationFrame(poll);
+        else resolve();
+      };
+      poll();
+    });
   }
 
-  private compileToMainTarget(fn: () => void) {
+  private compileToMainTarget<T>(fn: () => T): T {
     const target = this.backdropRT ?? (this.composer ? this.composer.readBuffer : null);
     const prev = this.renderer.getRenderTarget();
+    const face = this.renderer.getActiveCubeFace(), mip = this.renderer.getActiveMipmapLevel();
     this.renderer.setRenderTarget(target);
+    const compileStart = this.perf?.now();
     try {
-      fn();
+      return fn();
     } finally {
-      this.renderer.setRenderTarget(prev);
+      if (compileStart !== undefined) this.perf!.recordWork("shaderCompileSubmit", compileStart);
+      this.renderer.setRenderTarget(prev,face,mip);
     }
   }
   private enqueueTexture(tx: T.Texture) {
@@ -2187,7 +2258,24 @@ export class OpenWorldEngine {
   private extWindowInView = true;
   private shadowProgramsDirty = true;
 
+  /** One optional diagnostic sample covering main and auxiliary draws in this callback. */
   private frame(dt: number) {
+    const finish = import.meta.env.DEV ? this.perf?.startRenderAttribution("runtime") : undefined;
+    if (!finish) return this.runFrame(dt);
+    try { this.runFrame(dt); } finally { finish(); }
+  }
+
+  public get renderAttributionEnabled() {
+    return import.meta.env.DEV && this.perf?.renderAttributionEnabled === true;
+  }
+
+  public startGeometryRenderAttribution() {
+    return import.meta.env.DEV ? this.perf?.startRenderAttribution("background","geometry-warmup") : undefined;
+  }
+
+  private runFrame(dt: number) {
+    const perf = this.perf;
+    const updateStart = perf?.frameStart();
     const viewMode = this.viewMode;
     // 1. Movement & Seamless Multi-Floor Physics
     const forward =
@@ -2421,6 +2509,7 @@ export class OpenWorldEngine {
     const distToBusHub = Math.hypot(this.feet.x + 4, this.feet.z);
     if (!sealExterior) {
       // Step the unified citywide traffic simulation (signals, ACC/IDM+, Saigon sublane, OBB collisions, pedestrians, audio)
+      const trafficStart = updateStart === undefined ? undefined : perf!.now();
       this.traffic.step({
         dt,
         playerX: this.feet.x,
@@ -2429,15 +2518,17 @@ export class OpenWorldEngine {
         playerYaw: this.yaw,
         wetness: atm.wetness,
       });
+      if (trafficStart !== undefined) perf!.noteTraffic(trafficStart);
       this.street.update(dt, { x: this.feet.x, z: this.feet.z }, this.elapsed, true);
       this.updateBusCall(dt, indoors);
       if (this.route.phase === "boarding" && this.route.doors.front.target === 0 && !this.onBus) {
         this.route.doors.front.target = 1;
       }
-      // The traffic plans the bus' drive (junction rules, vehicles, pedestrians, its pushy lane play); the route follows it.
+      // The route requests its lane; traffic keeps the target strip and junction/stop clear.
       const plan = this.traffic.planBus06(this.route.x, this.route.z, 12.0, {
         yaw: Math.PI + this.route.yaw,
         aggressive: this.route.phase === "driving",
+        lane: this.route.laneIntent,
       });
       // The bus holds its doors for Alex while he is on it, at its front door, or talking to someone at the stop. Anywhere
       // else (across the street, on the bench, still in the room) he misses it and waits for the next one.
@@ -2445,7 +2536,7 @@ export class OpenWorldEngine {
       const door = this.busDoorWorldPos();
       const atDoor = !this.benchSeat && this.feet.y < 1.2 && Math.hypot(this.feet.x - door.x, this.feet.z - door.z) < 4.8;
       const hold = this.onBus || atDoor || (atStop && !!this.storyNpcs.getActiveDialogue());
-      this.route.update(dt, { front: false, rear: false }, false, plan.speed, { lat: plan.lat, hold });
+      this.route.update(dt, { front: false, rear: false }, false, plan.speed, { lat: plan.lat, laneClear: plan.laneClear, hold });
       this.traffic.syncBus06(
         this.route.x,
         this.route.z,
@@ -2587,7 +2678,9 @@ export class OpenWorldEngine {
     for (let u = 0, n = this.texWarmupQueue.length > 60 ? 2 : 1; u < n && this.texWarmupQueue.length > 0; u++) {
       const nextTex = this.texWarmupQueue.shift()!;
       if (nextTex.image) {
+        const uploadStart = perf?.now();
         this.renderer.initTexture(nextTex);
+        if (uploadStart !== undefined) perf!.recordWork("textureUploadSubmit",uploadStart);
       }
     }
 
@@ -2614,7 +2707,9 @@ export class OpenWorldEngine {
       this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = false;
       this.renderer.setRenderTarget(this.warmupRT);
+      const warmStart = perf?.now();
       this.renderer.render(this.scene, this.warmupCam);
+      if (warmStart !== undefined) perf!.recordWork("bootWarmDrawSubmit",warmStart);
       this.renderer.setRenderTarget(null);
 
       this.exteriorGroup.visible = prevExt;
@@ -2678,6 +2773,15 @@ export class OpenWorldEngine {
       }
     }
 
+    const info = updateStart === undefined ? undefined : this.renderer.info;
+    const autoReset = info?.autoReset;
+    if (info) {
+      perf!.noteSimulation(updateStart);
+      // Count all passes in the main frame, not just the last composer pass.
+      info.autoReset = false;
+      info.reset();
+    }
+    const renderStart = info ? perf!.renderStart() : undefined;
     // Pass 2: Ultra-Fast Single-Pass HDR Render (Bloom + Combined Fast AO / FXAA / AgX Filmic Grade!)
     if (this.external) {
       const r = this.renderer;
@@ -2751,6 +2855,12 @@ export class OpenWorldEngine {
       this.districts.setWindowPreviewMode(false);
       this.streetGroup.visible = true;
       this.bus.root.visible = true;
+    }
+
+    if (info && renderStart !== undefined) {
+      perf!.renderEnd(renderStart,{ calls:info.render.calls, triangles:info.render.triangles, ...info.memory });
+      info.autoReset = autoReset!;
+      perf!.setEngineUploads(this.texWarmupQueue.length);
     }
 
     // 10. FPS & Throttled React HUD Snapshot
@@ -2917,9 +3027,11 @@ export class OpenWorldEngine {
   }
 
   private cleanupListeners: () => void = () => {};
+  private releaseDebugHandle?: () => void;
 
   private exposeDebugHandle() {
-    (window as unknown as Record<string, unknown>).__saigonWorld = {
+    const host = window as Window & { __saigonWorld?: unknown };
+    const handle = {
       moveTo: (wp: LandmarkWaypoint) => this.moveToWaypoint(wp),
       setPos: (x: number, y: number, z: number, yaw?: number, pitch?: number) => {
         this.onBus = false;
@@ -2945,6 +3057,10 @@ export class OpenWorldEngine {
         weather: this.atmosphere.state.weather,
         timeOfDay: this.atmosphere.state.timeOfDay,
       }),
+    };
+    host.__saigonWorld = handle;
+    this.releaseDebugHandle = () => {
+      if (host.__saigonWorld === handle) delete host.__saigonWorld;
     };
   }
 
@@ -2984,11 +3100,15 @@ export class OpenWorldEngine {
 
   public dispose() {
     this.disposed = true;
+    this.releaseDebugHandle?.();
+    this.releaseDebugHandle = undefined;
+    this.perf?.rendererDetached(this.renderer);
     this.unsubPbrWarmup?.();
     cancelAnimationFrame(this.raf);
     this.cleanupListeners();
     this.audio.dispose();
     this.traffic.dispose();
+    this.streamer.dispose();
     this.atmosphere.dispose();
     this.districts.dispose();
     this.boardingHouse.dispose();

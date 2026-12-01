@@ -1,5 +1,4 @@
-/** Existing game soundtrack, streamed in Chapter 1 rather than decoding a second copy of the menu buffer. */
-const MUSIC_URL = "/assets/audio/menu_music.mp3";
+import { DEFAULT_RADIO_STATION, RADIO_STATIONS, type RadioStation } from "./radioTracks";
 const MUSIC_BASE_GAIN = 0.24;
 const SPEECH_MUSIC_GAIN = 0.24;
 const RING_MUSIC_GAIN = 0.12;
@@ -18,6 +17,8 @@ export class BackgroundMusic {
   private level?: GainNode;
   private target = 0;
   private waitingForGesture = false;
+  private station: RadioStation = DEFAULT_RADIO_STATION;
+  private tuneRevision = 0;
 
   constructor(ctx: AudioContext, out: AudioNode) {
     this.ctx = ctx;
@@ -30,11 +31,42 @@ export class BackgroundMusic {
     const quick = next < this.target;
     this.target = next;
     this.level?.gain.setTargetAtTime(next, this.ctx.currentTime, quick ? 0.08 : 0.55);
-    if (next > 0 && !this.track) this.start();
+    if (next > 0) {
+      if (this.station === "off") return;
+      if (!this.track) this.start();
+      else this.resume();
+    }
+  }
+
+  /** Reuse the chapter's one media element and gain; a browse preview is a real tune. */
+  setStation(station: RadioStation) {
+    if (station === this.station) {
+      this.resume();
+      return;
+    }
+    this.station = station;
+    this.tuneRevision++;
+    this.clearGestureWait();
+    const track = this.track;
+    const src = RADIO_STATIONS.find(({ id }) => id === station)?.src;
+    if (!track) {
+      if (src && this.target > 0) this.start();
+      return;
+    }
+    track.pause();
+    if (!src) {
+      track.removeAttribute("src");
+      track.load();
+      return;
+    }
+    track.src = src;
+    this.resume();
   }
 
   private start() {
     if (typeof Audio === "undefined" || typeof this.ctx.createMediaElementSource !== "function") return;
+    const src = RADIO_STATIONS.find(({ id }) => id === this.station)?.src;
+    if (!src) return;
     const track = new Audio();
     track.loop = true;
     track.preload = "none";
@@ -42,7 +74,7 @@ export class BackgroundMusic {
     const level = this.ctx.createGain();
     level.gain.value = 0;
     source.connect(level).connect(this.out);
-    track.src = MUSIC_URL;
+    track.src = src;
     this.track = track;
     this.source = source;
     this.level = level;
@@ -59,9 +91,12 @@ export class BackgroundMusic {
 
   resume() {
     const track = this.track;
-    if (!track?.paused) return;
-    void track.play().then(() => this.clearGestureWait()).catch((err: unknown) => {
-      if (this.track !== track || this.waitingForGesture || !(err instanceof DOMException) || err.name !== "NotAllowedError") return;
+    if (!track?.paused || this.target <= 0 || this.station === "off") return;
+    const revision = this.tuneRevision;
+    void track.play().then(() => {
+      if (this.tuneRevision === revision) this.clearGestureWait();
+    }).catch((err: unknown) => {
+      if (this.track !== track || this.tuneRevision !== revision || this.waitingForGesture || !(err instanceof DOMException) || err.name !== "NotAllowedError") return;
       this.waitingForGesture = true;
       window.addEventListener("pointerdown", this.retry, true);
       window.addEventListener("click", this.retry, true);
@@ -78,6 +113,7 @@ export class BackgroundMusic {
   }
 
   dispose() {
+    this.tuneRevision++;
     this.clearGestureWait();
     this.track?.pause();
     if (this.track) {

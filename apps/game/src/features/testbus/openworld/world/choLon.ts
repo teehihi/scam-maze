@@ -7,6 +7,7 @@ import { hasProp, propSize, queueWorldProp } from "../../../khupho/world/streetF
 import type { PooledLightSpec } from "./boardingHouse";
 import type { WorldStreamer } from "./WorldStreamer";
 import { BINH_TAY_STALLS, buildBinhTayHall } from "./binhTayMarket";
+import { BINH_TAY_UMBRELLAS, BINH_TAY_UMBRELLA_FOOTPRINT } from "./binhTayUmbrellaPlan";
 import { marketFixtureSolid, planBinhTayInterior } from "./binhTayInteriorFixtures";
 
 export const CHO_LON_Z = -128;
@@ -84,14 +85,21 @@ export function buildChoLon(
       pos: [x, CURB_HEIGHT + 0.40, z] as [number, number, number], scale: 1.12, hasFlowers: x > -30,
     }))), botanicals.potWind);
   }
+  // The small model bases occupy the court's ends, away from gates and main circulation.
+  // Register before OpenWorldEngine snapshots the static solids.
+  for (const { x, z } of BINH_TAY_UMBRELLAS) {
+    solids.push(rect(x, z, BINH_TAY_UMBRELLA_FOOTPRINT, BINH_TAY_UMBRELLA_FOOTPRINT));
+  }
   streamer.register({
     id: "binh-tay-stall-detail", name: "Sạp hàng Bình Tây", district: "Quận 6",
     cx: -28.7, cz: -129.8, nearDist: 64, lodDist: 0, near: stalls,
-    hydrate: async () => {
+    hydrate: async (signal) => {
+      if(signal.aborted)return;
       hall.signStalls(stalls);
       await Promise.allSettled([
-        hall.applyFinishes(),
-        import("./binhTayStallModels").then(({ mountBinhTayStallModels }) => mountBinhTayStallModels(stalls)),
+        hall.applyFinishes(signal),
+        import("./binhTayUmbrellas").then(({ mountBinhTayUmbrellas }) => mountBinhTayUmbrellas(stalls,signal)),
+        import("./binhTayStallModels").then(({ mountBinhTayStallModels }) => mountBinhTayStallModels(stalls,signal)),
       ]);
     },
   });

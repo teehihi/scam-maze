@@ -20,14 +20,14 @@ const axisOf = (r: CityBuilding) => r.facing === "n" || r.facing === "s" ? "x" :
 const span = (r: CityBuilding) => axisOf(r) === "x" ? r.x1-r.x0 : r.z1-r.z0;
 const depth = (r: CityBuilding) => axisOf(r) === "x" ? r.z1-r.z0 : r.x1-r.x0;
 
-/** Keep the generated city deterministic outside the authored redevelopment, including POI IDs. */
-export function planApartmentClearance(
-  city: Pick<City, "buildings" | "streets" | "pois" | "props" | "blocks">,
+/** Survey the established site after roads exist, before connectors or lots can claim it. */
+export function surveyApartmentParcel(
+  streets: readonly CityStreet[],
   protectedRects: readonly CityRect[],
   hitsStreet: (r: CityRect, s: CityStreet) => boolean,
-): CityApartmentClearance | undefined {
-  const [west, east, north, south] = SITE_STREETS.map(id => city.streets.find(s => s.id === id));
-  const alleys = city.streets.filter(s => CLOSED_ALLEYS.includes(s.id));
+): { parcel: CityRect; alleys: CityStreet[] } | undefined {
+  const [west, east, north, south] = SITE_STREETS.map(id => streets.find(s => s.id === id));
+  const alleys = streets.filter(s => CLOSED_ALLEYS.includes(s.id));
   if (!west || !east || !north || !south || alleys.length !== 2) return;
   const westX = west.points[0][0], eastX = east.points[0][0], northZ = north.points[0][1], southZ = south.points[0][1];
   const parcel = {
@@ -38,7 +38,19 @@ export function planApartmentClearance(
   };
   if (parcel.x1 - parcel.x0 < 125 || parcel.z1 - parcel.z0 < 130) return;
   if (protectedRects.some(r => clearanceOverlaps(r, parcel))) return;
-  if (city.streets.some(s => !alleys.includes(s) && hitsStreet(parcel, s))) return;
+  if (streets.some(s => !alleys.includes(s) && hitsStreet(parcel, s))) return;
+  return { parcel, alleys };
+}
+
+/** Keep the generated city deterministic outside the authored redevelopment, including POI IDs. */
+export function planApartmentClearance(
+  city: Pick<City, "buildings" | "streets" | "pois" | "props" | "blocks">,
+  protectedRects: readonly CityRect[],
+  hitsStreet: (r: CityRect, s: CityStreet) => boolean,
+): CityApartmentClearance | undefined {
+  const survey = surveyApartmentParcel(city.streets, protectedRects, hitsStreet);
+  if (!survey) return;
+  const { parcel, alleys } = survey;
   if (city.pois.some(p => p.tier === "venue" && contains(parcel, p.x, p.z))) return;
   const cleared = city.buildings.filter(b => clearanceOverlaps(parcel, b));
   if (cleared.some(b => b.anchor || b.walkable)) return;

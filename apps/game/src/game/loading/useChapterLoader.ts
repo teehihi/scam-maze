@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   createChapterLoader,
   createDefaultLoaderDeps,
@@ -28,12 +28,17 @@ export function useChapterLoader(
 ): { snapshot: ChapterLoadSnapshot; retry: () => void; cancel: () => void } {
   const [attempt, setAttempt] = useState(0);
   const [loader, setLoader] = useState<ChapterLoader | null>(null);
+  const activeLoader = useRef<ChapterLoader | null>(null);
 
   useEffect(() => {
     const next = createChapterLoader(request, deps ?? getDefaultDeps());
+    activeLoader.current = next;
     setLoader(next);
     next.start();
-    return () => next.cancel();
+    return () => {
+      next.cancel();
+      if (activeLoader.current === next) activeLoader.current = null;
+    };
   }, [request, deps, attempt]);
 
   const snapshot = useSyncExternalStore(
@@ -42,11 +47,12 @@ export function useChapterLoader(
   );
 
   const retry = useCallback(() => {
+    activeLoader.current?.cancel();
     setLoader(null);
     setAttempt((value) => value + 1);
   }, []);
 
-  const cancel = useCallback(() => loader?.cancel(), [loader]);
+  const cancel = useCallback(() => activeLoader.current?.cancel(), []);
 
   return { snapshot, retry, cancel };
 }

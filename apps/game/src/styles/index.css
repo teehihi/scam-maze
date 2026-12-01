@@ -297,13 +297,25 @@ input, textarea, [contenteditable="true"] {
 .game-caret { animation: game-caret-blink 1s step-end infinite; }
 @media (prefers-reduced-motion: reduce) { .game-caret { animation: none; } }
 
-/* Rewards update the real balance immediately; this only animates its presentation. */
+/* The wallet updates immediately; only its presentation rolls. */
+[data-change="gain"], [data-change="loss"] {
+  --chapter-cash-rim: #7efba5;
+  --chapter-cash-halo: 56 232 123;
+  --chapter-cash-delta: #80ffa9;
+  --chapter-cash-roll-light: #a0ffb5;
+}
+[data-change="loss"] {
+  --chapter-cash-rim: #ff7e77;
+  --chapter-cash-halo: 252 84 74;
+  --chapter-cash-delta: #ff9690;
+  --chapter-cash-roll-light: #ffb2aa;
+}
 .chapter-cash-gain-outline {
   position: absolute;
   inset: -5px -8px;
-  border: 1px solid #7efba5;
+  border: 1px solid var(--chapter-cash-rim);
   border-radius: 7px;
-  box-shadow: 0 0 18px rgb(56 232 123 / 68%), inset 0 0 10px rgb(56 232 123 / 21%);
+  box-shadow: 0 0 18px rgb(var(--chapter-cash-halo) / 68%), inset 0 0 10px rgb(var(--chapter-cash-halo) / 21%);
   animation: chapter-cash-rim 900ms ease-out both;
 }
 .chapter-cash-gain-number { animation: chapter-cash-roll 780ms ease-out both; }
@@ -311,11 +323,11 @@ input, textarea, [contenteditable="true"] {
   position: absolute;
   right: 0;
   top: 112%;
-  color: #80ffa9;
+  color: var(--chapter-cash-delta);
   font-size: 1.1rem;
   font-weight: 800;
   white-space: nowrap;
-  text-shadow: 0 1px 4px #06150c, 0 0 10px rgb(50 236 110 / 56%);
+  text-shadow: 0 1px 4px #151215, 0 0 10px rgb(var(--chapter-cash-halo) / 56%);
   animation: chapter-cash-rise 1100ms ease-out both;
 }
 @keyframes chapter-cash-rim {
@@ -325,7 +337,7 @@ input, textarea, [contenteditable="true"] {
 }
 @keyframes chapter-cash-roll {
   0% { scale: 1; }
-  20%, 62% { scale: 1.2; color: #a0ffb5; text-shadow: 0 0 9px #46da7d; }
+  20%, 62% { scale: 1.2; color: var(--chapter-cash-roll-light); text-shadow: 0 0 9px rgb(var(--chapter-cash-halo)); }
   100% { scale: 1; }
 }
 @keyframes chapter-cash-rise {

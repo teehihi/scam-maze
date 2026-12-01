@@ -1,3 +1,4 @@
+import type { BusLaneIntent } from "../traffic/busLanePolicy";
 import { BUS06_CURB_LAT, BusCircuit } from '../traffic/busCircuit';
 import { SaigonRoadGraph } from '../traffic/roadGraph';
 
@@ -61,6 +62,8 @@ export interface TransitHost {
 export interface BusUpdateOptions {
   /** Lateral offset (m, + = right) the traffic planner wants for the bus this frame (weaving, grabbing a lane). */
   lat?: number;
+  /** Live traffic grants the change only once the target strip and its rear gap are open. */
+  laneClear?: boolean;
   /** Something keeps the bus at the stop: the passenger is aboard, a conversation is open or Alex stands at the doors. */
   hold?: boolean;
 }
@@ -71,6 +74,11 @@ export function defaultBusCircuit(): BusCircuit {
   sharedCircuit ??= new BusCircuit(new SaigonRoadGraph());
   return sharedCircuit;
 }
+
+const BUS_DOCK_SIGNAL_M=30;
+const BUS_DOCK_SHIFT_M=25;
+const BUS_DOCK_ALIGNED_M=2;
+const BUS_MERGE_SIGNAL_S=.65;
 
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -130,6 +138,8 @@ export class BusRouteController {
   staged = false;
   private vel = 0;
   private latVel = 0;
+  private mergePending=false;
+  private mergeLead=0;
   private lapRemaining = 0;
   private dwell = 0;
   private leaving = false;
@@ -148,6 +158,8 @@ export class BusRouteController {
     this.originD = this.circuit.stopD('LTT_S_NB')!;
     this.destD = this.circuit.stopD('LTT_M2_NB')!;
     this.d = this.originD - ROUTE.approachZ;
+    this.lat=this.circuit.laneLayoutAt(this.d).cruise;
+    this.applyPose();
     this.nextBus = this.clock + ROUTE.waitMinutes * 60;
   }
 
@@ -204,8 +216,11 @@ export class BusRouteController {
     this.speed = 0;
     this.vel = 0;
     this.latVel = 0;
-    this.lat = BUS06_CURB_LAT;
     this.d = this.originD - fromZ;
+    this.lat = this.circuit.laneLayoutAt(this.d).cruise;
+    this.applyPose();
+    this.mergePending=false;
+    this.mergeLead=0;
     this.rideActive = false;
     this.leaving = false;
     this.doors.front.target = this.doors.rear.target = 0;
@@ -243,6 +258,42 @@ export class BusRouteController {
     return this.phase === 'waiting' || this.phase === 'approaching' ? Math.max(0, this.z) : 0;
   }
 
+  private dockStopD():number|undefined {
+    if(this.phase==='approaching')return this.originD;
+    if(this.phase==='driving'&&this.rideActive&&!this.mergePending&&this.d<this.destD)return this.destD;
+    return undefined;
+  }
+
+  get laneIntent():BusLaneIntent {
+    const lanes=this.circuit.laneLayoutAt(this.d);
+    if(this.phase==='boarding'||this.phase==='arrived'||this.phase==='complete')return {lat:lanes.curb,maneuver:"stand"};
+    if((this.phase==='departing'||this.mergePending)&&lanes.multiple&&Math.abs(lanes.cruise-this.lat)>.06)
+      return {lat:lanes.cruise,maneuver:"merge"};
+    const stop=this.dockStopD();
+    if(stop!==undefined&&stop-this.d<=BUS_DOCK_SIGNAL_M)
+      return {lat:this.circuit.laneLayoutAt(stop).curb,maneuver:"dock"};
+    return {lat:lanes.cruise,maneuver:"cruise"};
+  }
+
+  get indicator(): -1|0|1 {
+    const {maneuver}=this.laneIntent;
+    return maneuver==="dock"?1:maneuver==="merge"?-1:0;
+  }
+
+  /** Follow a continuously aligned stop path, with an advance warning and no last-metre sideways snap. */
+  private dockLat(at:number,stop:number){
+    const lanes=this.circuit.laneLayoutAt(at);
+    if(!lanes.multiple||stop-at>=BUS_DOCK_SHIFT_M)return lanes.cruise;
+    const target=this.circuit.laneLayoutAt(stop).curb;
+    const fraction=smooth(clamp((BUS_DOCK_SHIFT_M-(stop-at))/(BUS_DOCK_SHIFT_M-BUS_DOCK_ALIGNED_M)));
+    return lanes.cruise+(target-lanes.cruise)*fraction;
+  }
+
+  private applyPose(slip=0){
+    const pose=this.circuit.poseAt(this.d,this.lat);
+    this.x=pose.x;this.z=pose.z;this.yaw=wrapPi(pose.yaw-Math.PI+slip);
+  }
+
   toggleDoor(id: DoorId, blocked: boolean) {
     if (this.phase !== 'boarding' && this.phase !== 'arrived' && this.phase !== 'complete') return false;
     const door = this.doors[id];
@@ -264,6 +315,7 @@ export class BusRouteController {
   depart(onboard: boolean, obstruction: boolean) {
     if (!onboard || obstruction || !this.paid || this.phase !== 'boarding') return false;
     this.phase = 'departing';
+    this.mergeLead=0;
     this.leaving = false;
     this.rideActive = true;
     this.doors.front.target = this.doors.rear.target = 0;
@@ -291,6 +343,7 @@ export class BusRouteController {
   /** Doors shut and off around the loop again (after Chợ Lớn, or from the first stop when nobody boarded). */
   private pullAway() {
     this.phase = 'departing';
+    this.mergeLead=0;
     this.leaving = true;
     this.doors.front.target = this.doors.rear.target = 0;
   }
@@ -319,12 +372,23 @@ export class BusRouteController {
       const chapterNow = this.host.chapterSeconds?.();
       const timeToApproach = this.chapterDepartureAt === undefined || (chapterNow ?? 0) >= this.chapterDepartureAt;
       if (timeToApproach) this.chapterDepartureAt = undefined;
-      const canMove = timeToApproach && !approachBlocked && (maxSafeSpeed === undefined || maxSafeSpeed > 0.35);
-      if (canMove) this.approach = clamp(this.approach + dt / this.approachSeconds);
-      // Ease-out: full speed at the start, slowing down progressively to a halt at the stop.
-      this.z = this.approachFrom * (1 - this.approach ** 1.14 * (2 - this.approach ** 1.14));
-      this.d = this.originD - this.z;
-      if (this.approach >= 1) {
+      const canMove = timeToApproach && !approachBlocked && (maxSafeSpeed === undefined || maxSafeSpeed > 0.01);
+      if (canMove) {
+        const candidate=clamp(this.approach+dt/this.approachSeconds);
+        const eased=this.approachFrom*(1-candidate**1.14*(2-candidate**1.14));
+        const nextD=Math.min(this.originD-eased,this.d+(maxSafeSpeed??Infinity)*dt);
+        const remaining=this.originD-nextD;
+        const mayDock=options.laneClear!==false||remaining>BUS_DOCK_SHIFT_M||!this.circuit.laneLayoutAt(nextD).multiple;
+        if(mayDock){
+          this.approach=candidate;
+          const wasLat=this.lat;
+          this.d=nextD;
+          this.lat=this.dockLat(nextD,this.originD);
+          const slip=dt>0?clamp((wasLat-this.lat)/dt,-.2,.2):0;
+          this.applyPose(slip);
+        }
+      }
+      if (this.d >= this.originD - 1e-6) {
         this.phase = 'boarding';
         this.dwell = 0;
         // The timetable: one bus every 15 minutes. The first arrival sets the grid; a late bus does not shift it.
@@ -356,12 +420,15 @@ export class BusRouteController {
       this.awayTimer = 0;
     }
     if (this.phase === 'departing') {
+      this.mergeLead+=dt;
       if (occupied.front || occupied.rear) {
         this.phase = 'boarding';
         this.leaving = false;
         if (occupied.front) this.doors.front.target = 1;
         if (occupied.rear) this.doors.rear.target = 1;
-      } else if (this.doors.front.sealed && this.doors.rear.sealed) {
+      } else if (this.doors.front.sealed && this.doors.rear.sealed &&
+        (this.indicator!==-1||(this.mergeLead>=BUS_MERGE_SIGNAL_S&&options.laneClear!==false))) {
+        this.mergePending=this.indicator===-1;
         this.phase = 'driving';
         this.vel = 0;
         if (this.leaving) {
@@ -375,8 +442,8 @@ export class BusRouteController {
         }
       }
     }
-    if (this.phase === 'driving') this.drive(dt, maxSafeSpeed, options.lat);
-    if (this.phase === 'approaching' || this.phase === 'boarding' || this.phase === 'departing') this.parkPose();
+    if (this.phase === 'driving') this.drive(dt, maxSafeSpeed, options);
+    if (this.phase === 'boarding' || this.phase === 'departing') this.parkPose();
 
     const moved = Math.hypot(this.x - oldX, this.z - oldZ);
     this.speed = dt > 0 ? moved / dt : 0;
@@ -385,21 +452,12 @@ export class BusRouteController {
     this.steer += (Math.max(-1.4, Math.min(1.4, turnRate * 1.1)) - this.steer) * Math.min(1, dt * 5);
   }
 
-  /** At the kerb (approach, doors open, doors closing): straight along the road, exactly at the stop's position. */
+  /** Doors stop at their existing authored coordinates on the current carriageway. */
   private parkPose() {
-    this.lat = BUS06_CURB_LAT;
-    this.latVel = 0;
-    if (this.phase === 'approaching') {
-      this.x = ROUTE.curbX;
-      this.yaw = 0;
-      return;
-    }
     if (this.phase === 'boarding') this.d = this.originD;
-    if (this.phase === 'boarding' || Math.abs(this.d - this.originD) < 1e-6) {
-      this.x = ROUTE.curbX;
-      this.z = ROUTE.originZ;
-      this.yaw = 0;
-    }
+    this.lat = this.circuit.laneLayoutAt(this.d).curb;
+    this.latVel = 0;
+    this.applyPose();
   }
 
   /** Curve limit (m/s) at distance `d`: junction arcs are taken slowly, braking for them starts in good time. */
@@ -417,7 +475,7 @@ export class BusRouteController {
     return limit;
   }
 
-  private drive(dt: number, maxSafeSpeed: number | undefined, wantedLat: number | undefined) {
+  private drive(dt: number, maxSafeSpeed: number | undefined, options: BusUpdateOptions) {
     const rideLeg = this.rideActive && this.d < this.destD - 1e-6;
     let target: number = ROUTE.cruiseSpeed;
     target = Math.min(target, this.curveLimit());
@@ -430,6 +488,9 @@ export class BusRouteController {
     if (maxSafeSpeed !== undefined) target = Math.min(target, maxSafeSpeed);
     this.vel = target > this.vel ? Math.min(target, this.vel + ROUTE.accel * dt) : Math.max(target, this.vel - 4.5 * dt);
 
+    const stop=this.dockStopD();
+    if(options.laneClear===false&&(this.mergePending||
+      (stop!==undefined&&stop-this.d-this.vel*dt<BUS_DOCK_SHIFT_M)))this.vel=0;
     const step = this.vel * dt;
     const before = this.d;
     if (rideLeg && (step >= remaining || remaining <= 0.06)) {
@@ -454,30 +515,29 @@ export class BusRouteController {
       }
     }
 
-    // Lateral position: the planner's wish, at a bounded sideways speed (a weave, a lane grab), no sideways moves in a junction.
-    const seg = this.circuit.segmentAt(this.d);
-    const wish = seg.edge && wantedLat !== undefined ? wantedLat : BUS06_CURB_LAT;
-    // A bus moves sideways only as it drives forward (a steer, not a crab walk)
-    const maxLatSpeed = Math.min(1.6, 0.18 * this.vel);
-    const desired = Math.max(-maxLatSpeed, Math.min(maxLatSpeed, (wish - this.lat) * 1.6));
-    this.latVel += (desired - this.latVel) * Math.min(1, dt * 4);
-    this.lat += this.latVel * dt;
-    const pose = this.circuit.poseAt(this.d, this.lat);
-    this.x = pose.x;
-    this.z = pose.z;
-    // Heading slips with the sideways motion, as for every vehicle in the traffic sim.
-    const slip = this.vel > 0.6 ? Math.atan2(-this.latVel, Math.max(this.vel, 2)) * 0.4 : 0;
-    this.yaw = wrapPi(pose.yaw - Math.PI + slip);
+    const lanes=this.circuit.laneLayoutAt(this.d);
+    if(stop!==undefined&&stop-this.d<BUS_DOCK_SHIFT_M&&step>0){
+      const dock=this.dockLat(this.d,stop);
+      this.latVel=(dock-this.lat)/Math.max(dt,.001);
+      this.lat=dock;
+    }else{
+      const wish=this.mergePending?lanes.cruise:clamp(options.lat??lanes.cruise,lanes.cruise-.15,lanes.cruise+.15);
+      const maxShift=Math.min(1.3,.20*this.vel)*dt;
+      const shift=clamp(wish-this.lat,-maxShift,maxShift);
+      this.lat=clamp(this.lat+shift,-lanes.room,lanes.room);
+      this.latVel=shift/Math.max(dt,.001);
+      if(this.mergePending&&(Math.abs(this.lat-lanes.cruise)<.06||!lanes.multiple))this.mergePending=false;
+    }
+    const slip=this.vel>.6?Math.atan2(-this.latVel,Math.max(this.vel,2))*.4:0;
+    this.applyPose(slip);
 
     if (this.rideLegDone()) {
       this.phase = 'arrived';
       this.progress = 1;
       this.vel = 0;
-      this.x = ROUTE.curbX;
-      this.z = ROUTE.destinationZ;
-      this.yaw = 0;
-      this.lat = BUS06_CURB_LAT;
+      this.lat = this.circuit.laneLayoutAt(this.destD).curb;
       this.latVel = 0;
+      this.applyPose();
       this.leaveTimer = 0;
       this.awayTimer = 0;
       this.doors.front.target = this.doors.rear.target = 1;

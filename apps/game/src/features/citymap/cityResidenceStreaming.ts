@@ -16,14 +16,26 @@ interface StreamOptions {
   parcel: CityRect;
   schedule: (task: () => void) => () => void;
   build: () => void;
+  /** Perform one unit of progressive build work. True only after collision and detail are committed. */
+  buildStep?: () => boolean;
   showDetail: (detail: boolean) => void;
 }
 
-export function createResidenceStreaming({ parcel, schedule, build, showDetail }: StreamOptions) {
+export function createResidenceStreaming({ parcel, schedule, build, buildStep, showDetail }: StreamOptions) {
   let built = false, detailed = false, stopped = false;
   let distance = Infinity;
   let cancel: (() => void) | undefined;
   function materialize() { build(); built = true; }
+  function queue() {
+    cancel = schedule(() => {
+      cancel = undefined;
+      if (stopped || built || distance > RESIDENCE_PREFETCH) return;
+      if (buildStep) {
+        built = buildStep();
+        if (!built) queue();
+      } else materialize();
+    });
+  }
   function setDetail(next: boolean) {
     if (next === detailed) return;
     detailed = next;
@@ -42,21 +54,19 @@ export function createResidenceStreaming({ parcel, schedule, build, showDetail }
     update(x: number, z: number) {
       if (stopped) return false;
       distance = requiredDistance(x,z);
-      if (!built && distance <= RESIDENCE_DETAIL) {
+      if (!built && distance <= (buildStep ? 0 : RESIDENCE_DETAIL)) {
         cancel?.(); cancel = undefined;
         materialize();
       }
       if (!built && distance <= RESIDENCE_PREFETCH && !cancel) {
-        cancel = schedule(() => {
-          cancel = undefined;
-          if (!stopped && !built && distance <= RESIDENCE_PREFETCH) materialize();
-        });
+        queue();
       } else if (cancel && distance > RESIDENCE_PREFETCH) {
         cancel(); cancel = undefined;
       }
       setDetail(built && distance <= (detailed ? RESIDENCE_SLEEP : RESIDENCE_DETAIL));
       return detailed;
     },
+    get pending() { return !stopped && !built && cancel !== undefined; },
     get built() { return built; },
     get detailed() { return detailed; },
     dispose() {

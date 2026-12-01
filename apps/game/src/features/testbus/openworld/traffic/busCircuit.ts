@@ -1,3 +1,4 @@
+import { BUS_LANE_HALF_WIDTH_M, busLaneLayout } from "./busLanePolicy";
 import { sampleEdge, sampleTurn, type SaigonRoadGraph } from "./roadGraph";
 import type { RoadEdge, SignalAxis, TurnArc, VehicleAgent } from "./types";
 
@@ -128,7 +129,20 @@ export class BusCircuit {
     return this.segments[0];
   }
 
-  /** World pose at circuit distance `d` and lateral offset `lat` (offset fades out on junction arcs, as for cars). */
+  /** Lane origins follow actual graph edges. A tight turn uses the stricter of its two directional widths. */
+  laneLayoutAt(d:number,halfWidth=BUS_LANE_HALF_WIDTH_M){
+    const seg=this.segmentAt(d);
+    if(seg.edge)return busLaneLayout(seg.edge,halfWidth,0,BUS06_CURB_LAT);
+    const before=this.segments[(seg.index+this.segments.length-1)%this.segments.length].edge!;
+    const after=this.segments[(seg.index+1)%this.segments.length].edge!;
+    const a=busLaneLayout(before,halfWidth,0,BUS06_CURB_LAT),b=busLaneLayout(after,halfWidth,0,BUS06_CURB_LAT);
+    const t=(this.wrap(d)-seg.start)/seg.length;
+    const room=Math.min(a.room,b.room);
+    const cruise=Math.max(-room,Math.min(room,a.cruise+(b.cruise-a.cruise)*t));
+    return {cruise,curb:cruise,multiple:false,room};
+  }
+
+  /** World pose at circuit distance `d` and lateral offset `lat`. */
   poseAt(d: number, lat = BUS06_CURB_LAT): CircuitPose {
     const seg = this.segmentAt(d);
     const s = this.wrap(d) - seg.start;

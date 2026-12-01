@@ -1,3 +1,4 @@
+import { spatialInstanceBatches } from "../testbus/openworld/world/spatialInstanceBatches";
 import { mountPoolPathLampModel } from "./cityResidencePoolLamp";
 import type { StageCityAsset } from "./cityAssetReveal";
 import { unionResidencePaving } from "./cityResidencePaving";
@@ -9,7 +10,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { mountResidenceLightTrees, RESIDENCE_TREE_NIGHT_PALETTES } from "./cityResidenceLightTrees";
+import { prepareResidenceLightTrees, RESIDENCE_TREE_NIGHT_PALETTES } from "./cityResidenceLightTrees";
 import type { CityRect } from "./cityGen";
 
 type Point = readonly [x: number, z: number];
@@ -135,6 +136,11 @@ function batchedBoxes(root: THREE.Group, name: string, material: THREE.Material,
 
 /** Batch each GLB primitive across its placements, with one material, scale and all imported UVs retained. */
 type PlantLight={map:THREE.Texture;canopy:THREE.Texture;night:THREE.IUniform<number>};
+// Dense imported plants previously submitted the entire park to each camera/shadow pass
+// whenever the single InstancedMesh's large bound touched its frustum. Preserve all plants,
+// geometry and quality tiers and let Three cull compact cells independently.
+const PARK_PLANT_CELL_M = 18;
+const PARK_PLANT_PARTITION_TRIANGLES = 60_000;
 type LandscapeLod={batches:{mesh:THREE.InstancedMesh; full:number; coarse:number}[];coarse:boolean};
 function lightPlant(material:THREE.Material,light:PlantLight,profile:"leaves"|"earth"|"stone"="leaves") {
   if(!(material instanceof THREE.MeshStandardMaterial))return;
@@ -185,32 +191,43 @@ async function mountFurniture(root: THREE.Group, file: string, fittedHeight: num
     const size = bounds.getSize(new THREE.Vector3()), middle = bounds.getCenter(new THREE.Vector3());
     if (size.y < .01) return;
     const packing = new THREE.Object3D(), normalized = new THREE.Matrix4(), composed = new THREE.Matrix4();
-    const core=lod?places.filter(p=>!p.detail):places;
-    const ordered=lod?[...core,...places.filter(p=>p.detail)]:places;
     const scale = fittedHeight / size.y;
     normalized.makeTranslation(-middle.x * scale, -bounds.min.y * scale, -middle.z * scale)
       .scale(new THREE.Vector3(scale, scale, scale));
     scene.traverse(object => {
       if (!(object instanceof THREE.Mesh) || object instanceof THREE.SkinnedMesh) return;
-      if(plantLight)for(const mat of Array.isArray(object.material)?object.material:[object.material])lightPlant(mat,plantLight);
-      const mesh = new THREE.InstancedMesh(object.geometry, object.material, places.length);
-      ordered.forEach(({x,z,y=groundHeight,yaw=0,size:scale=1,width=1,tint},i)=>{
-        packing.position.set(x, y, z);
-        packing.rotation.y = yaw;
-        packing.scale.set(scale * width, scale, scale * width);
-        packing.updateMatrix();
-        composed.copy(packing.matrix).multiply(normalized).multiply(object.matrixWorld);
-        mesh.setMatrixAt(i,composed);
-        if(tint)mesh.setColorAt(i,tint);
-      });
-      mesh.name = `residence-park-asset-${file}`;
-      mesh.castShadow = mesh.receiveShadow = !software;
-      mesh.computeBoundingSphere();
-      if(lod&&core.length<places.length){
-        lod.batches.push({mesh,full:places.length,coarse:core.length});
-        if(lod.coarse)mesh.count=core.length;
+      const materials=Array.isArray(object.material)?object.material:[object.material];
+      if(plantLight) for(const mat of materials) lightPlant(mat,plantLight);
+      const vertices=object.geometry.index?.count ?? object.geometry.attributes.position?.count ?? 0;
+      const drawRange=object.geometry.drawRange.count;
+      const triangles=Math.min(vertices,drawRange)/3;
+      // Transparent objects retain the original ordering/sort centre.
+      const opaque=materials.every(m=>!m.transparent && (!(m instanceof THREE.MeshPhysicalMaterial)||m.transmission===0));
+      const partition=!!plantLight && !!lod && opaque && places.length>=8 && triangles*places.length>=PARK_PLANT_PARTITION_TRIANGLES;
+      const cells=partition?spatialInstanceBatches(places,PARK_PLANT_CELL_M):[places];
+      for(const cell of cells){
+        const core=lod?cell.filter(p=>!p.detail):cell;
+        const ordered=lod?[...core,...cell.filter(p=>p.detail)]:cell;
+        const mesh=new THREE.InstancedMesh(object.geometry,object.material,cell.length);
+        ordered.forEach(({x,z,y=groundHeight,yaw=0,size:scale=1,width=1,tint},i)=>{
+          packing.position.set(x, y, z);
+          packing.rotation.y = yaw;
+          packing.scale.set(scale * width, scale, scale * width);
+          packing.updateMatrix();
+          composed.copy(packing.matrix).multiply(normalized).multiply(object.matrixWorld);
+          mesh.setMatrixAt(i,composed);
+          if(tint)mesh.setColorAt(i,tint);
+        });
+        mesh.name = `residence-park-asset-${file}`;
+        mesh.castShadow = mesh.receiveShadow = !software;
+        // Compute at full population before applying the pre-existing coarse/detail count.
+        mesh.computeBoundingSphere();
+        if(lod&&core.length<cell.length){
+          lod.batches.push({mesh,full:cell.length,coarse:core.length});
+          if(lod.coarse)mesh.count=core.length;
+        }
+        root.add(mesh);
       }
-      root.add(mesh);
     });
   } catch (error) {
     console.warn(`[residence] Park asset unavailable: ${file}`, error);
@@ -498,7 +515,15 @@ export function residenceLightTreeSolids():CityRect[] {
     })));
 }
 
-export function mountResidencePark(parent: THREE.Object3D, software: boolean, register?: (r:CityRect)=>void,stage?:StageCityAsset): { update(nightFactor:number,camera?:THREE.Vector3,sunY?:number):void; prefetch(camera:THREE.Vector3):void; dispose():void } {
+type Park={ update(nightFactor:number,camera?:THREE.Vector3,sunY?:number):void; prefetch(camera:THREE.Vector3):void; dispose():void };
+
+export function mountResidencePark(parent: THREE.Object3D, software: boolean, register?: (r:CityRect)=>void,stage?:StageCityAsset): Park {
+  const work=prepareResidencePark(parent,software,register,stage);
+  for(;;){const next=work.next();if(next.done)return next.value;}
+}
+
+/** Same scene in the same insertion order; boundaries only pause CPU construction. */
+export function* prepareResidencePark(parent: THREE.Object3D, software: boolean, register?: (r:CityRect)=>void,stage?:StageCityAsset): Generator<void,Park> {
   const root = new THREE.Group();
   root.name = "residence-park";
   parent.add(root);
@@ -534,7 +559,8 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
     [entries.west, [178.2, 72.6], loop[10]],
     [loop[5], [217, 113.5], [221, 112.5], entries.east],
   ];
-  const trees=mountResidenceLightTrees(root,RESIDENCE_LIGHT_TREE_SITES,software);
+  const trees=yield* prepareResidenceLightTrees(root,RESIDENCE_LIGHT_TREE_SITES,software);
+  yield;
   for(const [name,profile] of [
     ["residence-light-tree-garden-infill","earth"],
     ["residence-light-tree-planter-wall","stone"],
@@ -586,6 +612,7 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
     ...addWalks(1.38), ...bays.map(([x,z,rx,rz]) => ellipse(x,z,rx,rz)),
     residencePlazaBoundary(), ...plazaBranches(1.55),
   ]), .086, 2.44, paving, software,.18);
+  yield;
   const beds = [
     [179.2, 56.8, 3.2, 5.3], [188.8, 55.6, 4.1, 2.8], [211, 53.4, 6.4, 3.2],
     [221.5, 65.3, 2.0, 4.2], [222.2, 77.3, 2.1, 5.4], [221.7, 96.4, 2.1, 7.1],
@@ -652,6 +679,7 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
     x,z,y:.089,yaw:.5+i*1.9,size:[.84,.97,.82,1.04,.78,.83][i]*5.9/7.7,
     tint:new THREE.Color(i%2?"#d2daca":"#ecedce"),
   }));
+  yield;
   void mountFurniture(root,"tee-shade-grove",7.7,[...actualCanopy,...poolTrees],software,undefined,plantLight);
   void mountFurniture(root,"red-rose-bush",.67,[
     ...planted.roses,

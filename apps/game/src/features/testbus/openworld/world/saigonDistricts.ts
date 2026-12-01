@@ -15,6 +15,7 @@ import {
   box,
   contact,
   contactMaterial,
+  disposeScene,
   label,
   lamp,
   material,
@@ -77,6 +78,9 @@ import {
 import { buildSaigonStreetProps, createWetTireSpraySystem } from "./saigonProps";
 import { buildSaigonRiversideWorld } from "./saigonRiverside";
 import { buildChoLon, type ChoLonHandles } from "./choLon";
+
+import { mountSaigonCoffeeShop, type SaigonCoffeeShopHandle } from "./saigonCoffeeShop";
+import { isSaigonCoffeeTower } from "./saigonCoffeeSite";
 
 export const BITEXCO_POS = new T.Vector3(94, 0, -186);
 export const LANDMARK81_POS = new T.Vector3(26, 0, -356);
@@ -210,6 +214,7 @@ export function buildSaigonDistricts(
   root.add(dynamicRoot);
 
   const solids: Solid[] = [];
+  const specialtyRetail: { coffee?: SaigonCoffeeShopHandle } = {};
   const dynamicEmissives: { mat: T.MeshStandardMaterial; base: number; night: number }[] = [];
   const beacons: T.MeshBasicMaterial[] = [];
   const districtLights: { spec: PooledLightSpec; max: number }[] = [];
@@ -504,40 +509,45 @@ export function buildSaigonDistricts(
     const pw = w + 0.8;
     const pd = d + 0.8;
 
-    // 1. Dark granite plinth + textured double-height glass retail/lobby podium (real depth, ZERO opaque cream slab!)
-    box(nearParent, [x, 0.25, z], [pw + 0.25, 0.5, pd + 0.25], darkGranite, false);
-    box(nearParent, [x, podiumH * 0.5, z], [pw - 0.42, podiumH - 0.32, pd - 0.42], lobbyWarmInterior, false);
-
-    // 2. Structural 3D stone perimeter colonnade pillars (creates real light/shadow depth around ground lobby!)
-    const colsX = Math.max(3, Math.round(pw / 4.2) + 1);
-    const colsZ = Math.max(3, Math.round(pd / 4.2) + 1);
-    for (let ix = 0; ix < colsX; ix++) {
-      const cx = x - pw * 0.5 + 0.32 + (ix / (colsX - 1)) * (pw - 0.64);
-      box(nearParent, [cx, podiumH * 0.5, z + pd * 0.5 - 0.22], [0.58, podiumH, 0.48], stoneMat);
-      box(nearParent, [cx, podiumH * 0.5, z - pd * 0.5 + 0.22], [0.58, podiumH, 0.48], stoneMat);
-    }
-    for (let iz = 1; iz < colsZ - 1; iz++) {
-      const cz = z - pd * 0.5 + 0.32 + (iz / (colsZ - 1)) * (pd - 0.64);
-      box(nearParent, [x - pw * 0.5 + 0.22, podiumH * 0.5, cz], [0.48, podiumH, 0.58], stoneMat);
-      box(nearParent, [x + pw * 0.5 - 0.22, podiumH * 0.5, cz], [0.48, podiumH, 0.58], stoneMat);
-    }
-    // Podium cornice slab + warm architectural soffit light band
-    box(nearParent, [x, podiumH + 0.32, z], [pw + 0.35, 0.64, pd + 0.35], stoneMat);
-    box(nearParent, [x, podiumH - 0.04, z], [pw - 0.1, 0.08, pd - 0.1], warmSoffitMat, false);
-
-    // Cantilevered brushed-steel & glass entrance canopy + illuminated Saigon ground-floor retail signage!
-    const canDepth = 2.1;
-    const retailMat = retailSignMats[matIdx % retailSignMats.length];
-    if (canopySide === "+z" || canopySide === "-z") {
-      const s = canopySide === "+z" ? 1 : -1;
-      box(nearParent, [x, 4.15, z + s * (pd * 0.5 + canDepth * 0.48)], [Math.min(w * 0.56, 8.0), 0.18, canDepth], bronzeMetal, false);
-      box(nearParent, [x, 4.02, z + s * (pd * 0.5 + canDepth * 0.45)], [Math.min(w * 0.52, 7.6), 0.05, canDepth * 0.85], warmSoffitMat, false);
-      plane(nearParent, [x, 5.25, z + s * (pd * 0.5 + 0.06)], [Math.min(w * 0.58, 6.2), signHeight(retailMat, Math.min(w * 0.58, 6.2), 1.35)], retailMat, s > 0 ? 0 : Math.PI);
+    if (isSaigonCoffeeTower(options.cityExpansion === true, x, z)) {
+      specialtyRetail.coffee = mountSaigonCoffeeShop(nearParent, software, potWind);
     } else {
-      const s = canopySide === "+x" ? 1 : -1;
-      box(nearParent, [x + s * (pw * 0.5 + canDepth * 0.48), 4.15, z], [canDepth, 0.18, Math.min(d * 0.56, 8.0)], bronzeMetal, false);
-      box(nearParent, [x + s * (pw * 0.5 + canDepth * 0.45), 4.02, z], [canDepth * 0.85, 0.05, Math.min(d * 0.52, 7.6)], warmSoffitMat, false);
-      plane(nearParent, [x + s * (pw * 0.5 + 0.06), 5.25, z], [Math.min(d * 0.58, 6.2), signHeight(retailMat, Math.min(d * 0.58, 6.2), 1.35)], retailMat, s > 0 ? Math.PI / 2 : -Math.PI / 2);
+      // 1. Dark granite plinth + textured double-height glass retail/lobby podium (real depth, ZERO opaque cream slab!)
+      box(nearParent, [x, 0.25, z], [pw + 0.25, 0.5, pd + 0.25], darkGranite, false);
+      box(nearParent, [x, podiumH * 0.5, z], [pw - 0.42, podiumH - 0.32, pd - 0.42], lobbyWarmInterior, false);
+
+      // 2. Structural 3D stone perimeter colonnade pillars (creates real light/shadow depth around ground lobby!)
+      const colsX = Math.max(3, Math.round(pw / 4.2) + 1);
+      const colsZ = Math.max(3, Math.round(pd / 4.2) + 1);
+      for (let ix = 0; ix < colsX; ix++) {
+        const cx = x - pw * 0.5 + 0.32 + (ix / (colsX - 1)) * (pw - 0.64);
+        box(nearParent, [cx, podiumH * 0.5, z + pd * 0.5 - 0.22], [0.58, podiumH, 0.48], stoneMat);
+        box(nearParent, [cx, podiumH * 0.5, z - pd * 0.5 + 0.22], [0.58, podiumH, 0.48], stoneMat);
+      }
+      for (let iz = 1; iz < colsZ - 1; iz++) {
+        const cz = z - pd * 0.5 + 0.32 + (iz / (colsZ - 1)) * (pd - 0.64);
+        box(nearParent, [x - pw * 0.5 + 0.22, podiumH * 0.5, cz], [0.48, podiumH, 0.58], stoneMat);
+        box(nearParent, [x + pw * 0.5 - 0.22, podiumH * 0.5, cz], [0.48, podiumH, 0.58], stoneMat);
+      }
+      // Podium cornice slab + warm architectural soffit light band
+      box(nearParent, [x, podiumH + 0.32, z], [pw + 0.35, 0.64, pd + 0.35], stoneMat);
+      box(nearParent, [x, podiumH - 0.04, z], [pw - 0.1, 0.08, pd - 0.1], warmSoffitMat, false);
+
+      // Cantilevered brushed-steel & glass entrance canopy + illuminated Saigon ground-floor retail signage!
+      const canDepth = 2.1;
+      const retailMat = retailSignMats[matIdx % retailSignMats.length];
+      if (canopySide === "+z" || canopySide === "-z") {
+        const s = canopySide === "+z" ? 1 : -1;
+        box(nearParent, [x, 4.15, z + s * (pd * 0.5 + canDepth * 0.48)], [Math.min(w * 0.56, 8.0), 0.18, canDepth], bronzeMetal, false);
+        box(nearParent, [x, 4.02, z + s * (pd * 0.5 + canDepth * 0.45)], [Math.min(w * 0.52, 7.6), 0.05, canDepth * 0.85], warmSoffitMat, false);
+        plane(nearParent, [x, 5.25, z + s * (pd * 0.5 + 0.06)], [Math.min(w * 0.58, 6.2), signHeight(retailMat, Math.min(w * 0.58, 6.2), 1.35)], retailMat, s > 0 ? 0 : Math.PI);
+      } else {
+        const s = canopySide === "+x" ? 1 : -1;
+        box(nearParent, [x + s * (pw * 0.5 + canDepth * 0.48), 4.15, z], [canDepth, 0.18, Math.min(d * 0.56, 8.0)], bronzeMetal, false);
+        box(nearParent, [x + s * (pw * 0.5 + canDepth * 0.45), 4.02, z], [canDepth * 0.85, 0.05, Math.min(d * 0.52, 7.6)], warmSoffitMat, false);
+        plane(nearParent, [x + s * (pw * 0.5 + 0.06), 5.25, z], [Math.min(d * 0.58, 6.2), signHeight(retailMat, Math.min(d * 0.58, 6.2), 1.35)], retailMat, s > 0 ? Math.PI / 2 : -Math.PI / 2);
+      }
+
     }
 
     // 3. Stepped Upper Tower Shaft (distinct architectural silhouette per archetype!)
@@ -1113,12 +1123,9 @@ export function buildSaigonDistricts(
   });
 
   // Stream the EXACT Bitexco Financial Tower 3D model asynchronously + inject realistic Lotus Glass Curtain-Wall Shader!
-  const hydrateBitexco = async () => {
-    const gltf = await loader.loadAsync(`/assets/testbus/ow/models/bitexco.optimized.glb`).catch((err) => {
-      console.error("Failed to load Bitexco model:", err);
-      return null;
-    });
-    if (!gltf || disposed) return;
+  const hydrateBitexco = async (signal:AbortSignal) => {
+    const gltf = await loader.loadAsync(`/assets/testbus/ow/models/bitexco.optimized.glb`);
+    if (disposed||signal.aborted) {disposeScene(gltf.scene);return;}
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const bounds = new T.Box3().setFromObject(model, true);
@@ -1324,12 +1331,9 @@ export function buildSaigonDistricts(
   });
 
   // Stream the EXACT Landmark 81 3D model asynchronously
-  const hydrateLandmark81 = async () => {
-    const gltf = await loader.loadAsync(`/assets/testbus/ow/models/landmark-81.glb`).catch((err) => {
-      console.error("Failed to load Landmark 81 model:", err);
-      return null;
-    });
-    if (!gltf || disposed) return;
+  const hydrateLandmark81 = async (signal:AbortSignal) => {
+    const gltf = await loader.loadAsync(`/assets/testbus/ow/models/landmark-81.glb`);
+    if (disposed||signal.aborted) {disposeScene(gltf.scene);return;}
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const bounds = new T.Box3().setFromObject(model, true);
@@ -2391,7 +2395,7 @@ export function buildSaigonDistricts(
   return {
     root,
     solids,
-    lightSpecs: districtLights.map((d) => d.spec),
+    lightSpecs: [...districtLights.map((d) => d.spec), ...(specialtyRetail.coffee?.lightSpecs ?? [])],
     choLon,
     setWindowPreviewMode(enabled: boolean) {
       if (enabled) {
@@ -2451,6 +2455,7 @@ export function buildSaigonDistricts(
     ) {
       envWetness = wetness;
       envRain = rainIntensity;
+      specialtyRetail.coffee?.setEnvironment(nightFactor, wetness, rainIntensity);
       const lit = T.MathUtils.smoothstep(nightFactor, 0.12, 0.72);
       windUniforms.uWind.value = 0.3 + windStrength * 1.4;
       for (const e of dynamicEmissives) {
@@ -2494,6 +2499,7 @@ export function buildSaigonDistricts(
     },
     update(dt: number, time: number, playerX: number, playerZ: number) {
       windUniforms.uTime.value = time;
+      specialtyRetail.coffee?.update(playerX, playerZ);
       waterMat.uniforms.uTime.value = time;
       for (const hm of haloMats) hm.uniforms.uTime.value = time;
       for (const lb of ledBillboardMats) lb.uniforms.uTime.value = time;
@@ -2681,6 +2687,7 @@ export function buildSaigonDistricts(
       for (const cleanup of presenceCleanups) cleanup();
       presenceCleanups.length = 0;
       disposed = true;
+      specialtyRetail.coffee?.dispose();
       realisticGrass.dispose();
       tireSpray.dispose();
       riversideWorld.dispose();

@@ -3,11 +3,9 @@ import { CURB_HEIGHT, rect, type Solid } from "../simulation/boarding";
 import { batch, box, label, material, plane, polygon, rod } from "../simulation/scene-kit";
 import { createWorldFacadePBR } from "./pbrTextures";
 
-export const BINH_TAY = {
-  x0: -38.32, x1: -19.86, z0: -151.1, z1: -107.65,
-  entry: -136, sideEntrances: [-145, -113],
-  court: { x0: -34.38, x1: -27.38, z0: -138.35, z1: -126.15 },
-} as const;
+import { BINH_TAY } from "./binhTaySite";
+export { BINH_TAY } from "./binhTaySite";
+
 export const MARKET_ASSETS = `${import.meta.env.BASE_URL}assets/saigon/binh-tay/`;
 const Y = CURB_HEIGHT;
 type P = [number, number, number];
@@ -449,10 +447,14 @@ export function buildBinhTayHall(root: T.Group, solids: Solid[]) {
   }
   return {
     group,
-    async applyFinishes() {
+    async applyFinishes(signal?:AbortSignal) {
       const [roof, normals, floor] = await Promise.allSettled([
         fileTexture("roof.webp", true), fileTexture("roof-normal.webp", false), fileTexture("terrazzo.webp", true),
       ]);
+      if(signal?.aborted){
+        for(const result of [roof,normals,floor])if(result.status==="fulfilled")result.value.dispose();
+        return;
+      }
       if (roof.status === "fulfilled") {
         roofCladding.map = roof.value;
         roofCladding.color.set(0xd4ac97);

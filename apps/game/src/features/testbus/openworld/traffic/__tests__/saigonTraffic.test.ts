@@ -238,6 +238,10 @@ describe("Saigon Street Simulation Engine", () => {
     expect(forecast.kind).toBe("static");
     expect(forecast.gap).toBeGreaterThan(0);
     expect(forecast.gap).toBeLessThan(8);
+
+    // Re-registering physical street obstacles replaces every old forecast shape.
+    mgr.setStaticObstacles([]);
+    expect(mgr.collisions.forecastHazards(vehicle, mgr.graph, 10_000, 3.2, 10_000, []).kind).toBe("none");
   });
 
   it("integrates Bus 06 with signals and traffic yielding", () => {

@@ -9,6 +9,11 @@ import type {
   Vec2,
 } from "./types";
 
+/** The generated stop bar is centred 25 cm upstream of its turn-arc join. */
+export function trafficStopLineInset(edge: Pick<RoadEdge,"id"|"toNode">):number {
+  return edge.id.startsWith("CTY_") && edge.toNode.startsWith("CTY_J_") ? .25 : 0;
+}
+
 const LUT_STEPS = 24;
 
 /** Đặc tả một làn đường đưa vào đồ thị; dùng chung cho `buildNetwork()` và cho phần mở rộng. */

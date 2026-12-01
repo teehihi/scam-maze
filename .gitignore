@@ -28,3 +28,6 @@ docs/product/audit/city-*.svg
 !docs/product/audit/city-plan.svg
 !docs/product/audit/city-iso.svg
 image-search/
+
+# Restricted third-party models for localhost previews, never part of production builds.
+apps/game/.private-assets/

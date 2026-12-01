@@ -14,6 +14,7 @@ import * as T from "three";
 import { ROOM_ANCHOR } from "./boardingHouse";
 import { ROOM } from "../room/apartment";
 import { KhuphoRain } from "./KhuphoRain";
+import { SAIGON_COFFEE_SHELTER } from "./saigonCoffeeSite";
 
 export class RealisticRainSystem {
   private root = new T.Group();
@@ -24,15 +25,20 @@ export class RealisticRainSystem {
   private mistMesh: T.Mesh;
   private mistMat: T.ShaderMaterial;
 
-  constructor(scene: T.Scene, software: boolean) {
+  constructor(scene: T.Scene, software: boolean, cityExpansion = false) {
     this.root.name = "AAARealisticRainSystem";
     scene.add(this.root);
 
     const roomMin = new T.Vector3(ROOM_ANCHOR.x + ROOM.x0 - 0.35, ROOM_ANCHOR.y - 0.2, ROOM_ANCHOR.z + ROOM.z0 - 0.35);
     const roomMax = new T.Vector3(ROOM_ANCHOR.x + ROOM.x1 + 0.35, ROOM_ANCHOR.y + 3.4, ROOM_ANCHOR.z + ROOM.z1 + 0.35);
 
+    const roof = SAIGON_COFFEE_SHELTER;
+    const coffeeRoof = cityExpansion ? {
+      min: new T.Vector3(roof.x0, 0, roof.z0), max: new T.Vector3(roof.x1, roof.y, roof.z1),
+    } : undefined;
+
     // 1. KHUPHO RAIN STREAKS (1 DRAW CALL, see KhuphoRain.ts)
-    this.streaks = new KhuphoRain(software ? 1800 : 7000, roomMin, roomMax);
+    this.streaks = new KhuphoRain(software ? 1800 : 7000, roomMin, roomMax, coffeeRoof);
     this.root.add(this.streaks.object);
     const baseQuad = new T.PlaneGeometry(1, 1);
     let rng = 20260711;
@@ -76,13 +82,15 @@ export class RealisticRainSystem {
         uRain: { value: 0.4 },
         uNight: { value: 0.9 },
         uArea: { value: spArea },
+        uShopMin: { value: coffeeRoof?.min ?? new T.Vector3(1e9,0,1e9) },
+        uShopMax: { value: coffeeRoof?.max ?? new T.Vector3(-1e9,0,-1e9) },
       },
       vertexShader: /* glsl */ `
         attribute vec3 aSpOff;
         attribute vec2 aSpSeed;
 
         uniform float uTime, uRain, uArea;
-        uniform vec3 uCamPos;
+        uniform vec3 uCamPos, uShopMin, uShopMax;
 
         varying vec2 vUv;
         varying float vLife;
@@ -113,7 +121,8 @@ export class RealisticRainSystem {
           // Sheltered under Dãy Trọ roof/balcony/stairs & bus canopy
           bool underRoof = (xz.x >= 13.0 && xz.x <= 32.0 && xz.y >= -19.5 && xz.y <= -12.0)
                         || (xz.x >= 0.4 && xz.x <= 3.6 && xz.y >= -5.2 && xz.y <= 4.4);
-          if (underRoof) {
+          bool inCafe = all(greaterThanEqual(xz,uShopMin.xz)) && all(lessThanEqual(xz,uShopMax.xz));
+          if (underRoof || inCafe) {
             gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             vAlpha = 0.0;
             return;

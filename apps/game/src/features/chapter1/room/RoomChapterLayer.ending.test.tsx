@@ -125,10 +125,9 @@ afterEach(() => {
 });
 
 describe("decision panel opening", () => {
-  it("opens when Act V offers decisions and the room is free, and stays closed after Close until Decide is chosen from Tasks", () => {
+  it("restores the Act V decision without an intro, and stays closed after Close until Decide is chosen from Tasks", () => {
     const rig = setup(ACT_FIVE);
-    expect(screen.queryByRole("dialog", { name: DECISION.heading })).toBeNull();
-    finishIntro();
+    expect(screen.queryByTestId("chapter-intro")).toBeNull();
     expect(rig.store().getState().outcome).toBeNull();
     expect(decisionDialog()).toBeTruthy();
     // Five decisions, all outside the phone.

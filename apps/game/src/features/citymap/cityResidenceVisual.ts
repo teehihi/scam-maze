@@ -3,7 +3,7 @@ import * as T from "three";
 import { finishSuiteCommonFloor, suiteFloorContacts } from "./cityResidenceSuiteFinishes";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { RESIDENCE_LEVELS, RESIDENCE_UNITS, STOREFRONTS, SUITE_LAYOUT, UNIT_LAMP, LIFT_COP, LOGGIA_DOOR, LOGGIA_FURNITURE, residenceDeckOutsideShaft, type ResidenceUnit, type ResidenceUnitId } from "./cityResidencePlan";
+import { RESIDENCE_LEVELS, RESIDENCE_UNITS, STOREFRONTS, SUITE_LAYOUT, UNIT_LAMP, BATHROOM_DOOR, LIFT_COP, AUTHORED_LIFT_COP, LOGGIA_DOOR, LOGGIA_FURNITURE, residenceDeckOutsideShaft, type ResidenceUnit, type ResidenceUnitId } from "./cityResidencePlan";
 import type { CityRect } from "./cityGen";
 import type { PlaceResidencePlant } from "./cityResidencePlants";
 import { LOBBY_PENDANTS, pendantRotation, polishLobbyFloor, type RegisterResidenceLobby } from "./cityResidenceLobby";
@@ -11,21 +11,28 @@ import { addResidenceFacade } from "./cityResidenceFacade";
 import { mountResidencePathLights } from "./cityResidencePathLights";
 import { RESIDENCE_GARAGE } from "./cityResidenceAmenitiesPlan";
 import { residenceRectOutsideHole } from "./cityResidencePlan";
-import type { PopulateResidenceSuite } from "./cityResidenceSuiteAssets";
+import type { PopulateResidenceSuite, ResidenceLivingFallback } from "./cityResidenceSuiteAssets";
+import type { ResidenceFixtureAssets } from "./cityResidenceFixtureAssets";
 
 export interface InteriorView {
-  landingLeft: T.Group; landingRight: T.Group;
+  floor: T.Group; landingLeft: T.Group; landingRight: T.Group;
+  setDoor: (normalized:number)=>void;
   units?: Map<ResidenceUnitId,SuiteView>;
   shops?: Map<string,T.Group>;
 }
 export interface SuiteView {
-  group:T.Group; door:T.Group; balcony:T.Group; lamp:T.PointLight; lampShade:T.MeshStandardMaterial; furnish:()=>void;
+  group:T.Group; entry:T.Group; door:T.Group; balcony:T.Group; lamp:T.PointLight; lampShade:T.MeshStandardMaterial;
+  furnish:()=>void; prepareEntryAppearance:()=>void;
+  bathDoor:T.Group; prepareBathroom:()=>void;
 }
 export interface TowerView {
   group: T.Group;
   car: T.Group; carLeft: T.Group; carRight: T.Group;
   interior: Map<number,InteriorView>; ensureLevel:(id:number)=>InteriorView; roofLamps: T.MeshStandardMaterial;
   elevatorText: (text: string)=>void;
+  setCarDoor: (normalized:number)=>void;
+  hasAuthoredLift: ()=>boolean;
+  prepareElevatorAppearance: () => void;
   updateNight:(night:number)=>void;
 }
 
@@ -36,6 +43,30 @@ function texture(path:string, repeats=1, color=true) {
   t.name=path;t.colorSpace=color?T.SRGBColorSpace:T.NoColorSpace;
   t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(repeats,repeats);t.anisotropy=4;
   return t;
+}
+
+/** Keep photographic texel density continuous across differently sized wall sections. */
+function scaleWallFinish(material:T.MeshStandardMaterial) {
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`#include <uv_vertex>
+      vec4 wallPoint=vec4(position,1.0);
+      #ifdef USE_INSTANCING
+        wallPoint=instanceMatrix*wallPoint;
+      #endif
+      wallPoint=modelMatrix*wallPoint;
+      vec2 physicalWallUv=(abs(normal.x)>abs(normal.z)?wallPoint.zy:wallPoint.xy)/2.65;
+      #ifdef USE_MAP
+        vMapUv=physicalWallUv;
+      #endif
+      #ifdef USE_NORMALMAP
+        vNormalMapUv=physicalWallUv;
+      #endif
+      #ifdef USE_ROUGHNESSMAP
+        vRoughnessMapUv=physicalWallUv;
+      #endif`);
+  };
+  material.customProgramCacheKey=()=>"sx-photographic-wall-world-uv";
+  return material;
 }
 
 export function residenceMaterials(software:boolean) {
@@ -62,8 +93,7 @@ export function residenceMaterials(software:boolean) {
   const door=standard("#8e6b51",.61,0,oak);
   const softWhite=standard("#e1d9cc",.86);
   // Neutral warm-white water-based paint, not the coarse outdoor limestone.
-  const chalk=standard("#f3efe7",.88);
-  chalk.emissive.set("#ede5d9");chalk.emissiveIntensity=.045;
+  const chalk=standard("#efdfcd",.84,0,plaster);
   const trim=standard("#eae4d9",.57);
   const balconyPaint=standard("#e2dfd7",.78);
   balconyPaint.emissive.set("#e2dfd7");balconyPaint.emissiveIntensity=.085;
@@ -109,20 +139,38 @@ export function residenceMaterials(software:boolean) {
     t.repeat.set(u,v);t.anisotropy=software?2:8;
     return t;
   };
+  // Reuse the licensed architectural paint scans already shipped for the city. The old
+  // skim-coat image contains panel scoring; stretching that across apartment walls made
+  // the score lines appear as arbitrary vertical construction joints.
+  const wallScan=plaster;
+  const wallNormal=texture("testbus/ow/images/q1/painted_plaster_wall-normal.webp",1,false);
+  const wallRough=texture("testbus/ow/images/q1/painted_plaster_wall-rough.webp",1,false);
+  const photoWall=(color:string,grain:number)=>{
+    const m=standard(color,.84,0,wallScan);
+    if(!software){m.normalMap=wallNormal;m.normalScale.setScalar(grain);m.roughnessMap=wallRough;}
+    return scaleWallFinish(m);
+  };
+  chalk.map=wallScan;
+  if(!software){chalk.normalMap=wallNormal;chalk.normalScale.setScalar(.18);chalk.roughnessMap=wallRough;}
+  scaleWallFinish(chalk);
+  const cabWallMap=photo("elevator-satin");
+  cabWallMap.flipY=false; // source glTF UV orientation
+  const cabWall=standard("#e8e3da",.55,.06,cabWallMap);
+  cabWall.envMapIntensity=.55;
   const scannedWalls=photo("plaster-scan",2.05,1.36);
-  const lobbyIvory=standard("#e0cdb7",.61,0,scannedWalls);
-  lobbyIvory.emissive.set("#e4cfb9");lobbyIvory.emissiveIntensity=.030;
+  const lobbyIvory=photoWall("#e8ddce",.22);
+  // Preserve the originally approved warm landing frontage, independent of the general lobby.
+  const lobbyLiftFacade=standard("#e0cdb7",.61,0,scannedWalls);
+  lobbyLiftFacade.emissive.set("#e4cfb9");lobbyLiftFacade.emissiveIntensity=.030;
   const suiteMap=(name:string,u:number,v=u,normal=false)=>{
     const map=texture(`saigon/residences/suites/${name}.webp`,1,!normal);
     map.repeat.set(u,v);map.anisotropy=software?2:8;
     return map;
   };
-  const suitePlaster=standard("#f2ebe0",.87,0,scannedWalls);
-  suitePlaster.emissive.set("#d4c8b6");suitePlaster.emissiveIntensity=.083;
-  const suiteCeiling=standard("#fffcf6",.89,0,scannedWalls);
-  suiteCeiling.emissive.set("#f9f0e2");suiteCeiling.emissiveIntensity=.25;
-  const suiteAccent=standard("#cdc5b7",.81,0,scannedWalls);
-  suiteAccent.emissive.set("#a79a83");suiteAccent.emissiveIntensity=.074;
+  const suitePlaster=photoWall("#f7eee2",.16);
+  const suiteCeiling=standard("#fffcf6",.89);
+  suiteCeiling.emissive.set("#f9f0e2");suiteCeiling.emissiveIntensity=.19;
+  const suiteAccent=photoWall("#dfcbb3",.19);
   const cabinetSage=standard("#9f9e8b",.47,0,scannedWalls);
   const cabinetTop=standard("#e6dfd2",.44,0,scannedWalls);
   const suiteFloor=standard("#cfc5b8",.69,0,suiteMap("porcelain",1));
@@ -160,6 +208,17 @@ export function residenceMaterials(software:boolean) {
     lobbyDarkMarble.normalMap=photo("cartago-normal",1.18,1.33,false);
     lobbyDarkMarble.normalScale.set(.35,.35);
   }
+  // Same scanned stone as the lobby, at its physical scale, with a matte cabin finish.
+  const cabFloorMap=lobbyGray.map!.clone();
+  cabFloorMap.flipY=false; // source glTF UV orientation
+  cabFloorMap.repeat.set(.76,.87);
+  const cabFloor=standard("#c8c1b4",.63,0,cabFloorMap);
+  if(lobbyGray.normalMap){
+    cabFloor.normalMap=lobbyGray.normalMap.clone();
+    cabFloor.normalMap.flipY=false;
+    cabFloor.normalMap.repeat.copy(cabFloorMap.repeat);
+    cabFloor.normalScale.setScalar(.10);
+  }
   const lobbyLattice=new T.MeshPhysicalMaterial({color:"#e3c79b",map:photo("woven-metal",2.2,2.2),roughness:.33,metalness:.39,anisotropy:.18,clearcoat:.25,envMapIntensity:.77});
   const lobbyWalnut=standard("#e4c2a2",.55,0,photo("walnut-veneer",1.35,1.06));
   const duskOak=standard("#9a795f",.48,0,oak);
@@ -189,7 +248,7 @@ export function residenceMaterials(software:boolean) {
     loaded.anisotropy=8;
     gs36Sign.map?.dispose();gs36Sign.map=loaded;gs36Sign.needsUpdate=true;
   });
-  return { facade,mortar,glass,clear,bronze,porcelain,timber,door,softWhite,trim,balconyPaint,privacyGlass,loggiaRail,elevatorMetal,elevatorTrim,cabinWood,cabinGlass,cabinLed,cabinPhone,lobbyIvory,lobbyCeiling,lobbyGray,lobbyWalk,lobbyDarkMarble,lobbyLattice,lobbyWalnut,dark,linen,green,turf,tile,pool,glow,road,warmPelmet,rug,chalk,duskOak,greyLinen,enamel,leather,glassDark,standardShelf,gs36Sign,standard,suitePlaster,suiteCeiling,suiteAccent,cabinetSage,cabinetTop,suiteFloor,bedroomFloor,suiteOak,suiteFabric,suiteRug,worktop,backsplash };
+  return { facade,mortar,glass,clear,bronze,porcelain,timber,door,softWhite,trim,balconyPaint,privacyGlass,loggiaRail,elevatorMetal,elevatorTrim,cabinWood,cabinGlass,cabinLed,cabinPhone,cabWall,cabFloor,lobbyIvory,lobbyLiftFacade,lobbyCeiling,lobbyGray,lobbyWalk,lobbyDarkMarble,lobbyLattice,lobbyWalnut,dark,linen,green,turf,tile,pool,glow,road,warmPelmet,rug,chalk,duskOak,greyLinen,enamel,leather,glassDark,standardShelf,gs36Sign,standard,suitePlaster,suiteCeiling,suiteAccent,cabinetSage,cabinetTop,suiteFloor,bedroomFloor,suiteOak,suiteFabric,suiteRug,worktop,backsplash };
 }
 type M = ReturnType<typeof residenceMaterials>;
 const cube = new T.BoxGeometry(1,1,1);
@@ -255,7 +314,7 @@ function lobby(b:Batch,m:M) {
     b.put(m.lobbyWalnut,side*8.79,6.39,8.66,.72,.19,14.98);
     b.put(m.cabinLed,side*8.37,6.372,8.63,.026,.034,14.70);
     b.put(m.lobbyIvory,side*11.73,3.43,5.8,.23,6.58,11.58);
-    b.put(m.lobbyIvory,side*6.75,3.43,-.05,10.37,6.58,.23);
+    b.put(m.lobbyLiftFacade,side*6.75,3.43,-.05,10.37,6.58,.23);
     b.put(m.lobbyDarkMarble,side*2.92,3.39,.087,1.14,6.47,.094);
     for(const x of [3.56,6.65,10.72])
       b.put(m.elevatorTrim,side*x,3.44,.089,.035,6.36,.10);
@@ -347,10 +406,8 @@ function suiteArchitecture(b:Batch,m:M) {
   b.put(m.suiteCeiling,10.44,2.584,5.78,9.40,.13,1.73); // kitchen/entry dropped service soffit
   b.put(m.trim,10.44,2.511,6.657,9.36,.016,.035);
   b.put(m.suiteAccent,5.62,1.34,10.18,.18,2.68,10.64);
-  b.put(m.suiteAccent,7.12,1.34,12.10,2.88,2.50,.041);
   // Satin-painted TV wall with bookmatched stone and asymmetric vertical walnut.
   b.put(m.backsplash,15.146,1.38,9.91,.032,2.48,3.81);
-  for(let i=0;i<3;i++)b.put(m.trim,15.121,1.40,8.49+i*1.35,.010,2.42,.020);
   b.put(m.suitePlaster,15.27,1.34,10.18,.18,2.68,10.64);
   b.put(m.suitePlaster,6.64,1.34,4.815,2.17,2.68,.16);
   b.put(m.suitePlaster,12.27,1.34,4.815,6.14,2.68,.16);
@@ -377,11 +434,10 @@ function suiteArchitecture(b:Batch,m:M) {
   b.put(m.suitePlaster,12.57,1.34,7.86,.175,2.68,.54);
   b.put(m.suitePlaster,12.57,2.55,7.02,.17,.27,1.08);
   b.put(m.porcelain,15.17,1.34,6.47,.075,2.67,3.37);
-  b.put(m.enamel,14.42,.72,5.52,1.41,.13,.91);
-  b.put(m.duskOak,14.43,.40,5.53,1.38,.48,.87);
-  b.put(m.clear,14.42,1.47,4.987,1.2,.78,.032);
-  b.put(m.bronze,14.42,1.87,5.03,1.19,.04,.05);
-  b.put(m.enamel,14.87,.82,7.48,.34,.47,.55);
+  b.put(m.backsplash,13.91,1.32,8.073,2.52,2.60,.025);
+  for(const z of [6.487,7.577]) b.put(m.trim,12.57,1.19,z,.212,2.38,.044);
+  b.put(m.trim,12.57,2.369,7.032,.21,.064,1.13);
+  b.put(m.elevatorTrim,12.57,.016,7.033,.19,.006,1.077);
 
   // Non-slip porcelain, unbroken inner tread, drain channel and a separate steel-and-glass guard.
   b.put(m.mortar,10.45,-.045,16.34,8.91,.124,1.84);
@@ -469,10 +525,6 @@ function suiteArchitecture(b:Batch,m:M) {
   b.put(m.dark,5.971,.05,7.33,.396,.071,1.15);
   b.put(m.duskOak,15.105,1.41,8.56,.101,2.54,.56);
   for(let i=0;i<9;i++) b.put(m.door,15.035,1.40,8.339+i*.052,.054,2.52,.025);
-  b.put(m.dark,15.082,1.42,SUITE_LAYOUT.console.z,.064,1.052,1.849);
-  const screen=m.cabinGlass.clone();screen.color.set("#252b31");screen.roughness=.28;screen.envMapIntensity=.32;
-  b.put(screen,15.040,1.424,SUITE_LAYOUT.console.z,.016,.997,1.794);
-  b.put(m.bronze,15.026,.927,SUITE_LAYOUT.console.z+.5,.010,.015,.025);
   // Ceiling over the dining space and the quieter indirect light near the glazing.
   const downlights: [number,number,number][] = [[8.0,2.505,6.1],[11.03,2.505,6.1],[7.26,2.641,9.60],[11.36,2.641,9.60],[14.06,2.641,11.03],[11.26,2.641,13.7],[14.06,2.641,13.7]];
   for(const [x,y,z] of downlights){
@@ -523,7 +575,7 @@ function suiteFallbacks(parent:T.Group,m:M){
   for(const x of [-.257,.257])for(const z of [-.257,.257])block(armchair,m.duskOak,ax+x,.146,az+z,.047,.291,.047);
 
   const oval=new T.Mesh(new T.CylinderGeometry(1,1,.054,36),m.worktop);
-  oval.scale.set(.320,1,.574);oval.position.set(tx,.427,tz-.048);tables.add(oval);
+  oval.scale.set(.355,1,.355);oval.position.set(tx,.427,tz);tables.add(oval);
   const stem=new T.Mesh(new T.CylinderGeometry(.162,.201,.386,25),m.suiteOak);
   stem.position.set(tx,.199,tz-.048);tables.add(stem);
   const plate=new T.Mesh(new T.CylinderGeometry(.228,.228,.019,24),m.dark);
@@ -547,7 +599,15 @@ function suiteFallbacks(parent:T.Group,m:M){
   block(console,m.worktop,14.925,.436,SUITE_LAYOUT.console.z,.46,.035,2.39);
   block(console,m.dark,14.70,.239,SUITE_LAYOUT.console.z,.020,.240,2.26);
   for(const dz of [-.75,0,.75])block(console,m.suiteOak,14.682,.238,SUITE_LAYOUT.console.z+dz,.033,.229,.727);
-  return {sofa,table:tables,dining,chair,console,armchair};
+  // An unbranded 77-inch OLED remains available in production and offline.
+  const tv=new T.Group();tv.name="residence-suite-wall-oled";parent.add(tv);
+  const z=SUITE_LAYOUT.console.z;
+  const screen=new T.MeshStandardMaterial({color:"#202529",metalness:.28,roughness:.25,envMapIntensity:.34});
+  block(tv,m.elevatorMetal,15.082,1.424,z,.044,.988,1.722);
+  block(tv,m.dark,15.058,1.424,z,.015,.969,1.702);
+  block(tv,screen,15.048,1.424,z,.008,.954,1.689);
+  block(tv,m.bronze,15.041,.938,z+.614,.006,.005,.016);
+  return {sofa,table:tables,dining,chair,console,armchair,tv};
 }
 function realisticFurniture(g:T.Object3D,m:M) {
   const faded=m.suiteAccent.clone();faded.color.set("#cbb9a0");
@@ -620,8 +680,6 @@ function realisticFurniture(g:T.Object3D,m:M) {
   cushion(g,m.greyLinen,7.25,.69,13.26,2.20,.06,.39);
   for(const x of [6.75,7.74]) cushion(g,m.softWhite,x,.69,14.68,.83,.135,.48);
   cushion(g,m.duskOak,8.87,.32,14.82,.66,.46,.54);
-  const toilet=new T.Mesh(new T.SphereGeometry(.30,16,10),m.enamel);
-  toilet.scale.set(.87,.74,1.19);toilet.position.set(14.45,.37,7.53);g.add(toilet);
   const stem=new T.Mesh(new T.CylinderGeometry(.02,.027,.99,12),m.bronze);stem.position.set(UNIT_LAMP.x,.55,UNIT_LAMP.z);g.add(stem);
   const base=new T.Mesh(new T.CylinderGeometry(.205,.21,.038,20),m.bronze);base.position.set(UNIT_LAMP.x,.035,UNIT_LAMP.z);g.add(base);
   // Keep a small timber perch and a planter away from the door passage.
@@ -642,14 +700,15 @@ function realisticFurniture(g:T.Object3D,m:M) {
 
 type FurnitureBatch = { geometry:T.BufferGeometry; material:T.Material };
 const sharedSuiteFurniture = new WeakMap<M,FurnitureBatch[]>();
-const sharedSuiteFallbacks = new WeakMap<M,Pick<ReturnType<typeof suiteFallbacks>,"armchair"|"console">>();
+const sharedSuiteFallbacks = new WeakMap<M,ResidenceLivingFallback>();
 function furnitureBatches(m:M) {
   const reusable=sharedSuiteFurniture.get(m);
   if(reusable) return reusable;
   const staging=new T.Group();realisticFurniture(staging,m);
-  const {armchair,console}=suiteFallbacks(staging,m);
-  armchair.removeFromParent();console.removeFromParent();
-  sharedSuiteFallbacks.set(m,{armchair,console});
+  const {armchair,console,sofa,table,tv}=suiteFallbacks(staging,m);
+  const fallback={armchair,console,sofa,table,tv};
+  for(const piece of Object.values(fallback))piece.removeFromParent();
+  sharedSuiteFallbacks.set(m,fallback);
   staging.updateMatrixWorld(true);
   const categories=new Map<T.Material,T.BufferGeometry[]>();
   staging.traverse((object)=>{
@@ -670,7 +729,7 @@ function furnitureBatches(m:M) {
   return result;
 }
 
-function mountSuite(floor:T.Object3D,m:M,u:ResidenceUnit, labelId:string, sharedLamp:T.PointLight, plant:PlaceResidencePlant,populate:PopulateResidenceSuite):SuiteView {
+function mountSuite(floor:T.Object3D,m:M,u:ResidenceUnit, labelId:string, sharedLamp:T.PointLight, plant:PlaceResidencePlant,populate:PopulateResidenceSuite,fixtures?:ResidenceFixtureAssets):SuiteView {
   const group=new T.Group();group.name=`residence-unit-${labelId}`;group.scale.set(u.side,1,u.bank);floor.add(group);
   const indoorPlant=SUITE_LAYOUT.plant;
   plant(group,"potted_01",indoorPlant.x,0,indoorPlant.z,1.24,.58,-.52);
@@ -678,22 +737,65 @@ function mountSuite(floor:T.Object3D,m:M,u:ResidenceUnit, labelId:string, shared
   plant(group,"potted_02",(pot.x0+pot.x1)/2,.028,(pot.z0+pot.z1)/2,.83,.62,u.bank*.44+u.side*.31);
   const b=new Batch();
   suiteArchitecture(b,m);
+  const bathStyle=u.side===u.bank?"warm":"modern";
+  if(bathStyle==="modern"){
+    b.put(m.porcelain,14.56,.047,7.52,1.08,.065,1.07);
+    b.put(m.elevatorTrim,14.99,.086,7.75,.112,.009,.112);
+    // This source's mirror was baked into an excluded shell wall. Mount a separate flush mirror.
+    b.put(m.elevatorTrim,15.115,1.428,5.50,.039,.65,.735);
+    b.put(m.cabinGlass,15.091,1.428,5.50,.014,.61,.693);
+  }
   b.flush(group,false,"residence-suite-static");
   for(const piece of furnitureBatches(m)) group.add(new T.Mesh(piece.geometry,piece.material));
   const source=sharedSuiteFallbacks.get(m)!; // built with the packed room furniture above
-  const fallback={console:source.console.clone(true),armchair:source.armchair.clone(true)};
+  const fallback={
+    console:source.console.clone(true),armchair:source.armchair.clone(true),
+    sofa:source.sofa.clone(true),table:source.table.clone(true),tv:source.tv.clone(true),
+  };
   group.add(...Object.values(fallback));
   group.visible=false;
   let started=false;
-  const furnish=()=>{if(!started){started=true;populate(group,fallback);}};
-  const door=new T.Group();door.position.set(7.73,0,4.795);group.add(door);
-  block(door,m.duskOak,.737,1.126,0,1.472,2.23,.081);
-  block(door,m.dark,.059,1.12,-.049,.032,2.10,.018);
-  block(door,m.bronze,1.272,1.03,-.072,.205,.043,.086);
-  block(group,m.bronze,7.70,1.15,4.791,.054,2.28,.146);
-  block(group,m.bronze,9.24,1.15,4.791,.054,2.28,.146);
-  block(group,m.bronze,8.46,2.248,4.79,1.59,.05,.146);
+  const furnish=()=>{if(!started){started=true;populate(group,fallback,u.side!==u.bank);}};
+  // The closed entrance remains visible in the corridor without rendering the entire suite.
+  const entry=new T.Group();entry.name=`residence-unit-entry-${labelId}`;
+  entry.scale.copy(group.scale);floor.add(entry);
+  const door=new T.Group();door.position.set(7.73,0,4.795);entry.add(door);
+  const fallbackDoor=new T.Group();fallbackDoor.name="residence-procedural-entry-leaf";door.add(fallbackDoor);
+  block(fallbackDoor,m.duskOak,.737,1.126,0,1.472,2.23,.081);
+  block(fallbackDoor,m.dark,.059,1.12,-.049,.032,2.10,.018);
+  block(fallbackDoor,m.bronze,1.272,1.03,-.072,.205,.043,.086);
+  block(entry,m.bronze,7.70,1.15,4.791,.054,2.28,.146);
+  block(entry,m.bronze,9.24,1.15,4.791,.054,2.28,.146);
+  block(entry,m.bronze,8.46,2.248,4.79,1.59,.05,.146);
+  let entryRequested=false;
+  const prepareEntryAppearance=()=>{
+    if(entryRequested||!fixtures)return;
+    entryRequested=true;
+    fixtures.entryDoor(door,1.472,2.23,fallbackDoor);
+  };
   label(floor,labelId,.64,.195,8.48*u.side,2.37,4.666*u.bank,u.bank===1?Math.PI:0);
+  const bathDoor=new T.Group();
+  bathDoor.name="residence-bathroom-door";
+  const bath=BATHROOM_DOOR;
+  bathDoor.position.set(bath.x,.019,bath.z);group.add(bathDoor);
+  block(bathDoor,m.suiteAccent,0,bath.height/2,bath.width/2,.051,bath.height-.041,bath.width-.017);
+  for(const side of [-1,1]){
+    block(bathDoor,m.elevatorTrim,side*.033,1.01,bath.width-.112,.011,.134,.044);
+    const lever=block(bathDoor,m.elevatorTrim,side*.061,1.026,bath.width-.155,.047,.026,.14);
+    lever.name="residence-bathroom-lever";
+  }
+  const bathFallback=new T.Group();bathFallback.name="residence-bathroom-fallback";group.add(bathFallback);
+  block(bathFallback,m.duskOak,14.81,.49,5.50,.58,.58,.96);
+  block(bathFallback,m.enamel,14.79,.82,5.50,.62,.081,.97);
+  block(bathFallback,m.enamel,14.98,.56,6.43,.24,.58,.39);
+  const bathBowl=new T.Mesh(new T.SphereGeometry(.25,12,8),m.enamel);
+  bathBowl.position.set(14.65,.37,6.42);bathBowl.scale.set(1.17,.69,.85);bathFallback.add(bathBowl);
+  block(bathFallback,m.clear,14.06,1.05,7.79,.019,1.98,.47);
+  let bathRequested=false;
+  const prepareBathroom=()=>{
+    if(bathRequested)return;
+    bathRequested=true;populate.bathroom?.(group,bathStyle,bathFallback);
+  };
   const balcony=new T.Group();balcony.name="residence-loggia-sliding-panel";
   balcony.position.set(LOGGIA_DOOR.center,0,LOGGIA_DOOR.z-.048);group.add(balcony);
   const width=LOGGIA_DOOR.right-LOGGIA_DOOR.left;
@@ -707,7 +809,7 @@ function mountSuite(floor:T.Object3D,m:M,u:ResidenceUnit, labelId:string, shared
   const lampShade=m.glow.clone();lampShade.color.set("#dfcbb0");lampShade.emissive.set("#ffc995");
   const shade=new T.Mesh(new T.CylinderGeometry(.205,.307,.283,24,1,true),lampShade);
   shade.position.set(UNIT_LAMP.x,1.13,UNIT_LAMP.z);group.add(shade);
-  return {group,door,balcony,lamp:sharedLamp,lampShade,furnish};
+  return {group,entry,door,balcony,lamp:sharedLamp,lampShade,furnish,prepareEntryAppearance,bathDoor,prepareBathroom};
 }
 
 function cabinControls(car:T.Group,m:M){
@@ -740,15 +842,16 @@ function cabinControls(car:T.Group,m:M){
 }
 
 function mountLiftCab(car:T.Group,m:M){
+  const shell=new T.Group();shell.name="residence-procedural-elevator-shell";car.add(shell);
   const steel=m.elevatorMetal, trim=m.elevatorTrim;
-  block(car,m.porcelain,0,-.013,-1.76,3.08,.073,3.43);
-  for(const x of [-1.39,1.39])block(car,trim,x,.028,-1.76,.033,.012,3.36);
-  for(const z of [-3.35,-.20])block(car,trim,0,.028,z,2.75,.012,.028);
-  block(car,m.cabinWood,0,1.36,-3.438,3.04,2.70,.092);
-  block(car,steel,1.00,1.36,-3.350,.62,2.67,.082);
-  block(car,trim,-.34,1.73,-3.373,1.60,1.61,.051);
-  block(car,m.cabinGlass,-.34,1.73,-3.341,1.515,1.52,.024);
-  block(car,m.cabinPhone,-.34,.43,-3.382,1.61,.85,.051);
+  block(shell,m.porcelain,0,-.013,-1.76,3.08,.073,3.43);
+  for(const x of [-1.39,1.39])block(shell,trim,x,.028,-1.76,.033,.012,3.36);
+  for(const z of [-3.35,-.20])block(shell,trim,0,.028,z,2.75,.012,.028);
+  block(shell,m.cabinWood,0,1.36,-3.438,3.04,2.70,.092);
+
+  block(shell,trim,-.34,1.73,-3.373,1.60,1.61,.051);
+  block(shell,m.cabinGlass,-.34,1.73,-3.341,1.515,1.52,.024);
+  block(shell,m.cabinPhone,-.34,.43,-3.382,1.61,.85,.051);
   // Laminated oak with narrow routed reveals in the rear and stainless kick plates.
   const detail=new Batch();
   for(let k=0;k<17;k++){
@@ -765,44 +868,86 @@ function mountLiftCab(car:T.Group,m:M){
   }
   detail.put(steel,0,2.607,-.169,2.95,.211,.13);
   detail.put(trim,0,.017,-.106,2.97,.041,.172);
-  detail.flush(car,false,"residence-lift-trim");
+  detail.flush(shell,false,"residence-lift-trim");
   for(const x of [-1.489,1.489]){
     for(const z of [-.71,-1.82,-2.87]){
-      block(car,steel,x,1.39,z,.095,2.58,1.037);
-      block(car,trim,x*.975,1.39,z+.503,.045,2.55,.023);
+      block(shell,steel,x,1.39,z,.095,2.58,1.037);
+      block(shell,trim,x*.975,1.39,z+.503,.045,2.55,.023);
     }
-    block(car,trim,x*.977,.10,-1.75,.075,.17,3.39);
-    block(car,trim,x*.904,.90,-1.81,.071,.051,2.41);
-    for(const z of [-2.97,-.67])block(car,trim,x*.942,.90,z,.165,.047,.052);
+    block(shell,trim,x*.977,.10,-1.75,.075,.17,3.39);
+    block(shell,trim,x*.904,.90,-1.81,.071,.051,2.41);
+    for(const z of [-2.97,-.67])block(shell,trim,x*.942,.90,z,.165,.047,.052);
   }
-  block(car,trim,-.34,.89,-3.24,1.55,.046,.073);
-  for(const x of [-1.06,.39])block(car,trim,x,.89,-3.29,.051,.045,.16);
-  block(car,m.softWhite,0,2.68,-1.76,3.05,.109,3.44);
-  block(car,steel,0,2.613,-1.78,2.53,.061,2.68);
-  block(car,m.cabinPhone,0,2.565,-1.77,2.25,.049,2.43);
-  block(car,m.cabinLed,0,2.535,-1.77,1.68,.018,2.10);
-  for(const x of [-1.39,1.39])block(car,m.cabinLed,x,2.575,-1.82,.030,.023,2.95);
+  block(shell,trim,-.34,.89,-3.24,1.55,.046,.073);
+  for(const x of [-1.06,.39])block(shell,trim,x,.89,-3.29,.051,.045,.16);
+  block(shell,m.softWhite,0,2.68,-1.76,3.05,.109,3.44);
+  block(shell,steel,0,2.613,-1.78,2.53,.061,2.68);
+  block(shell,m.cabinPhone,0,2.565,-1.77,2.25,.049,2.43);
+  block(shell,m.cabinLed,0,2.535,-1.77,1.68,.018,2.10);
+  for(const x of [-1.39,1.39])block(shell,m.cabinLed,x,2.575,-1.82,.030,.023,2.95);
   for(const z of [-.67,-1.25,-1.83,-2.41,-2.99]){
-    block(car,trim,-1.06,2.531,z,.188,.026,.080);
-    block(car,trim,1.06,2.531,z,.188,.026,.080);
+    block(shell,trim,-1.06,2.531,z,.188,.026,.080);
+    block(shell,trim,1.06,2.531,z,.188,.026,.080);
   }
-  return cabinControls(car,m);
+  // Keep the game-owned controls and backing anchored to the rear wall of either shell.
+  block(car,steel,1.00,1.36,-3.399,.51,1.96,.170);
+  return {shell,elevatorText:cabinControls(shell,m)};
+}
+
+/** Only the active game keys are relabelled, flush to the original circular faces.
+ * The source station has no usable separate digital display in the cab. Its real
+ * physical cab keys highlight the active floor. */
+function authoredCabControls(car:T.Group,kit:T.Group,m:M) {
+  const sides=kit.getObjectByName("Object_11") as T.Mesh|undefined;
+  if(sides)sides.material=m.cabWall; // keep the supplied wall geometry and soften its finish
+  const deck=kit.getObjectByName("Object_10") as T.Mesh|undefined;
+  if(deck)deck.material=m.cabFloor; // original deck mesh only; retain the track and sill
+  const stickers=new Map<string,{mesh:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>,color:T.Color}>();
+  for(const c of AUTHORED_LIFT_COP){
+    const canvas=document.createElement("canvas");canvas.width=160;canvas.height=96;
+    const ctx=canvas.getContext("2d")!;
+    const gradient=ctx.createLinearGradient(0,0,0,96);
+    gradient.addColorStop(0,"#a7a8a8");gradient.addColorStop(.34,"#e5e4df");gradient.addColorStop(1,"#c0bfba");
+    ctx.fillStyle=gradient;ctx.beginPath();ctx.ellipse(80,48,76,43,0,0,Math.PI*2);ctx.fill();
+    ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="500 59px sans-serif";
+    ctx.fillStyle="#282929";ctx.fillText(c.label,80,51);
+    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+    const mesh=new T.Mesh(new T.PlaneGeometry(.087,.054),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false}));
+    mesh.name="residence-native-elevator-key-label";
+    mesh.position.set(c.x,c.y,c.z);mesh.rotation.y=Math.PI/2;car.add(mesh);
+    stickers.set(c.label,{mesh,color:mesh.material.color});
+  }
+  return {
+    set(number:string){for(const [key,sticker] of stickers)sticker.color.set(key===number?"#ffe6a6":"#ffffff");},
+    dispose(){
+      for(const {mesh} of stickers.values()){
+        mesh.removeFromParent();mesh.geometry.dispose();mesh.material.map!.dispose();mesh.material.dispose();
+      }
+    },
+  };
 }
 
 function landingLiftFinish(floor:T.Group,m:M,id:number) {
+  // These static opaque parts share a floor and material; keep the call button,
+  // its labels and both animated door leaves separate.
+  const trim=new Batch();
   // Polished portals and narrow ribbed bronze header from the hall reference.
   for(const side of [-1,1]){
-    block(floor,m.porcelain,side*1.63,1.43,.125,.34,2.79,.25);
-    block(floor,m.elevatorTrim,side*1.438,1.37,.265,.050,2.70,.044);
+    trim.put(m.porcelain,side*1.63,1.43,.125,.34,2.79,.25);
+    trim.put(m.elevatorTrim,side*1.438,1.37,.265,.050,2.70,.044);
   }
-  block(floor,m.elevatorMetal,0,2.74,.245,2.88,.203,.09);
-  for(let i=0;i<34;i++)block(floor,m.elevatorTrim,-1.379+i*.0836,2.754,.30,.023,.168,.023);
-  block(floor,m.elevatorMetal,1.93,1.38,.286,.23,.56,.059);
-  label(floor,id===1?"G":id===25?"R":String(id),.143,.090,1.93,1.55,.319);
+  trim.put(m.elevatorMetal,0,2.74,.245,2.88,.203,.09);
+  for(let i=0;i<34;i++)trim.put(m.elevatorTrim,-1.379+i*.0836,2.754,.30,.023,.168,.023);
+  // Small marker is all the call station needs; gameplay continues to use [E].
+  const station=new T.Group();station.name="residence-elevator-compact-call";
+  station.position.set(1.93,1.29,.286);station.scale.setScalar(.60);floor.add(station);
+  block(station,m.elevatorMetal,0,.09,0,.23,.56,.059);
+  label(station,id===1?"G":id===25?"R":String(id),.143,.090,0,.26,.033);
   const callGeo=new T.CylinderGeometry(.053,.053,.022,24).rotateX(Math.PI/2);
-  const call=new T.Mesh(callGeo,m.elevatorTrim);call.position.set(1.93,1.29,.329);floor.add(call);
-  label(floor,"↑",.080,.040,1.93,1.289,.342);
-  block(floor,m.elevatorTrim,0,.011,.19,2.66,.032,.24);
+  const call=new T.Mesh(callGeo,m.elevatorTrim);call.position.set(0,0,.043);station.add(call);
+  label(station,"↑",.080,.040,0,-.001,.056);
+  trim.put(m.elevatorTrim,0,.011,.19,2.66,.032,.24);
+  trim.flush(floor,false,"residence-elevator-landing-trim");
 }
 
 function swimmingRoof(b:Batch,m:M) {
@@ -1075,7 +1220,7 @@ function mountRetailPodium(floor:T.Object3D,m:M):Map<string,T.Group> {
   return portals;
 }
 
-export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:number},m:M,software:boolean,plant:PlaceResidencePlant,registerLobby:RegisterResidenceLobby,populate:PopulateResidenceSuite):TowerView {
+export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:number},m:M,software:boolean,plant:PlaceResidencePlant,registerLobby:RegisterResidenceLobby,populate:PopulateResidenceSuite,fixtures?:ResidenceFixtureAssets):TowerView {
   const g=new T.Group();g.name=`residence-tower-${coordinate.id}`;g.position.set(coordinate.x,0,coordinate.z);parent.add(g);
   const exterior=new Batch();
   // Recessed slate glazing, alternating structural frames and projecting balcony edges.
@@ -1111,6 +1256,7 @@ export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:nu
     pinspots.emissiveIntensity=dawn*3.05;
   };
   const interior=new Map<number,InteriorView>();
+  let currentFloor:string=RESIDENCE_LEVELS[0].label;
   function ensureLevel(id:number):InteriorView{
     const existing=interior.get(id);if(existing)return existing;
     const level=RESIDENCE_LEVELS.find(a=>a.id===id);
@@ -1143,19 +1289,28 @@ export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:nu
       b.put(m.cabinLed,0,2.846,1.35,3.67,.033,.034);
       b.put(m.tile,0,.105,1.21,3.86,.043,2.11);
     } else residentialCorridor(b,m);
+    // Finish the fixed building sill up to the cab deck; no geometry runs into the shaft.
+    b.put(level.id===1?interiorMaterials.lobbyGray:m.porcelain,0,-.025,.025,2.88,.050,.32);
     b.put(m.porcelain,0,2.86,-.012,3.24,.38,.23);
 
     b.flush(floor,false,`residence-interior-batch-${level.id}`);
-    const left=makeLeaf(floor,m,0,0,.059,-1), right=makeLeaf(floor,m,0,0,.06,1);
-    landingLiftFinish(floor,m,level.id);
-    const v:InteriorView={landingLeft:left,landingRight:right};
+    const finish=new T.Group();finish.name="residence-landing-fallback";floor.add(finish);
+    const left=makeLeaf(finish,m,0,0,.059,-1),right=makeLeaf(finish,m,0,0,.06,1);
+    landingLiftFinish(finish,m,level.id);
+    // Keep the approved outside doors. The native cabin's distinct doors open
+    // concurrently inside the shaft using the same normalized simulation fraction.
+    const v:InteriorView={floor,landingLeft:left,landingRight:right,
+      setDoor(open){
+        left.position.x=-open*1.30;right.position.x=open*1.30;
+      },
+    };
     if(level.id===1) { v.shops=mountRetailPodium(floor,m); lobbyFinishes(floor,interiorMaterials,plant,coordinate.id,registerLobby); }
     if(level.id===25) label(floor,"SÂN THƯỢNG  ·  R",2.54,.227,0,2.69,.385);
     if(level.id===12||level.id===24){
       v.units=new Map();
       // One proximity lamp per floor handles active-unit illumination with no per-unit light count.
       const light=new T.PointLight("#ffd1a3",0,7,2);light.visible=false;floor.add(light);
-      for(const u of RESIDENCE_UNITS) v.units.set(u.id,mountSuite(floor,m,u,`${coordinate.id}${level.id}${u.id}`,light,plant,populate));
+      for(const u of RESIDENCE_UNITS) v.units.set(u.id,mountSuite(floor,m,u,`${coordinate.id}${level.id}${u.id}`,light,plant,populate,fixtures));
     }
     interior.set(level.id,v);
     return v;
@@ -1165,9 +1320,30 @@ export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:nu
   const car=new T.Group();car.name="residence-elevator-cab";g.add(car);
   car.position.y=RESIDENCE_LEVELS[0].y;
   car.visible=false;
-  const elevatorText=mountLiftCab(car,m);
-  const carLeft=makeLeaf(car,m,0,0,-.12,-1),carRight=makeLeaf(car,m,0,0,-.12,1);
-  return {group:g,car,carLeft,carRight,interior,ensureLevel,roofLamps:m.glow,elevatorText,updateNight};
+  const fallback=new T.Group();fallback.name="residence-car-fallback";car.add(fallback);
+  let {elevatorText}=mountLiftCab(fallback,m);
+  const carLeft=makeLeaf(fallback,m,0,0,-.12,-1),carRight=makeLeaf(fallback,m,0,0,-.12,1);
+  let skin:ReturnType<ResidenceFixtureAssets["elevator"]>|undefined;
+  let doorAmount=0;
+  const prepareElevatorAppearance=()=>{
+    if(skin||!fixtures)return;
+    skin=fixtures.elevator(car,fallback,false,()=>car.visible,kit=>{
+      const controls=authoredCabControls(car,kit,m);
+      elevatorText=controls.set;
+      elevatorText(currentFloor);
+      return controls.dispose;
+    });
+    skin.updateDoor(doorAmount);
+  };
+  return {group:g,car,carLeft,carRight,interior,ensureLevel,roofLamps:m.glow,
+    elevatorText(text){currentFloor=text;elevatorText(text);},
+    setCarDoor(open){
+      doorAmount=open;
+      carLeft.position.x=-open*1.30;carRight.position.x=open*1.30;
+      skin?.updateDoor(open);
+    },
+    hasAuthoredLift:()=>skin?.isReady()??false,
+    prepareElevatorAppearance,updateNight};
 }
 
 export function mountResidenceGround(parent:T.Object3D,parcel:CityRect,m:M,software:boolean,register?:(r:CityRect)=>void) {

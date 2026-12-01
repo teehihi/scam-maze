@@ -277,17 +277,18 @@ export const ChapterStatusCluster: React.FC<ChapterStatusClusterProps> = ({ reso
 
 export interface ChapterTopBarProps {
   cash: number;
+  dogDebitSeq?: number;
   /** Opens the host's pause menu (with Settings); the button is hidden without it. */
   onOpenSettings?: () => void;
   onHoverSound?: () => void;
 }
 
 /** Top-right corner: cash as icon, amount and unit, then the settings button. Both are one height (ROW_PX). */
-export const ChapterTopBar: React.FC<ChapterTopBarProps> = ({ cash, onOpenSettings, onHoverSound }) => {
+export const ChapterTopBar: React.FC<ChapterTopBarProps> = ({ cash, dogDebitSeq, onOpenSettings, onHoverSound }) => {
   const { t } = useTranslation("chapter1");
   return (
     <div className="flex items-center gap-6" style={{ height: ROW_PX }} onMouseDown={stop} data-testid="chapter-top-bar">
-      <ChapterCashBalance cash={cash} />
+      <ChapterCashBalance cash={cash} dogDebitSeq={dogDebitSeq} />
       {onOpenSettings && (
         <button type="button" onClick={onOpenSettings} onPointerEnter={onHoverSound} className={`${MENU_BUTTON} h-full !text-xl leading-none`} aria-keyshortcuts="Escape" data-testid="hud-settings">
           <span aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER} !p-0`} style={{ width: ROW_PX, height: ROW_PX }}>

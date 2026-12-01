@@ -22,6 +22,7 @@ export function mountPoolBankReflection(parent: T.Object3D, bounds: CityRect, su
   // The reflection scene borrows only the district's exterior meshes. No traffic,
   // gameplay, interiors, water surfaces, or shadow pass are rendered recursively.
   const bank = new T.Scene();
+  if (import.meta.env.DEV) bank.name = "song-xanh-pool-reflection";
   bank.add(new T.HemisphereLight(0xe6f0ff,0x9ca59b,1.25));
   const borrowed = new Map<T.Mesh,T.Mesh>();
   const where = new T.Vector3(), oldPos = new T.Vector3(Infinity,Infinity,Infinity);

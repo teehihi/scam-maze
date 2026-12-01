@@ -1,6 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { GameCanvas } from "../game/core/GameCanvas";
 import { MainMenuOverlay } from "../features/menu/MainMenuOverlay";
 import { MenuStartupLoading } from "../features/loading/MenuStartupLoading";
 import { ChapterLoadingFlow } from "../features/loading/ChapterLoadingFlow";
@@ -20,6 +19,9 @@ import { createLocalStorageSaveSource } from "../game/saves/saveGame";
 import type { GameSettings } from "@scammaze/shared-types";
 import { applyLocale, i18n } from "../i18n";
 import { loadSettings, saveSettings } from "./settingsStorage";
+
+// The menu scene preloads its 3D street and sky. Keep those requests out of direct game-world routes.
+const GameCanvas = lazy(() => import("../game/core/GameCanvas").then(module => ({ default: module.GameCanvas })));
 
 // Standalone playgrounds and map previews must not ride along with the menu or Chapter 1.
 const TestMovePage = lazy(() => import("../features/testmove").then((module) => ({ default: module.TestMovePage })));
@@ -645,12 +647,14 @@ export const App: React.FC = () => {
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#13111f]">
       {/* 3D WebGL Canvas Layer */}
-      <GameCanvas
-        settings={settings}
-        onSceneReady={handleSceneReady}
-        onSceneError={handleSceneError}
-        paused={screen.kind !== "menu"}
-      />
+      <Suspense fallback={null}>
+        <GameCanvas
+          settings={settings}
+          onSceneReady={handleSceneReady}
+          onSceneError={handleSceneError}
+          paused={screen.kind !== "menu"}
+        />
+      </Suspense>
 
       {/* HTML / React Menu Overlay */}
       {screen.kind === "menu" && (

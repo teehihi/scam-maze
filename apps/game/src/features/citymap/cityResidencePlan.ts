@@ -12,6 +12,13 @@ export const LIFT_COP = [
   {id:12,label:"12",x:1.0,y:1.06,z:-3.245},
   {id:1,label:"G",x:1.0,y:.83,z:-3.245},
 ] as const;
+/** Side-wall native control station: targets aligned to the source kit, facing into its cabin. */
+export const AUTHORED_LIFT_COP = [
+  {id:25,label:"R",x:-1.337,y:1.752,z:-.578},
+  {id:24,label:"24",x:-1.337,y:1.822,z:-.578},
+  {id:12,label:"12",x:-1.337,y:1.891,z:-.578},
+  {id:1,label:"G",x:-1.337,y:1.545,z:-.578},
+] as const;
 export const TOWER_HALF = { x:16,z:17.5 };
 export const GATE = { x:194.25, z:17.1, halfWidth:3.6 };
 export type Level = typeof RESIDENCE_LEVELS[number];
@@ -155,7 +162,7 @@ const POOL = rect(-13.12,3.97,-13.73,-8.25);
 // shadows and collision for all four transformed apartments on each floor.
 export const SUITE_LAYOUT = {
   sofa: {x:11.35,z:10.08,w:1.00,d:2.44},
-  table: {x:12.90,z:10.10,w:.64,d:1.26},
+  table: {x:12.90,z:10.10,w:.72,d:.72},
   dining: {x:9.84,z:7.13,w:1.58,d:.84},
   chairs: [9.47,10.21].flatMap(x=>[6.53,7.73].map(z=>({x,z,w:.48,d:.51}))),
   armchair:{x:6.72,z:10.08,w:.92,d:.89},
@@ -167,11 +174,23 @@ export const SUITE_LAYOUT = {
 } as const;
 const layoutFeatures=Object.values(SUITE_LAYOUT).flatMap(p=> "x" in p ? [p]:p)
   .map(p=>rect(p.x-p.w/2,p.x+p.w/2,p.z-p.d/2,p.z+p.d/2));
+export const BATHROOM_DOOR = {x:12.57,z:6.485,width:1.065,height:2.36,maxAngle:Math.PI*.5} as const;
+export const BATHROOM_FIXTURES=[
+  rect(14.48,15.10,5.01,5.99), // vanity
+  rect(14.43,15.11,6.20,6.64), // toilet
+  rect(14.05,15.16,6.95,8.05), // shower and curb
+];
+export function bathroomDoorBlocks(x:number,z:number,angle:number,r=.25){
+  const dx=x-BATHROOM_DOOR.x,dz=z-BATHROOM_DOOR.z;
+  if(Math.abs(dx)>1.4||Math.abs(dz)>1.4)return false;
+  const sx=Math.sin(angle),sz=Math.cos(angle);
+  const distance=Math.min(BATHROOM_DOOR.width,Math.max(0,dx*sx+dz*sz));
+  return (dx-distance*sx)**2+(dz-distance*sz)**2<(r+.033)**2;
+}
 const unitFeatures = [
   ...layoutFeatures,
   rect(6.06,8.44,13.05,15.23),// bed
-  rect(13.66,15.08,4.99,6.10),// bath vanity
-  rect(14.04,15.13,7.10,7.99),// toilet
+  ...BATHROOM_FIXTURES,
   rect(14.10,14.65,13.54,14.09), // lamp
 ];
 export type ResidenceFloorAccess = {
@@ -179,6 +198,7 @@ export type ResidenceFloorAccess = {
   flatDoors?: Partial<Record<ResidenceUnitId,boolean>>;
   balconyOpen?: Partial<Record<ResidenceUnitId,boolean>>;
   balconySlides?: Partial<Record<ResidenceUnitId,number>>;
+  bathroomDoorAngles?: Partial<Record<ResidenceUnitId,number>>;
   liftOpen:boolean;
   insideLift:boolean;
   shopOpen?:Record<string,boolean>;
@@ -212,6 +232,8 @@ export function canStandInTower(level:Level,x:number,z:number,options:ResidenceF
     if(u) {
       const ux=x*u.side, uz=z*u.bank;
       if(unitFeatures.some(b=>isIn(b,ux,uz,r))) return false;
+      const bathAngle=options.bathroomDoorAngles?.[u.id];
+      if(bathAngle!==undefined&&bathroomDoorBlocks(ux,uz,bathAngle,r)) return false;
       if(uz>15.54 && Object.values(LOGGIA_FURNITURE).some(b=>isIn(b,ux,uz,r))) return false;
       const opened=options.balconyOpen?.[u.id] ?? !options.balconyOpen;
       const slide=options.balconySlides?.[u.id] ?? (opened?1:0);

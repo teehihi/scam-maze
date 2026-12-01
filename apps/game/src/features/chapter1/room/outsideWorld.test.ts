@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../khupho/world/streetFurniture", () => ({ loadStreetFurniture: mocks.furniture }));
 vi.mock("./chapterSuperCub", () => ({ mountChapterSuperCub: mocks.mountCub }));
-vi.mock("../../citymap/mountSaigonCity", () => ({ mountSaigonCity: mocks.mount }));
+vi.mock("../../citymap/mountSaigonCity", () => ({ mountSaigonCity: mocks.mount, prepareSaigonCityLayout: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
   OpenWorldEngine: class {
     atmosphere = { state: { nightFactor: .4, rainIntensity: .1 } };
@@ -186,7 +186,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     await vi.dynamicImportSettled();
     expect(mocks.furniture).toHaveBeenCalledOnce();
     expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
-      recoverAuthoredTraffic: true, skyPresentation: "chapter", deferAmbient: true, resumePosition: { x: 408.2806, z: -187.1525 },
+      preparedCity: undefined, recoverAuthoredTraffic: true, skyPresentation: "chapter", deferAmbient: true, resumePosition: { x: 408.2806, z: -187.1525 },
     });
     expect(fixture.room.finishCheckpointRestore).toHaveBeenCalledExactlyOnceWith(pose);
     expect(mocks.mount.mock.invocationCallOrder[0]).toBeLessThan(fixture.room.finishCheckpointRestore.mock.invocationCallOrder[0]);

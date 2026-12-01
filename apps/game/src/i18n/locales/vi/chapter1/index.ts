@@ -1,6 +1,7 @@
 import type en from "../../en/chapter1";
 import type { LocaleShape } from "../../../types";
 import hud from "./hud";
+import radio from "./radio";
 import phone from "./phone";
 import story from "./story";
 import outcome from "./outcome";
@@ -15,6 +16,7 @@ import finance from "./finance";
 
 const chapter1: LocaleShape<typeof en> = {
   ...hud,
+  ...radio,
   ...phone,
   ...story,
   ...outcome,

@@ -1,7 +1,7 @@
 import { VN_TRAFFIC_TUNING } from "./driverModels";
 import type { SaigonRoadGraph } from "./roadGraph";
 import { sampleEdge, sampleTurn } from "./roadGraph";
-import type { OBB2D, PedestrianObstacle, PlayerCollisionResult, StaticTrafficObstacle, VehicleAgent } from "./types";
+import type { OBB2D, PedestrianObstacle, PlayerCollisionResult, RoadEdge, StaticTrafficObstacle, VehicleAgent } from "./types";
 
 const CELL_SIZE = 8;
 
@@ -149,11 +149,14 @@ export interface HazardForecast {
 /**
  * Spatial Hash Grid + Exact 2D OBB/SAT + CARLA-style Geodesic Collision Forecast.
  */
+type StaticForecastShape = { id: string; bounds: OBB2D; radius: number };
+type RouteProbe = OBB2D & { dist: number };
+
 export class TrafficCollisionSystem {
   private readonly grid = new Map<number, VehicleAgent[]>();
   private readonly obbs = new Map<string, OBB2D>();
-  private readonly staticGrid = new Map<number, StaticTrafficObstacle[]>();
-  private readonly largeStaticObstacles: StaticTrafficObstacle[] = [];
+  private readonly staticGrid = new Map<number, StaticForecastShape[]>();
+  private readonly largeStaticObstacles: StaticForecastShape[] = [];
 
   /** Replace the city's static forecast geometry without rebuilding it on every traffic step. */
   setStaticObstacles(obstacles: readonly StaticTrafficObstacle[]): void {
@@ -166,21 +169,31 @@ export class TrafficCollisionSystem {
         obstacle.x0 >= obstacle.x1 || obstacle.z0 >= obstacle.z1
       ) continue;
 
+      // Static geometry is replaced as a snapshot by the owner. All vehicles then reuse
+      // these exact OBBs and radii instead of constructing one per obstacle per forecast.
+      const halfWidth = (obstacle.x1 - obstacle.x0) / 2;
+      const halfLength = (obstacle.z1 - obstacle.z0) / 2;
+      const shape: StaticForecastShape = {
+        id: obstacle.id,
+        bounds: { x: (obstacle.x0 + obstacle.x1) / 2, z: (obstacle.z0 + obstacle.z1) / 2,
+          halfWidth, halfLength, fx: 0, fz: 1, rx: -1, rz: 0 },
+        radius: Math.hypot(halfWidth, halfLength),
+      };
       const x0 = Math.floor(obstacle.x0 / CELL_SIZE);
       const x1 = Math.floor(obstacle.x1 / CELL_SIZE);
       const z0 = Math.floor(obstacle.z0 / CELL_SIZE);
       const z1 = Math.floor(obstacle.z1 / CELL_SIZE);
       const cellCount = (x1 - x0 + 1) * (z1 - z0 + 1);
       if (cellCount > 256) {
-        this.largeStaticObstacles.push(obstacle);
+        this.largeStaticObstacles.push(shape);
         continue;
       }
       for (let ix = x0; ix <= x1; ix += 1) {
         for (let iz = z0; iz <= z1; iz += 1) {
           const key = cellKey(ix, iz);
           const bucket = this.staticGrid.get(key);
-          if (bucket) bucket.push(obstacle);
-          else this.staticGrid.set(key, [obstacle]);
+          if (bucket) bucket.push(shape);
+          else this.staticGrid.set(key, [shape]);
         }
       }
     }
@@ -232,8 +245,8 @@ export class TrafficCollisionSystem {
     return out;
   }
 
-  private queryStaticRadius(x: number, z: number, radius: number): StaticTrafficObstacle[] {
-    const out: StaticTrafficObstacle[] = [];
+  private queryStaticRadius(x: number, z: number, radius: number): StaticForecastShape[] {
+    const out: StaticForecastShape[] = [];
     const seen = new Set<string>();
     const x0 = Math.floor((x - radius) / CELL_SIZE);
     const x1 = Math.floor((x + radius) / CELL_SIZE);
@@ -241,7 +254,9 @@ export class TrafficCollisionSystem {
     const z1 = Math.floor((z + radius) / CELL_SIZE);
     for (let ix = x0; ix <= x1; ix += 1) {
       for (let iz = z0; iz <= z1; iz += 1) {
-        for (const obstacle of this.staticGrid.get(cellKey(ix, iz)) ?? []) {
+        const cell = this.staticGrid.get(cellKey(ix, iz));
+        if (!cell) continue;
+        for (const obstacle of cell) {
           if (seen.has(obstacle.id)) continue;
           seen.add(obstacle.id);
           out.push(obstacle);
@@ -254,6 +269,31 @@ export class TrafficCollisionSystem {
       out.push(obstacle);
     }
     return out;
+  }
+
+  /** Strip-local projections for the lateral planner; braking still uses exact hazards. */
+  passingObstacles(v: VehicleAgent, edge: RoadEdge, player: {x:number;y:number;z:number},
+    pedestrians: readonly PedestrianObstacle[]): RoadEdge["curbObstructions"] {
+    const result:RoadEdge["curbObstructions"] = [];
+    const project = (x:number,z:number,halfLong:number,halfLat:number) => {
+      const dx=x-edge.start.x,dz=z-edge.start.z;
+      const s=dx*edge.tx+dz*edge.tz,lat=dx*edge.rx+dz*edge.rz;
+      if(s+halfLong<v.s-v.halfLength-.4 || s-halfLong>v.s+22 ||
+        lat-halfLat>edge.width/2+.35 || lat+halfLat< -edge.width/2-.35)return;
+      result.push({s,halfLen:halfLong,latMin:lat-halfLat,latMax:lat+halfLat});
+    };
+    if(player.y<1.15)project(player.x,player.z,.45,.58);
+    for(const p of pedestrians){
+      // Predict a walker's lateral drift, not just their current position.
+      if(Math.abs(p.x-v.x)>27||Math.abs(p.z-v.z)>27)continue;
+      project(p.x+p.vx*.55,p.z+p.vz*.55,p.radius+.36+.55*Math.abs(p.vx*edge.tx+p.vz*edge.tz),
+        p.radius+.38+.55*Math.abs(p.vx*edge.rx+p.vz*edge.rz));
+    }
+    for(const b of this.queryStaticRadius(v.x+edge.tx*9,v.z+edge.tz*9,16)){
+      const {x,z,halfWidth:hx,halfLength:hz}=b.bounds;
+      project(x,z,Math.abs(edge.tx)*hx+Math.abs(edge.tz)*hz,Math.abs(edge.rx)*hx+Math.abs(edge.rz)*hz);
+    }
+    return result;
   }
 
   /**
@@ -392,36 +432,14 @@ export class TrafficCollisionSystem {
     // Static buildings, medians, and poles use a separate, rarely-updated hash so every vehicle
     // can forecast them along its actual curved route without scanning the whole city every frame.
     const staticNearby = this.queryStaticRadius(scanCenterX, scanCenterZ, lookDist * 0.65 + 4.5);
-    for (const obstacle of staticNearby) {
-      const halfX = (obstacle.x1 - obstacle.x0) / 2;
-      const halfZ = (obstacle.z1 - obstacle.z0) / 2;
-      const obstacleObb: OBB2D = {
-        x: (obstacle.x0 + obstacle.x1) / 2,
-        z: (obstacle.z0 + obstacle.z1) / 2,
-        halfWidth: halfX,
-        halfLength: halfZ,
-        fx: 0,
-        fz: 1,
-        rx: -1,
-        rz: 0,
-      };
-      if (Math.hypot(obstacleObb.x - v.x, obstacleObb.z - v.z) > lookDist + Math.hypot(halfX, halfZ) + v.halfLength + 1) continue;
+    for (const {bounds: obstacleObb,radius} of staticNearby) {
+      if (Math.hypot(obstacleObb.x - v.x, obstacleObb.z - v.z) > lookDist + radius + v.halfLength + 1) continue;
 
       for (const probe of probes) {
         if (probe.dist - v.halfLength >= bestGap) break;
-        const probeObb: OBB2D = {
-          x: probe.x,
-          z: probe.z,
-          halfWidth: v.halfWidth + 0.16,
-          halfLength: v.halfLength + 0.25,
-          fx: probe.tx,
-          fz: probe.tz,
-          rx: -probe.tz,
-          rz: probe.tx,
-        };
-        if (!testOBBvsOBB(probeObb, obstacleObb).hit) continue;
+        if (!testOBBvsOBB(probe, obstacleObb).hit) continue;
 
-        const obstacleAlongRadius = halfX * Math.abs(probe.tx) + halfZ * Math.abs(probe.tz);
+        const obstacleAlongRadius = obstacleObb.halfWidth * Math.abs(probe.fx) + obstacleObb.halfLength * Math.abs(probe.fz);
         const net = Math.max(-0.5, probe.dist - v.halfLength - obstacleAlongRadius - 0.35);
         if (net < bestGap) {
           bestGap = net;
@@ -471,17 +489,7 @@ export class TrafficCollisionSystem {
       // Geodesic curved-corridor check (handles turning vehicles, merging vehicles, and cross-traffic!)
       for (const probe of probes) {
         if (probe.dist - v.halfLength >= bestGap) break;
-        const probeObb: OBB2D = {
-          x: probe.x,
-          z: probe.z,
-          halfWidth: v.halfWidth + 0.16,
-          halfLength: v.halfLength + 0.25,
-          fx: probe.tx,
-          fz: probe.tz,
-          rx: -probe.tz,
-          rz: probe.tx,
-        };
-        const hit = testOBBvsOBB(probeObb, oObb);
+        const hit = testOBBvsOBB(probe, oObb);
         if (hit.hit) {
           // Determine priority if crossing: vehicle already closer to conflict point has priority
           const otherDistToProbe = Math.hypot(other.x - probe.x, other.z - probe.z);
@@ -511,7 +519,7 @@ export class TrafficCollisionSystem {
           }
           if (net < bestGap) {
             bestGap = net;
-            const proj = Math.max(0, (probe.tx * oObb.fx + probe.tz * oObb.fz) * other.speed);
+            const proj = Math.max(0, (probe.fx * oObb.fx + probe.fz * oObb.fz) * other.speed);
             bestSpeed = proj;
             bestAccel = 0;
             bestKind = "vehicle";
@@ -589,12 +597,14 @@ export class TrafficCollisionSystem {
     graph: SaigonRoadGraph,
     lookDist: number,
     count: number,
-  ): { x: number; z: number; tx: number; tz: number; dist: number }[] {
-    const out: { x: number; z: number; tx: number; tz: number; dist: number }[] = [];
+  ): RouteProbe[] {
+    const out: RouteProbe[] = [];
+    const halfWidth=v.halfWidth+.16, halfLength=v.halfLength+.25;
     for (let k = 1; k <= count; k++) {
       const d = (lookDist * k) / count;
       const sample = this.advanceAlongPlan(v, graph, d);
-      if (sample) out.push({ x: sample.x, z: sample.z, tx: sample.tx, tz: sample.tz, dist: d });
+      if (sample) out.push({ x: sample.x, z: sample.z, fx: sample.tx, fz: sample.tz,
+        rx: -sample.tz, rz: sample.tx, halfWidth, halfLength, dist: d });
     }
     return out;
   }
@@ -609,34 +619,29 @@ export class TrafficCollisionSystem {
       if (!turn) return null;
       const ns = v.s + deltaS;
       if (ns <= turn.length) {
-        const s = sampleTurn(turn, ns, v.latOffset * (1 - ns / turn.length));
-        return { x: s.x, z: s.z, tx: s.tx, tz: s.tz };
+        return sampleTurn(turn, ns, v.latOffset * (1 - ns / turn.length));
       }
       const nextEdge = graph.edges.get(turn.toEdgeId);
       if (!nextEdge) return null;
-      const s = sampleEdge(nextEdge, ns - turn.length, v.targetLatOffset);
-      return { x: s.x, z: s.z, tx: s.tx, tz: s.tz };
+      return sampleEdge(nextEdge, ns - turn.length, v.targetLatOffset);
     }
 
     const edge = graph.edges.get(v.edgeId);
     if (!edge) return null;
     const ns = v.s + deltaS;
     if (ns <= edge.length) {
-      const s = sampleEdge(edge, ns, v.latOffset);
-      return { x: s.x, z: s.z, tx: s.tx, tz: s.tz };
+      return sampleEdge(edge, ns, v.latOffset);
     }
     if (v.nextTurnId) {
       const turn = graph.turns.get(v.nextTurnId);
       if (turn) {
         const rem = ns - edge.length;
         if (rem <= turn.length) {
-          const s = sampleTurn(turn, rem, v.latOffset * Math.max(0, 1 - rem / turn.length));
-          return { x: s.x, z: s.z, tx: s.tx, tz: s.tz };
+          return sampleTurn(turn, rem, v.latOffset * Math.max(0, 1 - rem / turn.length));
         }
         const nextEdge = graph.edges.get(turn.toEdgeId);
         if (nextEdge) {
-          const s = sampleEdge(nextEdge, rem - turn.length, v.targetLatOffset);
-          return { x: s.x, z: s.z, tx: s.tx, tz: s.tz };
+          return sampleEdge(nextEdge, rem - turn.length, v.targetLatOffset);
         }
       }
     }

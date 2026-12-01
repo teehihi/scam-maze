@@ -8,25 +8,40 @@ const nearFloor = [
   SUITE_LAYOUT.shoeBench,SUITE_LAYOUT.plant,...SUITE_LAYOUT.chairs,
 ];
 
+let suiteContactsPixels:Uint8Array<ArrayBuffer>|undefined;
+function buildSuiteContactsPixels(w:number,h:number) {
+  const data=new Uint8Array(w*h);
+  const xs=Float64Array.from({length:w},(_,i)=>5.62+(i+.5)/w*9.65);
+  const zs=Float64Array.from({length:h},(_,j)=>4.83+(j+.5)/h*10.68);
+  const axisDistance=(coord:number,center:number,extent:number)=>Math.max(0,Math.abs(coord-center)-extent);
+  const distances=nearFloor.map((p:Footprint)=>({
+    dx:xs.map(x=>axisDistance(x,p.x,p.w*.47)),dz:zs.map(z=>axisDistance(z,p.z,p.d*.45)),
+    solid:p===SUITE_LAYOUT.sofa||p===SUITE_LAYOUT.kitchenLeft||p===SUITE_LAYOUT.kitchenRight||p===SUITE_LAYOUT.console,
+  }));
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const x=xs[i],z=zs[j],edges=Math.min(x-5.73,15.17-x,z-4.92);
+    const wall=.23*Math.exp(-Math.max(0,edges)*9);
+    let nearestSolid=Infinity,nearestLight=Infinity;
+    let solidX=0,solidZ=0,lightX=0,lightZ=0;
+    // Both falloff curves decrease with distance. Their maximum can only come
+    // from the nearest footprint in each group, not every expensive exp/hypot.
+    for(const {dx,dz,solid} of distances){
+      const a=dx[i],b=dz[j],value=a*a+b*b;
+      if(solid){if(value<nearestSolid){nearestSolid=value;solidX=a;solidZ=b;}}
+      else if(value<nearestLight){nearestLight=value;lightX=a;lightZ=b;}
+    }
+    const ds=Math.hypot(solidX,solidZ),dl=Math.hypot(lightX,lightZ);
+    const strong=.31*Math.exp(-ds*11)+.17*Math.exp(-ds*4);
+    const light=.17*Math.exp(-dl*16)+.12*Math.exp(-dl*4);
+    data[j*w+i]=Math.round((1-wall)*(1-Math.max(strong,light))*255);
+  }
+  return data;
+}
+
 // Shared apartment-local occlusion. A wide soft falloff catches overhangs while the
 // shorter falloff anchors the plinths/feet, including the sofa on top of the rug.
 export function suiteFloorContacts() {
-  const w=192,h=208,data=new Uint8Array(w*h);
-  const footprintDistance=(x:number,z:number,p:Footprint)=>Math.hypot(
-    Math.max(0,Math.abs(x-p.x)-p.w*.47),Math.max(0,Math.abs(z-p.z)-p.d*.45));
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-    const x=5.62+(i+.5)/w*9.65,z=4.83+(j+.5)/h*10.68;
-    const edges=Math.min(x-5.73,15.17-x,z-4.92);
-    const wall=.23*Math.exp(-Math.max(0,edges)*9);
-    let furniture=0;
-    for(const p of nearFloor) {
-      const d=footprintDistance(x,z,p);
-      const solid=p===SUITE_LAYOUT.sofa||p===SUITE_LAYOUT.kitchenLeft||p===SUITE_LAYOUT.kitchenRight||p===SUITE_LAYOUT.console;
-      const shadow=(solid?.31:.17)*Math.exp(-d*(solid?11:16))+(solid?.17:.12)*Math.exp(-d*4);
-      furniture=Math.max(furniture,shadow);
-    }
-    data[j*w+i]=Math.round((1-wall)*(1-furniture)*255);
-  }
+  const w=192,h=208,data=suiteContactsPixels ??= buildSuiteContactsPixels(w,h);
   const map=new T.DataTexture(data,w,h,T.RedFormat);
   map.name="residence-suite-contact-occlusion";
   map.magFilter=map.minFilter=T.LinearFilter;

@@ -13,9 +13,13 @@ import { ChapterLoadingFlow } from "./ChapterLoadingFlow";
 import { CHAPTER_LOADING_MIN_DISPLAY_MS } from "./loadingHold";
 
 const fake = vi.hoisted(() => ({
+  paint: null as Promise<void> | null,
   gate: null as Promise<void> | null,
   disposed: vi.fn(),
   failConstruction: false,
+}));
+vi.mock("../../game/loading/loadingTaskBoundary", () => ({
+  waitForLoadingPaint: () => fake.paint ?? Promise.resolve(),
 }));
 vi.mock("../roomv2/game/engine", () => ({
   Engine: class {
@@ -60,6 +64,7 @@ beforeEach(() => {
   Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({
     matches: true, addEventListener() {}, removeEventListener() {},
   }) });
+  fake.paint = null;
   fake.gate = null;
   fake.failConstruction = false;
   fake.disposed.mockClear();
@@ -162,6 +167,22 @@ describe("direct room entry loading gate", () => {
     expect(onBackToMenu).not.toHaveBeenCalled();
     await advance(1);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
+  });
+
+  it("covers the scene before renderer creation and keeps cancellation authoritative across that yield", async () => {
+    let painted!: () => void;
+    fake.paint = new Promise<void>(resolve => { painted = resolve; });
+    const rig = mount();
+    await settle();
+    expect(screen.getByTestId("scene-transition").getAttribute("data-state")).toBe("visible");
+    expect(document.querySelector("[data-room-preload]")).toBeNull();
+    fireEvent.keyDown(window, { key:"Escape" });
+    fireEvent.keyDown(window, { key:"Escape" });
+    await advance(0);
+    expect(rig.onBackToMenu).toHaveBeenCalledTimes(1);
+    await act(async () => painted());
+    expect(document.querySelector("[data-room-preload]")).toBeNull();
+    expect(rig.onEnterChapter).not.toHaveBeenCalled();
   });
 
   it("reports and retries a renderer creation failure without entering a broken room", async () => {

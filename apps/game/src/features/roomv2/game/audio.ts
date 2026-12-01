@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { KEYBOARD_SFX } from '../../../config/assetPaths';
 import { BackgroundMusic } from './backgroundAudio';
+import { DEFAULT_RADIO_STATION, type RadioStation } from './radioTracks';
 
 export class Emitter {
   pa: THREE.PositionalAudio;
@@ -83,6 +84,7 @@ export class AudioEngine {
   private rainFilter?: BiquadFilterNode;
   private music?: BackgroundMusic;
   private musicVolume = 0;
+  private station: RadioStation = DEFAULT_RADIO_STATION;
   timers: number[] = [];
 
   constructor(camera: THREE.Camera) {
@@ -146,6 +148,7 @@ export class AudioEngine {
     this.ctx.resume();
     const out = this.listener.getInput();
     this.music = new BackgroundMusic(this.ctx, out);
+    this.music.setStation(this.station);
     this.cityDuck = this.gain(1);
     this.cityDuck.connect(out);
 
@@ -368,6 +371,10 @@ export class AudioEngine {
   duckCity(v: number) { this.moodDuck = v; this.applyDuck(0.8); }
   /** Lowers the rain, the city and the clock under a voice (true) or restores them (false). */
   duckForVoice(on: boolean) { this.voiceDuck = on ? VOICE_DUCK : 1; this.applyDuck(on ? 0.08 : 0.6); }
+  setBackgroundMusicStation(station: RadioStation) {
+    this.station = station;
+    this.music?.setStation(station);
+  }
   setBackgroundMusicVolume(volume: number) {
     this.musicVolume = volume;
     this.music?.update(volume, this.voiceDuck < 1, this.ringDuck < 1);

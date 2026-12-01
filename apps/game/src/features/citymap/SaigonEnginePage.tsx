@@ -9,7 +9,8 @@ import { buildCityPedestrianPlan } from "./cityPedestrians";
 import { inRealWorld } from "./realWorldFootprint";
 import type { CityRect } from "./cityGen";
 import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
-import { mountSaigonCity } from "./mountSaigonCity";
+import { mountSaigonCity, prepareSaigonCityLayout } from "./mountSaigonCity";
+import type { CityPerfReport } from "./cityPerformance";
 
 /** Counts one draw per geometry group as a conservative, pre-render scene estimate. */
 function estimateSceneDrawCalls(scene: OpenWorldEngine["scene"]): number {
@@ -100,6 +101,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
   const [error, setError] = useState<string | null>(null);
   const [debugPanelEnabled, setDebugPanelEnabled] = useState(false);
   const [debugStats, setDebugStats] = useState<PreviewDebugStats | null>(null);
+  const [perfHud, setPerfHud] = useState<{ report: CityPerfReport; exportJson: () => void } | null>(null);
   const [urbanStats, setUrbanStats] = useState<(UrbanAuditResult["stats"] & { ms: number }) | null>(null);
   const [urbanVisible, setUrbanVisible] = useState(false);
   const urbanControls = useRef<{ scan: () => void; toggle: () => void } | null>(null);
@@ -122,9 +124,12 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     };
     let frameId = 0;
     let diagnosticsTimer: number | null = null;
+    let perfTimer: number | null = null;
+    let perf: import("./cityPerformance").CityPerformance | undefined;
     let measuredFrameMs = 0;
     const frameIntervals: number[] = [];
     let cancelled = false;
+    const layoutAbort = new AbortController();
     const qs = new URLSearchParams(window.location.search);
     const debugEnabled = qs.get("debug") === "1";
     const urbanEnabled = import.meta.env.DEV && debugEnabled;
@@ -133,12 +138,25 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
 
     void (async () => {
       try {
+        if (import.meta.env.DEV && qs.get("perf") === "1") {
+          const { CityPerformance } = await import("./cityPerformance");
+          if (cancelled) return;
+          const trace = qs.get("perfTrace") === "1"
+            ? (span: { label: string; startMs: number; durationMs: number }) => console.debug("[saigon-perf-stage]", JSON.stringify(span))
+            : undefined;
+          perf = new CityPerformance(undefined, true, trace, qs.get("perfAttribution") === "1");
+          perf.mark("Saigon route entered");
+        }
+        const propsStart = perf?.now();
         // Đồ vỉa hè thật phải có **trước** khi dựng: `choLon.ts` chọn prop lúc construct.
         await loadStreetFurniture().catch((err) => console.error("[saigon] đồ vỉa hè lỗi", err));
         if (cancelled) return;
+        if (propsStart !== undefined) perf!.recordStage("required street furniture",propsStart);
 
         setStatus("Đang dựng phố Lý Thái Tổ và nhà trọ 59…");
-        engine = new OpenWorldEngine(el, undefined, undefined, qs.get("city")!=="0");
+        const engineStart = perf?.now();
+        engine = new OpenWorldEngine(el, undefined, undefined, qs.get("city")!=="0", perf);
+        if (engineStart !== undefined) perf!.recordStage("OpenWorldEngine constructor (total)",engineStart);
         if (debugEnabled && qs.get("weather") === "clear") {
           engine.atmosphere.autoWeather = false;
           engine.atmosphere.setWeather("clear", { immediate: true });
@@ -153,7 +171,14 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         if (cancelled) return;
         setStatus("Đang cấy thành phố vào runtime…");
 
+        const layoutStart = perf?.now();
+        const preparedCity = qs.get("city") === "0" ? undefined
+          : await prepareSaigonCityLayout(engine, layoutAbort.signal);
+        if (cancelled) return;
+        if (layoutStart !== undefined && preparedCity !== undefined) perf!.recordStage("procedural layout preparation",layoutStart);
+        const expansionStart = perf?.now();
         expansion = mountSaigonCity(engine, {
+          preparedCity,
           city: qs.get("city") !== "0",
           attachCore: qs.get("core") !== "0",
           chunkMeters: qs.has("chunk") ? Number(qs.get("chunk")) : undefined,
@@ -166,8 +191,9 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           wildlife: qs.get("wildlife") !== "0",
           onCoreError: (err) => setError(err instanceof Error ? err.message : String(err)),
         });
+        if (expansionStart !== undefined) perf!.recordStage("Saigon expansion mount",expansionStart);
         const { city, layer, diagnostics, trafficExtension: extension } = expansion;
-        const benchmarks = debugEnabled && layer.surface ? cityCameraCheckpoints(city, layer.surface) : [];
+        const benchmarks = (debugEnabled || perf) && layer.surface ? cityCameraCheckpoints(city, layer.surface) : [];
         const checkpoint = benchmarks.find(({ id }) => id === qs.get("checkpoint"));
         if (debugEnabled && (qs.has("hour") || checkpoint?.hour !== undefined)) {
           const hour = qs.has("hour") ? Number(qs.get("hour")) : checkpoint?.hour;
@@ -192,9 +218,24 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           engine.outdoorRoot.add(surfaceOverlay);
         }
 
+        const readPerfReport = perf ? (includeAttribution = true) => {
+          const streaming = expansion?.getStreamingPerf();
+          if (streaming) perf!.setQueues({
+            uploads: streaming.gpu.pending,
+            chunkHydrations: streaming.hydration.queued + streaming.hydration.inFlight,
+          });
+          return { ...perf!.report(includeAttribution), streaming, layout: preparedCity ? {
+            execution: preparedCity.execution, computeMs: preparedCity.computeMs, restoreMs: preparedCity.restoreMs,
+            workerStartupAndTransitMs: preparedCity.workerStartupAndTransitMs, phases: preparedCity.phases,
+          } : undefined };
+        } : undefined;
+
         (window as unknown as { __saigonEngine?: unknown }).__saigonEngine = {
           ...diagnostics,
           get cityVehicles() { return diagnostics.cityVehicles; },
+          get cityPedestrians() { return diagnostics.cityPedestrians; },
+          get cityWalkers() { return diagnostics.cityWalkers; },
+          get cityGathering() { return diagnostics.cityGathering; },
           roadSamples: audit?.samples ?? 0,
           missingAsphalt: audit?.missing.length ?? 0,
           blockedRoadSamples: audit?.blocked.length ?? 0,
@@ -210,6 +251,12 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           }),
           scene: engine.scene,
           engine,
+          ...(perf ? { performance: {
+            report: readPerfReport,
+            resetWindow: (retainedFrames?: number) => perf!.resetWindow(retainedFrames),
+            mark: (label: string) => perf!.mark(label),
+            benchmarkSites: { residence: city.apartmentClearance?.parcel ?? null },
+          } } : {}),
         };
         const urbanEngine = engine;
         const surface = layer.surface;
@@ -310,13 +357,26 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           diagnosticsTimer = window.setInterval(captureStats, 1_000);
         }
         setStatus("");
+        if (perf && qs.get("perfHud") !== "0") {
+          const activePerf = perf;
+          const download = () => {
+            const blob = new Blob([JSON.stringify(readPerfReport?.() ?? activePerf.report(),null,2)],{ type:"application/json" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url; link.download = "saigon-performance.json"; link.click();
+            setTimeout(() => URL.revokeObjectURL(url),1000);
+          };
+          const refresh = () => setPerfHud({ report:readPerfReport?.(false) ?? activePerf.report(false),exportJson:download });
+          refresh(); perfTimer = window.setInterval(refresh,1000);
+        }
         // The preview engine still owns rendering; the shared mount only ticks decoration.
         let previousTime = performance.now();
         let elapsedSeconds = 0;
+        let profiledFirstFrame = false;
         const tick = (now: number) => {
           if (cancelled) return;
           const frameDelta = Math.max(0, now - previousTime);
-          if (frameDelta > 0 && !document.hidden) {
+          if (debugEnabled && frameDelta > 0 && !document.hidden) {
             frameIntervals.push(frameDelta);
             if (frameIntervals.length > 30) frameIntervals.shift();
             measuredFrameMs = frameIntervals.reduce((sum, value) => sum + value, 0) / frameIntervals.length;
@@ -324,8 +384,16 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           const dt = Math.min(0.05, frameDelta / 1000);
           previousTime = now;
           elapsedSeconds += dt;
+          const ambientStart = perf?.now();
           expansion?.startAmbientLife();
           expansion?.update(dt, elapsedSeconds, frameDelta / 1000);
+          if (ambientStart !== undefined) {
+            perf!.recordWork("cityAmbientUpdate",ambientStart);
+            if (!profiledFirstFrame) {
+              profiledFirstFrame = true;
+              perf!.mark("first expansion update after spawn preparation");
+            }
+          }
           frameId = requestAnimationFrame(tick);
         };
         frameId = requestAnimationFrame(tick);
@@ -341,8 +409,14 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           if (qs.has("pitch")) engine.pitch = Number(qs.get("pitch")) || 0;
         }
         // Debug teleports skip the approach/preload band. Build collision before the first step.
+        const spawnStart = perf?.now();
         expansion.prepareResidenceAt(engine.feet.x,engine.feet.z);
+        if (spawnStart !== undefined) {
+          perf!.recordStage("spawn collision and residence preparation",spawnStart);
+          perf!.mark("spawn collision preparation complete");
+        }
       } catch (err) {
+        perf?.mark("initialization failed");
         console.error("[saigon] engine không dựng được", err);
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -350,8 +424,10 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
 
     return () => {
       cancelled = true;
+      layoutAbort.abort();
       if (frameId) cancelAnimationFrame(frameId);
       if (diagnosticsTimer !== null) window.clearInterval(diagnosticsTimer);
+      if (perfTimer !== null) window.clearInterval(perfTimer);
       expansion?.dispose();
       disposeOverlay(surfaceOverlay);
       disposeOverlay(urbanOverlay);
@@ -359,6 +435,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       const debugWindow = window as unknown as { __saigonEngine?: { engine?: OpenWorldEngine } };
       if (debugWindow.__saigonEngine?.engine === engine) delete debugWindow.__saigonEngine;
       engine?.dispose();
+      perf?.dispose();
     };
   }, []);
 
@@ -370,6 +447,14 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           <div className="rounded-full bg-black/70 px-4 py-2 text-sm text-white/90">{status}</div>
         </div>
       )}
+      {import.meta.env.DEV && perfHud && <aside aria-label="Saigon performance profiler" className="absolute top-4 right-4 z-50 rounded-lg bg-black/85 p-3 font-mono text-xs text-white">
+        <p className="font-bold">Saigon performance · {perfHud.report.fps?.toFixed(1) ?? "—"} FPS</p>
+        <p>Frame p50 / p95 / p99: {perfHud.report.frameTime?.medianMs.toFixed(1) ?? "—"} / {perfHud.report.frameTime?.p95Ms.toFixed(1) ?? "—"} / {perfHud.report.frameTime?.p99Ms.toFixed(1) ?? "—"} ms</p>
+        <p>CPU submit: {perfHud.report.cpu.mainRenderSubmit?.medianMs.toFixed(1) ?? "—"} ms · GPU: {perfHud.report.gpu.mainRender?.medianMs.toFixed(1) ?? "—"} ms</p>
+        <p>1% low: {perfHud.report.onePercentLowFps?.toFixed(1) ?? "—"} FPS · Long tasks: {perfHud.report.longTasks.supported ? perfHud.report.longTasks.count : "—"}</p>
+        <p>Draws / triangles: {perfHud.report.renderer?.calls ?? "—"} / {perfHud.report.renderer?.triangles ?? "—"}</p>
+        <button type="button" onClick={perfHud.exportJson} className="mt-2 rounded bg-white/15 px-2 py-1">Export JSON</button>
+      </aside>}
       {debugPanelEnabled && (
         <aside
           aria-live="polite"

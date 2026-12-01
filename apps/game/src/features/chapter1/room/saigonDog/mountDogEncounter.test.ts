@@ -28,7 +28,7 @@ function fixture() {
     lastSnapshot: null, citySolids: [] as { x0: number; x1: number; z0: number; z1: number }[],
     street: { solids: [] as { x0: number; x1: number; z0: number; z1: number }[] }, hudPrompt: null as string | null, interact: vi.fn(),
   };
-  const settle = vi.fn((_outcome, amount: number) => amount);
+  const settle = vi.fn((outcome, amount: number) => outcome === "bitten" ? -amount : amount);
   let paused = false;
   const host = { available: () => true, settle, isPaused: () => paused };
   const dog = mountGameplayDogEncounter(engine as unknown as OpenWorldEngine, host);
@@ -58,12 +58,13 @@ describe("chapter outside-world dog mount", () => {
     expect(getCityStrayPose(stray)?.gait).toBe("idle");
     for (let frame = 0; frame < 14; frame++) dog.update(.1, true);
     expect(getCityStrayPose(stray)?.gait).toBe("run");
-    engine.feet.x = 228;
+    engine.feet.x = 242;
     dog.update(.1, true);
     expect(dog.hud.marker).toBeNull();
     expect(dog.hud.result?.outcome).toBe("escaped");
     expect(settle).toHaveBeenCalledTimes(1);
     expect(Playback.played.filter(url => url.endsWith("escape-cash.mp3"))).toHaveLength(1);
+    expect(Playback.played.some(url => url.endsWith("bite-loss.mp3"))).toBe(false);
     dog.dispose();
     expect(getCityStrayPose(stray)).toBeUndefined();
   });
@@ -133,7 +134,7 @@ describe("chapter outside-world dog mount", () => {
     expect(dog.hud.marker).toEqual(marker);
     expect(dog.hud.result).toBeNull();
     expect(Playback.played).toHaveLength(barkCount);
-    expect(Playback.paused).toHaveLength(4); // Two clips, once for each pause transition.
+    expect(Playback.paused).toHaveLength(6); // Three clips, once for each pause transition.
     expect(settle).not.toHaveBeenCalled();
 
     setPaused(false);
@@ -143,6 +144,21 @@ describe("chapter outside-world dog mount", () => {
     for (let frame = 0; frame < 14; frame++) dog.update(.05, true);
     expect(dog.hud.result?.outcome).toBe("bitten");
     expect(settle).toHaveBeenCalledTimes(1);
+    dog.dispose();
+  });
+
+  it.each(["playing", "muted", "not charged"])("plays the bite loss clip once only after a real debit (%s)", (mode) => {
+    const { dog, settle } = fixture();
+    if (mode === "muted") dog.setMuted(true);
+    if (mode === "not charged") settle.mockReturnValue(0);
+    dog.update(.1, true);
+    expect(dog.interact()).toBe(true);
+    for (let i=0;i<12;i++) dog.update(.1, true);
+    expect(Playback.played.some(url => url.endsWith("bite-loss.mp3"))).toBe(false);
+    for (let i=0;i<55;i++) dog.update(.1, true);
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(Playback.played.filter(url => url.endsWith("bite-loss.mp3"))).toHaveLength(mode === "playing" ? 1 : 0);
+    expect(Playback.played.some(url => url.endsWith("escape-cash.mp3"))).toBe(false);
     dog.dispose();
   });
 

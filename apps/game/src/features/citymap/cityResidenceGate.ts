@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { CityRect } from "./cityGen";
 import { GATE } from "./cityResidencePlan";
+import { LOCAL_B40_PREVIEW, mountResidenceB40, residenceB40ServiceStart } from "./cityResidenceB40";
 import { HEDGE_PLANTER_TOP, HEDGE_PLANTER_WIDTH, mountResidenceHedges, planResidenceHedges } from "./cityResidenceHedges";
 import { streetClips } from "../testbus/openworld/simulation/streetClips";
 
@@ -290,13 +291,25 @@ export function mountResidenceGate(parent: THREE.Object3D, parcel: CityRect, sof
 
   const west = parcel.x0 + 1, east = parcel.x1 - 1, south = parcel.z1 - 1;
   const fencePlinth: Box[] = [], fenceBeams: Box[] = [], pickets: Box[] = [];
-  const fence = (a: number,b: number,c: number,d: number) => {
+  const serviceBeams: Box[] = [], servicePickets: Box[] = [];
+  const serviceStart = residenceB40ServiceStart(west, east);
+  const fence = (a: number,b: number,c: number,d: number, rear = false) => {
     const horizontal = Math.abs(c-a) >= Math.abs(d-b);
     const len = horizontal ? Math.abs(c-a) : Math.abs(d-b);
     if (len <= .1) return;
     const sx = (a+c)/2, sz = (b+d)/2;
     fencePlinth.push([sx,.14,sz,horizontal?len:.33,.28,horizontal?.33:len]);
-    fenceBeams.push([sx,1.48,sz,horizontal?len:.075,.055,horizontal?.075:len], [sx,.40,sz,horizontal?len:.07,.045,horizontal?.07:len]);
+    const rails = (target: Box[], cx: number, width: number) => {
+      if (width <= .1) return;
+      target.push([cx,1.48,sz,horizontal?width:.075,.055,horizontal?.075:width],
+        [cx,.40,sz,horizontal?width:.07,.045,horizontal?.07:width]);
+    };
+    if (rear) {
+      rails(fenceBeams, (a+serviceStart)/2, serviceStart-a);
+      rails(serviceBeams, (serviceStart+c)/2, c-serviceStart);
+    } else {
+      rails(fenceBeams, sx, len);
+    }
     const segments = Math.ceil(len/4.8);
     for(let j=0;j<=segments;j++){
       const f=j/segments;
@@ -305,17 +318,27 @@ export function mountResidenceGate(parent: THREE.Object3D, parcel: CityRect, sof
     const bars = Math.floor(len/.58);
     for(let j=1;j<=bars;j++){
       const f=(j - .5)/bars;
-      pickets.push([a+(c-a)*f,.92,b+(d-b)*f,.042,1.10,.042]);
+      const barX = a+(c-a)*f;
+      (rear && barX >= serviceStart ? servicePickets : pickets)
+        .push([barX,.92,b+(d-b)*f,.042,1.10,.042]);
     }
   };
   fence(west,z,x-w,z);
   fence(x+w,z,east,z);
   fence(west,z,west,south);
   fence(east,z,east,south);
-  fence(west,south,east,south);
+  fence(west,south,east,south,LOCAL_B40_PREVIEW);
   boxes(main,"residence-fence-plinth-and-posts",stone,fencePlinth);
   boxes(main,"residence-fence-rails",frame,fenceBeams);
   boxes(main,"residence-fence-pickets",bronze,pickets);
+  if (serviceBeams.length && servicePickets.length) {
+    const serviceFallback = new THREE.Group();
+    serviceFallback.name = "residence-service-rail-fallback";
+    main.add(serviceFallback);
+    boxes(serviceFallback,"residence-service-rails",frame,serviceBeams);
+    boxes(serviceFallback,"residence-service-pickets",bronze,servicePickets);
+    void mountResidenceB40(main,serviceFallback,serviceStart,east,south,software);
+  }
 
   // Blue-gray masonry beds belong in front of the existing iron barrier, not in its access lane.
   const hedges=planResidenceHedges(parcel);

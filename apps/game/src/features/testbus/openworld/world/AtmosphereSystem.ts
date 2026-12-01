@@ -99,7 +99,7 @@ export class AtmosphereSystem {
   private readonly _fogNight = new T.Color();
   private readonly _fogNightRain = new T.Color(0x1d1a26);
 
-  constructor(scene: T.Scene, renderer: T.WebGLRenderer, software: boolean, onThunder?: (intensity: number) => void) {
+  constructor(scene: T.Scene, renderer: T.WebGLRenderer, software: boolean, onThunder?: (intensity: number) => void, cityExpansion = false) {
     this.scene = scene;
     this.software = software;
     this.onThunder = onThunder;
@@ -271,7 +271,7 @@ export class AtmosphereSystem {
     }
 
     // 5. AAA GPU-Driven Rain Streaks, Ground Ripple Splashes & Monsoon Mist (3 single draw calls, ZERO CPU loop!)
-    this.rainSystem = new RealisticRainSystem(scene, software);
+    this.rainSystem = new RealisticRainSystem(scene, software, cityExpansion);
 
     // 6. Planar Wet-Surface Reflection Plane with World-Space Concentric Raindrop Ripple Normals
     // (Technique adapted from ektogamat/threejs-conference wet-ground.md)

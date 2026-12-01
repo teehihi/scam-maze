@@ -1,4 +1,6 @@
 import { AssetLoadError } from "./loadingErrors";
+import type { ChapterAssetKind } from "../chapters/chapterRegistry";
+import { assetVerificationPrefixBytes } from "./assetVerification";
 
 export type FetchLike = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
 
@@ -31,18 +33,18 @@ export function isAbortError(error: unknown): boolean {
 }
 
 /**
- * Downloads a file and reports real byte progress from the response stream.
- * Uses the normal HTTP cache, so files the browser already has resolve quickly and later
- * loaders (for example GLTFLoader) requesting the same URL can be served from cache.
+ * Drains a manifest asset through the normal HTTP cache, keeping only the bytes that
+ * format validation actually reads. Geometry/image payloads are decoded by the real loaders.
  */
-export async function fetchAssetBytes(
+export async function fetchAssetProbe(
   url: string,
+  kind: ChapterAssetKind,
   options: {
     fetchImpl: FetchLike;
     signal: AbortSignal;
     onProgress: (progress: ByteProgress) => void;
   },
-): Promise<ArrayBuffer> {
+): Promise<{ prefix: ArrayBuffer; byteLength: number }> {
   const { fetchImpl, signal, onProgress } = options;
 
   let response: Response;
@@ -53,10 +55,13 @@ export async function fetchAssetBytes(
     throw new AssetLoadError("network", `Request failed for ${url}.`);
   }
 
+  signal.throwIfAborted();
   if (response.status === 404 || response.status === 410) {
+    void response.body?.cancel().catch(() => undefined);
     throw new AssetLoadError("asset-missing", `${url} returned HTTP ${response.status}.`);
   }
   if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
     throw new AssetLoadError("network", `${url} returned HTTP ${response.status}.`);
   }
 
@@ -66,30 +71,48 @@ export async function fetchAssetBytes(
   try {
     if (!response.body) {
       const buffer = await response.arrayBuffer();
-      onProgress({ loadedBytes: buffer.byteLength, totalBytes: totalBytes ?? buffer.byteLength });
-      return buffer;
+      signal.throwIfAborted();
+      onProgress({ loadedBytes: buffer.byteLength, totalBytes: buffer.byteLength });
+      return { prefix: buffer, byteLength: buffer.byteLength };
     }
 
     const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let loadedBytes = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      loadedBytes += value.byteLength;
-      onProgress({ loadedBytes, totalBytes });
+    const cancelReader = () => { void reader.cancel(signal.reason).catch(() => undefined); };
+    signal.addEventListener("abort",cancelReader,{once:true});
+    try {
+      let prefix = new Uint8Array(assetVerificationPrefixBytes(kind));
+      let filled = 0, loadedBytes = 0;
+      let prefixSized = kind === "image";
+      for (;;) {
+        signal.throwIfAborted();
+        const { done, value } = await reader.read();
+        signal.throwIfAborted();
+        if (done) break;
+        let offset = 0;
+        while (filled < prefix.byteLength && offset < value.byteLength) {
+          const take = Math.min(prefix.byteLength - filled, value.byteLength - offset);
+          prefix.set(value.subarray(offset,offset+take),filled);
+          filled += take;
+          offset += take;
+          if (!prefixSized && filled === prefix.byteLength) {
+            prefixSized = true;
+            const wanted = assetVerificationPrefixBytes(kind,prefix.buffer);
+            if (wanted > filled) {
+              const larger = new Uint8Array(wanted);
+              larger.set(prefix);
+              prefix = larger;
+            }
+          }
+        }
+        loadedBytes += value.byteLength;
+        onProgress({ loadedBytes, totalBytes });
+      }
+      onProgress({ loadedBytes, totalBytes: loadedBytes });
+      return { prefix: filled === prefix.byteLength ? prefix.buffer : prefix.slice(0,filled).buffer, byteLength:loadedBytes };
+    } finally {
+      signal.removeEventListener("abort",cancelReader);
+      reader.releaseLock();
     }
-
-    const bytes = new Uint8Array(loadedBytes);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    // Report the final size so progress reaches exactly 100% for this file.
-    onProgress({ loadedBytes, totalBytes: loadedBytes });
-    return bytes.buffer;
   } catch (error) {
     if (isAbortError(error) || signal.aborted) throw error;
     throw new AssetLoadError("network", `Download of ${url} was interrupted.`);

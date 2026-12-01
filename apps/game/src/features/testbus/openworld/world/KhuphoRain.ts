@@ -15,7 +15,7 @@ export class KhuphoRain {
   private readonly count: number;
   private drawn = 0;
 
-  constructor(count: number, roomMin: T.Vector3, roomMax: T.Vector3) {
+  constructor(count: number, roomMin: T.Vector3, roomMax: T.Vector3, roof?: {min:T.Vector3;max:T.Vector3}) {
     this.count = count;
     const pos = new Float32Array(count * 6);
     const seed = new Float32Array(count * 2);
@@ -54,10 +54,12 @@ export class KhuphoRain {
         uTint: { value: new T.Color(0.78, 0.84, 0.9) },
         uRoomMin: { value: roomMin.clone() },
         uRoomMax: { value: roomMax.clone() },
+        uShopMin: { value: roof?.min ?? new T.Vector3(1e9,0,1e9) },
+        uShopMax: { value: roof?.max ?? new T.Vector3(-1e9,0,-1e9) },
       },
       vertexShader: /* glsl */ `
         uniform float uTime; uniform vec3 uCam; uniform vec2 uWind; uniform float uDensity;
-        uniform vec3 uRoomMin; uniform vec3 uRoomMax;
+        uniform vec3 uRoomMin, uRoomMax, uShopMin, uShopMax;
         attribute float sd; attribute float tail;
         varying float vA;
         void main() {
@@ -79,7 +81,8 @@ export class KhuphoRain {
           float h = smoothstep(0.0, 1.5, ty) * (1.0 - smoothstep(22.0, 26.0, ty));
           float on = step(sd, uDensity);
           bool inRoom = all(greaterThan(q, uRoomMin)) && all(lessThan(q, uRoomMax));
-          vA = (1.0 - tail * 0.92) * edge * near * h * on * (inRoom ? 0.0 : 1.0);
+          bool underCafe = all(greaterThan(q, uShopMin)) && all(lessThan(q, uShopMax));
+          vA = (1.0 - tail * 0.92) * edge * near * h * on * ((inRoom || underCafe) ? 0.0 : 1.0);
           gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.0);
         }`,
       fragmentShader: /* glsl */ `

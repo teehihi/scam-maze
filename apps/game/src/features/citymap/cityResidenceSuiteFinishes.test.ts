@@ -21,4 +21,28 @@ describe("Sông Xanh suite floor finish",()=>{
     expect(read(7.9,8.4)).toBeGreaterThan(240);
     map.dispose();
   });
+  it("is byte-identical to the original brute-force contact field",()=>{
+    const footprints=[SUITE_LAYOUT.sofa,SUITE_LAYOUT.table,SUITE_LAYOUT.dining,SUITE_LAYOUT.armchair,
+      SUITE_LAYOUT.console,SUITE_LAYOUT.kitchenLeft,SUITE_LAYOUT.kitchenRight,
+      SUITE_LAYOUT.shoeBench,SUITE_LAYOUT.plant,...SUITE_LAYOUT.chairs];
+    const map=suiteFloorContacts(), {data,width,height}=map.image;
+    const expected=new Uint8Array(width*height);
+    for(let j=0;j<height;j++)for(let i=0;i<width;i++){
+      const x=5.62+(i+.5)/width*9.65,z=4.83+(j+.5)/height*10.68;
+      const wall=.23*Math.exp(-Math.max(0,Math.min(x-5.73,15.17-x,z-4.92))*9);
+      let furniture=0;
+      for(const shape of footprints) {
+        const solid=shape===SUITE_LAYOUT.sofa||shape===SUITE_LAYOUT.kitchenLeft||
+          shape===SUITE_LAYOUT.kitchenRight||shape===SUITE_LAYOUT.console;
+        const distance=Math.hypot(Math.max(0,Math.abs(x-shape.x)-shape.w*.47),
+          Math.max(0,Math.abs(z-shape.z)-shape.d*.45));
+        furniture=Math.max(furniture,(solid?.31:.17)*Math.exp(-distance*(solid?11:16))+(solid?.17:.12)*Math.exp(-distance*4));
+      }
+      expected[j*width+i]=Math.round((1-wall)*(1-furniture)*255);
+    }
+    expect(data).toEqual(expected);
+    const second=suiteFloorContacts();
+    expect(second).not.toBe(map);
+    map.dispose();second.dispose();
+  });
 });

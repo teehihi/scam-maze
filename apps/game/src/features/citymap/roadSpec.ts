@@ -26,6 +26,8 @@ export const CITY_MEDIAN_MIN_SPAN_M = 40;
 export const CITY_RING_WIDTH = ROAD_WIDTH;
 /** Ô vân mặt nhựa, mét — bằng `ROAD_WIDTH` của map chuẩn. */
 export const CITY_ROAD_TILE_M = ROAD_WIDTH;
+/** Shared seam extension for the polygon road compositor and lot clearance. */
+export const CITY_STREET_SURFACE_CAP_M = 0.075;
 
 /** The authored 3/2 survey asphalt and its sidewalks end at x=128, four metres inside
  *  the walkable boundary. Keep the original turnaround at x=122 and connect beyond it. */
