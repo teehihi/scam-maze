@@ -52,9 +52,11 @@ it("opens only in gameplay, previews on arrows, commits with Enter and remembers
   expect(rig.play).toHaveBeenLastCalledWith("trickOrTrust");
   press("m", "KeyM");
   expect(title().textContent).toContain("Trick or Trust");
-  expect(picker()?.textContent?.match(/Not listed/g)).toHaveLength(1);
+  expect(screen.queryByText("Performed by")).toBeNull();
+  expect(screen.queryByText("Not listed")).toBeNull();
   press("ArrowRight");
   expect(title().textContent).toContain("Welcome to the SCAMMAZE");
+  expect(screen.queryByText("Performed by")).toBeNull();
   expect(rig.play).toHaveBeenLastCalledWith("welcomeToScammaze");
   expect(radioStationFromStorage()).toBe("trickOrTrust");
   press("Enter");
@@ -96,6 +98,11 @@ it("renders Vietnamese controls and lets a player preview and confirm by clickin
   const rig = setup();
   start();
   fireEvent.click(screen.getByTestId("hud-radio-chip"));
+  expect(screen.queryByText("Trình bày")).toBeNull();
+  press("ArrowRight");
+  press("ArrowRight");
+  expect(title().textContent).toContain("Blue Hours");
+  expect(screen.queryByText("Trình bày")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Nước Hoa" }));
   expect(rig.play).toHaveBeenLastCalledWith("nuocHoa");
   expect(screen.getByText("Sáng tác")).toBeTruthy();

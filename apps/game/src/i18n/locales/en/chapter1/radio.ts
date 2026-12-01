@@ -11,6 +11,5 @@ export default {
     ambience: "City ambience only",
     author: "Composer",
     performer: "Performed by",
-    unknownCredit: "Not listed",
   },
 } as const;

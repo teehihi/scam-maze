@@ -11,6 +11,5 @@ export default {
     ambience: "Chỉ nghe âm thanh thành phố",
     author: "Sáng tác",
     performer: "Trình bày",
-    unknownCredit: "Chưa rõ",
   },
 } as const;
