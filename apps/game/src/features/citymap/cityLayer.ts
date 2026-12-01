@@ -1,3 +1,5 @@
+import { RESIDENCE_GARAGE } from "./cityResidenceAmenitiesPlan";
+import { residenceRectOutsideHole } from "./cityResidencePlan";
 import { addSongXanhFacadeBounce, songXanhStreetLightWeight } from "./citySongXanhNight";
 import { mountSouthBackdrop } from "./citySouthSkyline";
 import { insideVinfastLot, vinfastLotClear } from "./vinfastShowroomSite";
@@ -183,8 +185,24 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const groundWidth = city.frame.x1 - city.frame.x0 + 320;
   const groundDepth = city.frame.z1 - city.frame.z0 + 320;
   const groundTexture = makeCityGroundTexture(groundWidth, groundDepth);
+  const groundX=(city.frame.x0+city.frame.x1)/2, groundZ=(city.frame.z0+city.frame.z1)/2;
+  const groundGeometry=()=>{
+    if(!city.apartmentClearance)return new THREE.PlaneGeometry(groundWidth,groundDepth);
+    const bounds={x0:groundX-groundWidth/2,x1:groundX+groundWidth/2,z0:groundZ-groundDepth/2,z1:groundZ+groundDepth/2};
+    const position:number[]=[],uv:number[]=[];
+    for(const r of residenceRectOutsideHole(bounds,RESIDENCE_GARAGE.ramp))
+      for(const [x,z] of [[r.x0,r.z1],[r.x1,r.z1],[r.x1,r.z0],[r.x0,r.z1],[r.x1,r.z0],[r.x0,r.z0]]){
+        position.push(x-groundX,groundZ-z,0);
+        uv.push((x-bounds.x0)/groundWidth,(bounds.z1-z)/groundDepth);
+      }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
+    g.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+    g.computeVertexNormals();
+    return g;
+  };
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(groundWidth, groundDepth),
+    groundGeometry(),
     new THREE.MeshStandardMaterial({
       map: groundTexture,
       roughness: 1,

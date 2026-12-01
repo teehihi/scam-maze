@@ -112,12 +112,14 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.mount).not.toHaveBeenCalled();
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(40);
-    expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(host.world, { recoverAuthoredTraffic: true, skyPresentation: "chapter" });
+    expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(host.world, { recoverAuthoredTraffic: true, skyPresentation: "chapter", deferAmbient: true });
     const pose: Parameters<OutsideView["stepView"]>[1] = {
       ...sampleLens, position: new Vector3(1, 2, 3), quaternion: new Quaternion(),
       yaw: 1, pitch: .3, door: 1, window: 0, backdrop: true,
     };
+    expect(mocks.startAmbientLife).not.toHaveBeenCalled();
     fixture.view().stepView(.02, pose);
+    expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
     expect(mocks.stepView).toHaveBeenCalledWith(.02, pose);
     expect(mocks.update).toHaveBeenLastCalledWith(.02, .02, .02);
     fixture.view().enterPlay(pose.position, pose.yaw, pose.pitch);
@@ -158,7 +160,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     await vi.dynamicImportSettled();
     expect(mocks.furniture).toHaveBeenCalledOnce();
     expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
-      recoverAuthoredTraffic: true, skyPresentation: "chapter", resumePosition: { x: 408.2806, z: -187.1525 },
+      recoverAuthoredTraffic: true, skyPresentation: "chapter", deferAmbient: true, resumePosition: { x: 408.2806, z: -187.1525 },
     });
     expect(fixture.room.finishCheckpointRestore).toHaveBeenCalledExactlyOnceWith(pose);
     expect(mocks.mount.mock.invocationCallOrder[0]).toBeLessThan(fixture.room.finishCheckpointRestore.mock.invocationCallOrder[0]);

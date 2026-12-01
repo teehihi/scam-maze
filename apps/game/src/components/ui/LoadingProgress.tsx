@@ -14,8 +14,10 @@ interface LoadingProgressProps {
 }
 
 export const LoadingProgress: React.FC<LoadingProgressProps> = ({ progress, status, detail, ready = false, estimate = false }) => {
-  const determinate = progress !== null && Number.isFinite(progress);
-  const percent = determinate ? Math.round(Math.min(Math.max(progress, 0), 1) * 100) : null;
+  const fraction = ready ? 1 : progress !== null && Number.isFinite(progress)
+    ? Math.min(Math.max(progress, 0), 1) : null;
+  const determinate = fraction !== null;
+  const percent = fraction === null ? null : (fraction === 1 ? 100 : Math.min(99, Math.round(fraction * 100)));
   const { t } = useTranslation("loading");
   const locale = useGameLocale();
   const percentText = percent === null ? null : formatPercent(locale, percent / 100);
@@ -49,8 +51,9 @@ export const LoadingProgress: React.FC<LoadingProgressProps> = ({ progress, stat
         className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#c4b0ef]/20"
       >
         <div
-          className="absolute inset-0 origin-left rounded-full bg-gradient-to-r from-[#7654d6] to-[#e2d8fb] motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
-          style={{ transform: `scaleX(${(percent ?? 0) / 100})` }}
+          data-testid="loading-progress-fill"
+          className={`absolute inset-0 origin-left rounded-full bg-gradient-to-r from-[#7654d6] to-[#e2d8fb] ${fraction === 1 ? "" : "motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"}`}
+          style={{ transform: `scaleX(${fraction ?? 0})` }}
         />
         {!determinate && (
           <>

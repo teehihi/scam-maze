@@ -430,13 +430,7 @@ export class AtmosphereSystem {
       // The first sky of a session is random too and starts there at once, with no ramp.
       this.weatherStarted = true;
       const first = this.pickNextWeather(null);
-      this.setWeather(first);
-      const s = this.state;
-      s.rainIntensity = this.targetRain;
-      s.wetness = this.targetWet;
-      s.windStrength = this.targetWind;
-      this.cloudCover = this.targetClouds;
-      this.weatherTimer = 90 + Math.random() * 150;
+      this.setWeather(first, { immediate: true });
       return;
     }
     this.weatherTimer -= dt;
@@ -445,7 +439,7 @@ export class AtmosphereSystem {
       this.weatherTimer = 90 + Math.random() * 150;
     }
   }
-  setWeather(preset: WeatherPreset) {
+  setWeather(preset: WeatherPreset, { immediate = false }: { immediate?: boolean } = {}) {
     this.weatherTimer = 90 + Math.random() * 150;
     this.state.weather = preset;
     const t = WEATHER_TARGETS[preset];
@@ -453,6 +447,12 @@ export class AtmosphereSystem {
     this.targetWet = t.wet;
     this.targetWind = t.wind;
     this.targetClouds = t.clouds;
+    if (immediate) {
+      this.state.rainIntensity = t.rain;
+      this.state.wetness = t.wet;
+      this.state.windStrength = t.wind;
+      this.cloudCover = t.clouds;
+    }
   }
 
   setTimeOfDay(hours: number) {

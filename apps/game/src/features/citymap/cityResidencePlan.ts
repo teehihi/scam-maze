@@ -21,6 +21,19 @@ export const isIn = (b:CityRect,x:number,z:number, pad=0) =>
   x>=b.x0-pad&&x<=b.x1+pad&&z>=b.z0-pad&&z<=b.z1+pad;
 const rect = (x0:number,x1:number,z0:number,z1:number):CityRect => ({x0,x1,z0,z1});
 
+/** The elevator shaft is a real hole through both the playable slabs and decorative storeys. */
+export const RESIDENCE_SHAFT = rect(-1.81,1.81,-3.71,.105);
+export function residenceRectOutsideHole(area:CityRect,hole:CityRect):CityRect[] {
+  const x0=Math.max(area.x0,hole.x0),x1=Math.min(area.x1,hole.x1);
+  const z0=Math.max(area.z0,hole.z0),z1=Math.min(area.z1,hole.z1);
+  if(x1<=x0 || z1<=z0) return [area];
+  return [rect(area.x0,x0,area.z0,area.z1),rect(x1,area.x1,area.z0,area.z1),
+    rect(x0,x1,area.z0,z0),rect(x0,x1,z1,area.z1)].filter(r=>r.x1-r.x0>.001&&r.z1-r.z0>.001);
+}
+export function residenceDeckOutsideShaft(x:number,z:number,width:number,depth:number) {
+  return residenceRectOutsideHole(rect(x-width/2,x+width/2,z-depth/2,z+depth/2),RESIDENCE_SHAFT);
+}
+
 /** Time-based door travel and cab position. The same machine drives geometry, player and prompts. */
 export class ResidenceLift {
   mode: LiftState = "closed";
@@ -33,6 +46,8 @@ export class ResidenceLift {
   private duration = 1;
   private t = 0;
   private openTime = 0;
+
+  get destination():Level { return this.dest; }
 
   request(level:Level, board:boolean): boolean {
     if (this.mode === "travel" || this.mode === "closing" || (board && (this.mode !== "open" || this.door < .95))) return false;
@@ -136,12 +151,24 @@ const APT_DOORWAY = rect(7.72,9.20,4.32,5.25);
 const CAR_DOORWAY = rect(-.9,.9,-.52,.59);
 const ROOF = rect(-15.35,15.35,-16.85,16.85);
 const POOL = rect(-13.12,3.97,-13.73,-8.25);
+// Coordinates in an unmirrored unit. The same layout drives placement, material contact
+// shadows and collision for all four transformed apartments on each floor.
+export const SUITE_LAYOUT = {
+  sofa: {x:11.35,z:10.08,w:1.00,d:2.44},
+  table: {x:12.90,z:10.10,w:.64,d:1.26},
+  dining: {x:9.84,z:7.13,w:1.58,d:.84},
+  chairs: [9.47,10.21].flatMap(x=>[6.53,7.73].map(z=>({x,z,w:.48,d:.51}))),
+  armchair:{x:6.72,z:10.08,w:.92,d:.89},
+  console: {x:14.925,z:10.06,w:.46,d:2.39},
+  kitchenLeft: {x:6.64,z:5.24,w:1.86,d:.66},
+  kitchenRight: {x:10.94,z:5.24,w:2.60,d:.68},
+  shoeBench: {x:6.04,z:7.33,w:.58,d:1.26},
+  plant:{x:14.48,z:12.95,w:.54,d:.56},
+} as const;
+const layoutFeatures=Object.values(SUITE_LAYOUT).flatMap(p=> "x" in p ? [p]:p)
+  .map(p=>rect(p.x-p.w/2,p.x+p.w/2,p.z-p.d/2,p.z+p.d/2));
 const unitFeatures = [
-  rect(5.68,7.39,4.91,5.61),  // left kitchen cabinet
-  rect(9.63,12.24,4.92,5.62), // right kitchen run
-  rect(6.10,7.12,8.62,11.15), // sofa
-  rect(9.02,10.59,9.25,10.01),// low living room table
-  rect(9.08,10.77,6.73,7.57), // dining table
+  ...layoutFeatures,
   rect(6.06,8.44,13.05,15.23),// bed
   rect(13.66,15.08,4.99,6.10),// bath vanity
   rect(14.04,15.13,7.10,7.99),// toilet

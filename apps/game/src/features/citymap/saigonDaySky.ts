@@ -93,6 +93,14 @@ const dayTextureShader = /* glsl */ `
     float overlapCloud = max(0.0, farCloud.a + nearCloud.a - 1.0);
     vec3 blue = saigonClearBlue(panoV);
     vec3 photoSky = clamp(blue + farCloud.rgb * (1.0 - overlapCloud) + nearCloud.rgb, 0.0, 1.0);
+    // Keep the photo's cloud luminance and humid horizon; restore depth only in
+    // open blue on clear, high-sun days, before each route's display transform.
+    float clearPatch = 1.0 - smoothstep(0.10, 0.70, farCloud.a + nearCloud.a);
+    float midday = smoothstep(0.58, 0.86, uSunDir.y);
+    float blueWeight = smoothstep(0.043, 0.30, d.y) * clearPatch * midday;
+    vec3 depthGrade = vec3(-0.091, -0.047, 0.012);
+    photoSky = clamp(photoSky + depthGrade * blueWeight, 0.0, 1.0);
+    blue = clamp(blue + depthGrade * midday * smoothstep(0.043, 0.30, d.y), 0.0, 1.0);
     // The dome's projection pinches at the very top. Fade just the clouds into continuous blue.
     photoSky = mix(photoSky, blue, smoothstep(0.982, 0.9999, d.y));
     float horizonBlend = smoothstep(hazeStart, mix(0.065, 0.018, heightView), d.y);
@@ -146,8 +154,15 @@ export function installSaigonDaySky(
     uSaigonDaySky: { value: image }, uSaigonDaySkyReady: ready, uSaigonSkyHeight: height, uSongXanhNightSky:nightGrade,
     uSaigonSkyColorLut: { value: colorLut }, uSaigonSkyPresentation: mode, uSaigonSkyExposure: exposure,
   };
+  const nightMoon="float moonDisc = smoothstep(0.9988, 0.9996, moonDot) * uNight * (1.0 - uCloudCover * 0.75);";
+  const nightMoonLocal=`
+    float sxMoonBase=smoothstep(0.9988,0.9996,moonDot);
+    float sxMoonSmall=smoothstep(0.99982,0.99994,moonDot);
+    float moonDisc=mix(sxMoonBase,sxMoonSmall,uSongXanhNightSky)*uNight*(1.0-uCloudCover*.75);
+    float sxMoonAir=exp((min(moonDot,1.0)-1.0)*1320.0);
+    col+=vec3(0.41,.53,.73)*sxMoonAir*.13*uSongXanhNightSky*uNight*(1.0-uCloudCover);`;
   sky.fragmentShader = photoSkySampler + skyColorShader +
-    original.fragmentShader.replace(output, dayTextureShader + output);
+    original.fragmentShader.replace(nightMoon,nightMoonLocal).replace(output, dayTextureShader + output);
   const previousRender = skyMesh.onBeforeRender;
   skyMesh.onBeforeRender = function (renderer, scene, camera, ...args) {
     previousRender.call(this, renderer, scene, camera, ...args);

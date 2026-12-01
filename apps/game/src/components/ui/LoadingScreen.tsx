@@ -145,11 +145,11 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             />
           </div>
         ) : (
-          <div className="w-full max-w-[37rem] space-y-3">
+          <div className="w-full space-y-3">
             <LoadingProgress progress={progress} status={loadingStage} detail={progressDetail} ready={ready} estimate={estimate} />
 
             {notice && (
-              <div className="flex flex-col gap-2 rounded-lg border border-[#b9a5f5]/30 bg-[#1d1b2b]/85 p-3 text-xs text-[#f7f5ff]/90 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2 max-w-[37rem] rounded-lg border border-[#b9a5f5]/30 bg-[#1d1b2b]/85 p-3 text-xs text-[#f7f5ff]/90 sm:flex-row sm:items-center sm:justify-between">
                 <span className="flex items-start gap-2">
                   <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#b9a5f5]" aria-hidden="true" />
                   {notice.message}

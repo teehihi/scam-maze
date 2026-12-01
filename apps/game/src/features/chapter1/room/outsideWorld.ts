@@ -176,7 +176,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   let city: ReturnType<typeof mountSaigonCity> | null = null;
   let disposed = false;
   let citySeconds = 0;
-  let ambientPending = Boolean(hooks.resumePose);
+  let ambientPending = true;
   const startVisibleLife = () => {
     if (!city || !ambientPending || room.isEntryCovered) return;
     ambientPending = false;
@@ -257,6 +257,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         city = mount(world, {
           recoverAuthoredTraffic: true,
           skyPresentation: "chapter",
+          deferAmbient: true,
           ...(feet ? { resumePosition: { x: feet[0], z: feet[2] } } : {}),
         });
       }

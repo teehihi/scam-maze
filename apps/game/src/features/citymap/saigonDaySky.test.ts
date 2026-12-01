@@ -42,6 +42,8 @@ describe("visible daytime sky", () => {
     expect(material.fragmentShader).toContain("sampleSaigonCloudLayer(farUV.x, farUV.y, 0.0)");
     expect(material.fragmentShader).toContain("sampleSaigonCloudLayer(nearUV.x, nearUV.y, 1.0)");
     expect(material.fragmentShader).toContain("vec3 blue = saigonClearBlue(panoV)");
+    expect(material.fragmentShader).toContain("clearPatch * midday");
+    expect(material.fragmentShader).toContain("1.0 - smoothstep(0.44, 0.68, uCloudCover)");
     expect(material.fragmentShader).toContain("smoothstep(20.0, 80.0, uSaigonSkyHeight)");
     expect(material.fragmentShader).toContain("smoothstep(-0.009, 0.028, d.y)");
     expect(original.fragmentShader).not.toContain("uSaigonDaySky");

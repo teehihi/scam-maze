@@ -93,7 +93,7 @@ describe("Grand Park inspired residence courtyard", () => {
       expect(hit(198, 88, pavement)).toBe(false);
       expect(hit(198, 88, lawn)).toBe(true);
       const trees = layer.getObjectByName("residence-park-asset-tee-shade-grove") as THREE.InstancedMesh;
-      expect(trees.count).toBe(16);
+      expect(trees.count).toBe(22); // includes six canopies framing the pool
       const plaza=layer.getObjectByName("residence-light-garden-plaza")!;
       expect(hit(198,88,plaza)).toBe(true);
       const floor=plaza as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;

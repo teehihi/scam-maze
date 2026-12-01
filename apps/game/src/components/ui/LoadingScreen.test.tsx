@@ -35,6 +35,16 @@ describe("LoadingScreen", () => {
     expect(screen.getByText(/0 of 2 files/)).toBeTruthy();
   });
 
+  it("never reports 100% early and fills the complete track on readiness", () => {
+    const props = { eyebrow: "Chapter 1", chapterTitle: "T", loadingStage: "Preparing the street", progress: 0.995 };
+    const { rerender } = render(<LoadingScreen {...props} />);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("99");
+    expect(screen.getByTestId("loading-progress-fill").style.transform).toBe("scaleX(0.995)");
+    rerender(<LoadingScreen {...props} ready />);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
+    expect(screen.getByTestId("loading-progress-fill").style.transform).toBe("scaleX(1)");
+  });
+
   it("renders no percentage for indeterminate progress", () => {
     render(<LoadingScreen eyebrow="Chapter 1" chapterTitle="T" loadingStage="Checking your device" progress={null} />);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("Checking your device");
