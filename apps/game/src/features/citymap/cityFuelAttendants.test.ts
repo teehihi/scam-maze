@@ -76,6 +76,14 @@ describe("Pechonimex attendant supplied model", () => {
       expect(car.actor.userData.serving).toBe("corolla");
       expect(car.actor.userData.gripError).toBeLessThan(.031);
       expect(leftHand.quaternion.angleTo(leftHandBefore)).toBeLessThan(.001);
+      const head=car.actor.getObjectByName("head")!;
+      const beforeGlance=head.quaternion.clone();
+      car.pose(.05,targets[0],"corolla",1,1);
+      expect(head.quaternion.angleTo(beforeGlance)).toBeGreaterThan(.35);
+      expect(car.actor.userData.gripError).toBeLessThan(.031);
+      expect(checkPumpHousing(group,car.actor,ACTIVE_FUEL_PUMP)).toBeGreaterThanOrEqual(0);
+      car.pose(.05,targets[0],"corolla",1,0);
+      expect(head.quaternion.angleTo(beforeGlance)).toBeLessThan(1e-6);
       for(const target of targets.slice(1)) {
         for(let i=0;i<20;i++)car.pose(.05,target,"corolla");
         expect(car.actor.userData.gripError).toBeLessThan(.031);
@@ -83,6 +91,15 @@ describe("Pechonimex attendant supplied model", () => {
       for(let i=0;i<20;i++)scooter.pose(.05,new T.Vector3(-1.99,.83,-.14),"vision");
       expect(scooter.actor.userData.serving).toBe("vision");
       expect(scooter.actor.userData.gripError).toBeLessThan(.031);
+      const scooterHead=scooter.actor.getObjectByName("head")!;
+      for(const [visit,grip] of [["vision",new T.Vector3(-1.99,.83,-.14)],["pcx",new T.Vector3(-1.93,.94,.40)]] as const) {
+        for(let i=0;i<20;i++)scooter.pose(.05,grip,visit);
+        const before=scooterHead.quaternion.clone();
+        scooter.pose(.05,grip,visit,1,1);
+        expect(scooterHead.quaternion.angleTo(before)).toBeGreaterThan(.35);
+        expect(scooter.actor.userData.gripError).toBeLessThan(.031);
+        checkPumpHousing(group,scooter.actor,PCX_PUMP);
+      }
       // The old pose added a body offset to the dock grip and drew a direct line
       // into the dispenser. Exercise the entire outward/return blend with the real rig.
       let bootsOnDeck=0;

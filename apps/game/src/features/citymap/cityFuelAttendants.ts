@@ -98,6 +98,9 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
     const upper=get("thigh_"+s),lower=get("shin_"+s),foot=get("foot_"+s);
     return upper&&lower&&foot ? [{ upper,lower,foot,flat:foot.getWorldQuaternion(new T.Quaternion()) }] : [];
   });
+  const head=get("head");
+  const meter=side==="car"?ACTIVE_FUEL_PUMP:PCX_PUMP;
+  const gaze=new T.Vector3(), gazeAxis=new T.Vector3(), parentInverse=new T.Quaternion(), gazeRotation=new T.Quaternion();
   const rest = new Map<T.Bone,T.Quaternion>();
   model.traverse(node => {
     if (node instanceof T.Bone) rest.set(node,node.quaternion.clone());
@@ -117,7 +120,7 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
   let phase = side==="car" ? .4 : 1.4;
   let first = true;
   let settled = false;
-  function pose(dt:number, grip?:T.Vector3, visit?:string, hold=1) {
+  function pose(dt:number, grip?:T.Vector3, visit?:string, hold=1, meterGlance=0) {
     // The attendant has no animated idle shift. Don't rebuild the entire IK
     // hierarchy each frame after the actor has safely walked back to rest.
     if(!first&&(dt<=0||(!grip&&settled)))return;
@@ -169,6 +172,20 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
       const target=local(sign*.228,.83,.025+(s==="l"?1:-1)*Math.sin(phase*6)*stride*.17);
       if (s==="r"&&grip) target.lerp(parent.localToWorld(grip.clone()),fuelSmooth(hold));
       poseArm(arms[s],target,new T.Vector3(sign,0,0).applyQuaternion(worldQ));
+    }
+    // Aim only the head; the spine, hands and feet keep their service pose.
+    if(grip&&meterGlance>.001&&head?.parent){
+      gaze.set(meter.x,1.519,meter.z+(grip.z>=meter.z?.30:-.30));
+      parent.localToWorld(gaze);
+      const headAt=at(head);
+      gaze.sub(headAt).applyQuaternion(parentInverse.copy(worldQ).invert());
+      const yaw=T.MathUtils.clamp(Math.atan2(gaze.x,gaze.z),-1.19,1.19)*meterGlance;
+      const lift=grip.y<1.2 ? (.16+(1.2-grip.y)*.27)*meterGlance : .12*meterGlance;
+      head.parent.getWorldQuaternion(parentInverse).invert();
+      gazeAxis.copy(vertical).applyQuaternion(worldQ).applyQuaternion(parentInverse);
+      head.quaternion.premultiply(gazeRotation.setFromAxisAngle(gazeAxis,yaw));
+      gazeAxis.copy(xAxis).applyQuaternion(worldQ).applyQuaternion(parentInverse);
+      head.quaternion.premultiply(gazeRotation.setFromAxisAngle(gazeAxis,-lift));
     }
     actor.userData.serving=visit??null;
     actor.userData.gripError=grip ? at(arms.r.palm).distanceTo(parent.localToWorld(grip.clone())) : null;

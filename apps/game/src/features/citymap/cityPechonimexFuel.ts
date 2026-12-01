@@ -392,7 +392,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       if(elapsed>=t.walk) customerLidReach(car,gun.handle,elapsed,t,step);
       setCarCap(gun,t.lid);
       const grip=setCarNozzle(gun,t.pistol);
-      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"corolla":undefined);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"corolla":undefined,1,t.meterGlance);
       return;
     }
     worker.pose(step);
@@ -425,7 +425,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       if(pcxElapsed>=t.walk)customerLidReach(moto,pcx.capGrip,pcxElapsed,t,step);
       pcx.setCap(t.lid);
       const grip=pcx.setNozzle(t.pistol);
-      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"pcx":undefined);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"pcx":undefined,1,t.meterGlance);
       return;
     }
     worker.pose(step);
@@ -523,7 +523,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       unit.rig.root.userData.saddleOpenedBy=t.lid>0?"customer":null;
       customerLidReach(moto,stationPoint(saddle.grip),visionServiceTime,t,step);
       const grip=visionGesture.at(t.pistol);
-      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"vision":undefined);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"vision":undefined,1,t.meterGlance);
       unit.rig.root.userData.arrival=visionServiceTime<t.open?"opening-saddle":
         visionServiceTime<t.inserted?"drawing-hose":visionServiceTime<t.complete?"fueling":"return-nozzle";
       return;
