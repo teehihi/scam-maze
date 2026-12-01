@@ -254,6 +254,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       world.setStreetMuted(muted);
       dog?.setMuted(muted);
     },
+    setSfxVolume: (volume) => world.setStreetSfxVolume(volume),
     setDucked: (on) => ambience?.setDucked(on),
     backdrop: () => world.backdrop,
     exposure: () => 1.26 + 0.16 * world.atmosphere.state.nightFactor,

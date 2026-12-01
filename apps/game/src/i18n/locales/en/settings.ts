@@ -29,7 +29,8 @@ const settings = {
     heading: "Sound & Ambience",
     enabled: "ENABLED",
     muted: "MUTED",
-    masterVolume: "Master Volume",
+    musicVolume: "Background music",
+    sfxVolume: "Sound effects",
   },
   voice: {
     heading: "Voice and comfort",

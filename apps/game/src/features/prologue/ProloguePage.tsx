@@ -117,6 +117,8 @@ export const ProloguePage: React.FC<ProloguePageProps> = ({ settings, onUpdateSe
   progressRef.current = onBuildProgress;
   const soundRef = useRef(settings.soundEnabled);
   soundRef.current = settings.soundEnabled;
+  const sfxVolumeRef = useRef(settings.sfxVolume);
+  sfxVolumeRef.current = settings.sfxVolume;
 
   // The chapter happens in the apartment; checkpoints name that scene.
   const layerSession = useMemo<ChapterSession>(() => ({ ...(session as ChapterSession), sceneId: "apartment" }), [session]);
@@ -238,6 +240,10 @@ export const ProloguePage: React.FC<ProloguePageProps> = ({ settings, onUpdateSe
     streetRef.current?.audio.setMuted(!soundOn || inRoom);
     roomRef.current?.audio.setMuted(!soundOn);
   }, [soundOn, worldReady, roomBuilt, inRoom]);
+  useEffect(() => {
+    streetRef.current?.setVolume(settings.sfxVolume * 0.8);
+    roomRef.current?.audio.setSfxVolume(settings.sfxVolume);
+  }, [settings.sfxVolume, worldReady, roomBuilt]);
   const toggleSound = useCallback(() => onUpdateSettings({ soundEnabled: !soundOn }), [onUpdateSettings, soundOn]);
 
   const beginWalk = useCallback(() => {
@@ -337,7 +343,7 @@ export const ProloguePage: React.FC<ProloguePageProps> = ({ settings, onUpdateSe
   }, [quests.tracked]);
 
   const openPause = useCallback(() => {
-    if (stage === "room") roomRef.current?.setCursorMode(false);
+    if (stage === "room") roomRef.current?.setCursorMode(true);
     setPaused(true);
     streetRef.current?.setPaused(true);
     if (document.pointerLockElement) document.exitPointerLock();
@@ -405,6 +411,7 @@ export const ProloguePage: React.FC<ProloguePageProps> = ({ settings, onUpdateSe
 
   const handleReady = useCallback((engine: StreetEngine) => {
     streetRef.current = engine;
+    engine.setVolume(sfxVolumeRef.current * 0.8);
     setMapData(engine.getMapData());
     setWorldReady(true);
     progressRef.current?.({ fraction: 1, step: "warmup", done: true });

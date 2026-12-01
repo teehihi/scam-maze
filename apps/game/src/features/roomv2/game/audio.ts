@@ -84,6 +84,7 @@ export class AudioEngine {
   private rainFilter?: BiquadFilterNode;
   private music?: BackgroundMusic;
   private musicVolume = 0;
+  private sfxVolume = 1;
   private chaseMusic = false;
   private station: RadioStation = DEFAULT_RADIO_STATION;
   timers: number[] = [];
@@ -132,6 +133,7 @@ export class AudioEngine {
 
   addEmitter(name: string, parent: THREE.Object3D, pos: THREE.Vector3, ref = 1, rolloff = 1.2) {
     const e = new Emitter(this.listener, ref, rolloff);
+    e.pa.setVolume(this.sfxVolume);
     e.pa.position.copy(pos);
     parent.add(e.pa);
     this.emit[name] = e;
@@ -307,6 +309,7 @@ export class AudioEngine {
   private stepBuf: AudioBuffer | null = null;
   private wetSrc: AudioBufferSourceNode | null = null;
   private wetGain: GainNode | null = null;
+  private wetBaseGain = 0;
   /** Outside on the street while it rains: the wet walking loop carries the steps. */
   private wet = false;
   /** One step (same logic as the neighborhood): a dry recorded step, louder and quicker while running. */
@@ -316,7 +319,7 @@ export class AudioEngine {
     if (!buf) return;
     const s = this.ctx.createBufferSource(); s.buffer = buf;
     s.playbackRate.value = (run ? 1.12 : 1) * (0.93 + Math.random() * 0.14);
-    const g = this.gain((run ? 0.75 : 0.55) * (0.9 + Math.random() * 0.2));
+    const g = this.gain((run ? 0.75 : 0.55) * (0.9 + Math.random() * 0.2) * this.sfxVolume);
     s.connect(g); g.connect(this.listener.getInput()); s.start(this.ctx.currentTime, FOOTSTEP_OFFSET, FOOTSTEP_LEN);
   }
   /** Player ground speed (m/s), run state and whether they are out on the street, each frame: drives the wet loop. */
@@ -325,7 +328,8 @@ export class AudioEngine {
     const src = this.wetSrc, g = this.wetGain;
     if (!this.started || !src || !g) return;
     const t = this.ctx.currentTime, on = this.wet && speed > 0.3;
-    g.gain.setTargetAtTime(on ? (running ? 0.85 : 0.6) : 0, t, on ? 0.06 : 0.12);
+    this.wetBaseGain = on ? (running ? 0.85 : 0.6) : 0;
+    g.gain.setTargetAtTime(this.wetBaseGain * this.sfxVolume, t, on ? 0.06 : 0.12);
     src.playbackRate.setTargetAtTime(running ? 1.5 : 1, t, 0.15);
   }
   // Removed (owner): the sounds below stay as no-ops so the engine's calls keep working.
@@ -385,11 +389,17 @@ export class AudioEngine {
     this.musicVolume = volume;
     this.music?.update(volume, this.voiceDuck < 1, this.ringDuck < 1);
   }
+  setSfxVolume(volume: number) {
+    this.sfxVolume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0;
+    for (const emitter of Object.values(this.emit)) emitter.pa.setVolume(this.sfxVolume);
+    this.wetGain?.gain.setTargetAtTime(this.wetBaseGain * this.sfxVolume, this.ctx.currentTime, 0.08);
+    this.applyDuck(0.08);
+  }
   private applyDuck(tau: number) {
     const v = this.moodDuck * Math.min(this.voiceDuck, this.ringDuck), t = this.ctx.currentTime;
-    this.cityDuck?.gain.setTargetAtTime(v, t, tau);
-    this.emit.window?.pa.gain.gain.setTargetAtTime(v, t, tau);
-    this.emit.clock?.pa.gain.gain.setTargetAtTime(v, t, tau);
+    this.cityDuck?.gain.setTargetAtTime(v * this.sfxVolume, t, tau);
+    this.emit.window?.pa.gain.gain.setTargetAtTime(v * this.sfxVolume, t, tau);
+    this.emit.clock?.pa.gain.gain.setTargetAtTime(v * this.sfxVolume, t, tau);
     this.music?.update(this.musicVolume, this.voiceDuck < 1, this.ringDuck < 1);
   }
   kettle(..._args: unknown[]): void {}

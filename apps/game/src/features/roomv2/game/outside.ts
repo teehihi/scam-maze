@@ -55,6 +55,8 @@ export interface RoomStoryCommands {
   /** Chapter soundtrack, independent of the voice and sound-effect sliders. */
   setChaseMusic?(active: boolean): void;
   setBackgroundMusicVolume?(volume: number): void;
+  /** Sound effects and ambience, independent of the chapter soundtrack. */
+  setSfxVolume?(volume: number): void;
   setBackgroundMusicStation?(station: RadioStation): void;
   /** Leaves the inspect pose even when `canLeaveInspect` says no. */
   closeInspect(): void;

@@ -55,6 +55,8 @@ export interface OutsideView {
   confirm?(): void;
   /** The game's sound setting, for the outside world's own street audio. */
   setMuted?(muted: boolean): void;
+  /** Sound effects and street ambience, independent of the soundtrack. */
+  setSfxVolume?(volume: number): void;
   /** Keeps the recorded street bed underneath Chapter 1 foreground audio. */
   setDucked?(on: boolean): void;
   /** What the last step drew, or null. */
@@ -264,6 +266,7 @@ export class Engine implements RoomStoryCommands {
   windowOpen = false;
   /** Set by the story host: the live outside world replaces the built-in city. */
   private outside: OutsideView | null = null;
+  private sfxVolume = 1;
   /** The player is outside the room (the outside world moves them; the room only looks and draws). */
   outdoors = false;
   /** The front door when an outside world is plugged in: open state and 0..1 swing. */
@@ -603,6 +606,7 @@ export class Engine implements RoomStoryCommands {
     if (!view && this.outdoors && this.opts.story) this.getCheckpointPose();
     this.outside = view;
     view?.setMuted?.(this.audio.muted);
+    view?.setSfxVolume?.(this.sfxVolume);
     view?.setDucked?.(this.foregroundVoice);
     this.audio.onMutedChange = (muted) => this.outside?.setMuted?.(muted);
     this.city.group.visible = view === null;
@@ -1276,6 +1280,11 @@ export class Engine implements RoomStoryCommands {
   setBackgroundMusicStation(station: RadioStation) { this.audio.setBackgroundMusicStation(station); }
   setChaseMusic(active: boolean) { this.audio.setChaseMusic(active); }
   setBackgroundMusicVolume(volume: number) { this.audio.setBackgroundMusicVolume(volume); }
+  setSfxVolume(volume: number) {
+    this.sfxVolume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0;
+    this.audio.setSfxVolume(this.sfxVolume);
+    this.outside?.setSfxVolume?.(this.sfxVolume);
+  }
   /** Leaves the inspect pose even when the host would keep the player there. */
   closeInspect() { this.endInspect(true); }
   private phoneCarried = false;
