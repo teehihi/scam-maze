@@ -7,7 +7,7 @@ import { installSaigonDaySky } from "./saigonDaySky";
 import { generateCity } from "./cityGen";
 import { mountCityExtraLots } from "./cityExtraLots";
 import { mountCityResidence } from "./cityResidence";
-import { warmResidenceSecurity } from "./cityResidenceGate";
+import { createResidenceStreaming, mountResidenceSkyline } from "./cityResidenceStreaming";
 import { mountApartmentClearance } from "./cityApartmentClearanceVisual";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { mountVinfastShowroom } from "./cityVinfastShowroom";
@@ -43,6 +43,7 @@ export interface SaigonCityOptions {
   skyPresentation?: "preview" | "chapter";
   /** Critical terrain/solids are still built now; the caller starts life after exposing the restored frame. */
   resumePosition?: { x: number; z: number };
+  deferAmbient?: boolean;
   wildlife?: boolean;
   onCoreError?: (error: unknown) => void;
 }
@@ -62,7 +63,6 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     // The base world can still use a renderer that does not expose diagnostics.
   }
 
-  if(options.city!==false) void warmResidenceSecurity();
   const root = new THREE.Group();
   root.name = "saigon-city-expansion";
   engine.outdoorRoot.add(root);
@@ -70,6 +70,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   const previousSolids = engine.citySolids;
   const previousStructure = engine.cityStructure;
   let residence: ReturnType<typeof mountCityResidence> | undefined;
+  let residenceStream: ReturnType<typeof createResidenceStreaming> | undefined;
+  let residenceBuildMs = 0;
+  let residenceSkyline: ReturnType<typeof mountResidenceSkyline> | undefined;
+  let residenceDetail: THREE.Group | undefined;
   const legacySkyline = engine.scene.getObjectByName("hcmc-skyline-horizon");
   const skylineParent = legacySkyline?.parent;
   let restoreDaySky: (() => void) | undefined;
@@ -86,7 +90,11 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let showroom: ReturnType<typeof mountCityShowroom> = null;
   let cityCrosswalks: THREE.Group | null = null;
   let cancelled = false;
-  const ambientQueue = options.resumePosition ? createCityAmbientQueue() : null;
+  const ambientQueue = options.deferAmbient || options.resumePosition ? createCityAmbientQueue() : null;
+  let trafficStaticsReady = false;
+  const updateTrafficStatics = () => engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
+    id: `saigon-city-solid:${index}`, x0: solid.x0, x1: solid.x1, z0: solid.z0, z1: solid.z1,
+  })));
   const mountAmbient = (task: () => void) => {
     if (ambientQueue) ambientQueue.add(task);
     else task();
@@ -101,7 +109,11 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     riderHelmets?.dispose();
     vinfast?.dispose();
     vinfastStaff?.dispose();
+    residenceStream?.dispose();
     residence?.dispose();
+    // Hidden detail is detached so even Three's matrix traversal skips it.
+    // Attach for unified disposal (the district owns these resources on scene exit).
+    if (residenceDetail && !residenceDetail.parent) root.add(residenceDetail);
     // Wildlife wraps traffic.step after city traffic adapters; unwind in reverse order.
     restoreLeashCollisions?.();
     wildlife?.dispose();
@@ -212,8 +224,42 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
       if (city.apartmentClearance) {
         mountApartmentClearance(root, city.apartmentClearance, software, registerLotSolid, false);
-        residence = mountCityResidence(root,city.apartmentClearance.parcel,software,registerLotSolid);
-        engine.cityStructure = residence.hooks;
+        const parcel = city.apartmentClearance.parcel;
+        const skyline = mountResidenceSkyline(root);
+        residenceSkyline = skyline;
+        skyline.setNight(engine.atmosphere.state.nightFactor);
+        const detail = new THREE.Group();
+        detail.name = "residence-detail-tier";
+        residenceDetail = detail;
+        residenceStream = createResidenceStreaming({
+          parcel,
+          schedule: (task) => {
+            if (typeof window.requestIdleCallback === "function") {
+              const id=window.requestIdleCallback(task, { timeout: 2250 });
+              return () => window.cancelIdleCallback(id);
+            }
+            const id=window.setTimeout(task, 32);
+            return () => window.clearTimeout(id);
+          },
+          build: () => {
+            const started = performance.now();
+            residence = mountCityResidence(detail,parcel,software,registerLotSolid);
+            engine.cityStructure = residence.hooks;
+            // Initial setup shares one registration below. Late district mounts
+            // must also attach their new obstacles to the traffic simulator.
+            if (trafficStaticsReady) updateTrafficStatics();
+            residenceBuildMs = performance.now() - started;
+          },
+          showDetail: (visible) => {
+            skyline.root.visible = !visible;
+            if (visible) root.add(detail);
+            else detail.removeFromParent();
+            engine.renderer.shadowMap.needsUpdate = true;
+          },
+        });
+        // A saved pose inside the parcel needs the real layout before validation.
+        const entry = options.resumePosition ?? engine.feet;
+        residenceStream.prepare(entry.x, entry.z);
       }
     }
     const cityBuildingSolidCount = cityEnabled ? city.buildings.filter((b) => !b.walkable).length : 0;
@@ -347,13 +393,8 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       mountStreetNameSigns(root, streetNameSigns, software);
       engine.citySolids.push(...streetNameSigns.map(sign => sign.footprint));
     }
-    engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
-      id: `saigon-city-solid:${index}`,
-      x0: solid.x0,
-      x1: solid.x1,
-      z0: solid.z0,
-      z1: solid.z1,
-    })));
+    updateTrafficStatics();
+    trafficStaticsReady = true;
     if (extension.crosswalkIds.length) {
       cityCrosswalks = addCityCrosswalkVisuals(root, engine.traffic.graph, extension.crosswalkIds, layer.surface?.onSurface);
     }
@@ -366,7 +407,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         solids: () => engine.citySolids,
       });
     }
-    // Launch the extra traffic and background actors after an outdoor Continue. Loading or
+    // Launch extra traffic and background actors after the first painted entry frame. Loading or
     // building them cannot delay a valid standing pose; the road graph, crossings and every
     // static obstacle above must already be installed before the first visible frame.
     if (citySignals || cityCrosswalks || streetNameSigns.length) engine.renderer.shadowMap.needsUpdate = true;
@@ -437,13 +478,20 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     return {
       city, layer, trafficExtension: extension, diagnostics,
       startAmbientLife: () => ambientQueue?.start(),
+      prepareResidenceAt(x: number,z: number) { residenceStream?.prepare(x,z); },
+      getResidenceStreamStats: () => ({
+        built: residenceStream?.built ?? false,
+        detailed: residenceStream?.detailed ?? false,
+        buildMs: Math.round(residenceBuildMs),
+      }),
       update(dt: number, elapsedSeconds: number, rawFrameSeconds = dt) {
         if (cancelled) return;
         coreAttachment.update(dt, elapsedSeconds);
         const { x, z } = engine.camera.position;
         const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
         layer.update(x, z, nightFactor, wetness);
-        residence?.update(dt,nightFactor,engine.camera.position);
+        if (residenceStream?.update(x,z)) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);
+        else residenceSkyline?.setNight(nightFactor);
         cityPopulation?.update(dt, x, z);
         petrolimex?.update(nightFactor, x, z, dt);
         showroom?.update(x, z);

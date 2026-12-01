@@ -1,4 +1,5 @@
 import * as T from "three";
+import { residenceDeckOutsideShaft } from "./cityResidencePlan";
 import { addSongXanhFacadeBounce, residenceWindowLight } from "./citySongXanhNight";
 
 /** Shared palettes keep shadow pass/export compatible with the rest of the residence. */
@@ -234,15 +235,19 @@ export function addResidenceFacade(parent: T.Object3D, paints: ResidenceExterior
     }
   }
 
+  const deck=(material:T.Material,y:number,depth:number,thickness:number,width=31.8,z=0)=>{
+    for (const r of residenceDeckOutsideShaft(0,z,width,depth))
+      b.put(material,(r.x0+r.x1)/2,y,(r.z0+r.z1)/2,r.x1-r.x0,thickness,r.z1-r.z0);
+  };
   for (let id=2;id<=24;id++) {
     const y=5.14+(id-2)*3.1;
     // Existing lobby is double height; do not sheet over the atrium.
     if (id===2) {
-      b.put(stone,0,y-.06,-8.75,32,.232,17.5);
+      deck(stone,y-.06,17.5,.232,32,-8.75);
       for(const sign of [-1,1]) b.put(stone,sign*14.02,y-.06,8.75,3.96,.232,17.5);
     } else {
       const depthBits = id<8?35.04:34.86;
-      b.put(dove,0,y-.129,0,31.8,.208,depthBits);
+      deck(dove,y-.129,depthBits,.208);
     }
     for (const side of SIDES) {
       if (id===2 && side.axis==="z" && side.sign===1) {

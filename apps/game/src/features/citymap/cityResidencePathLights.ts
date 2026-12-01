@@ -127,11 +127,12 @@ export function mountResidencePathLights(parent:T.Object3D,parcel:CityRect,softw
   points.name="residence-perimeter-subtle-halos";points.visible=false;points.renderOrder=5;parentGroup.add(points);
 
   return {
-    shadeGround(original:T.MeshStandardMaterial,response:number) {
+    shadeGround(original:T.MeshStandardMaterial,response:number, preserveBaseShader=false) {
       // Outdoor surfaces get local downward irradiance only; tower interiors and shared originals do not.
       const mat=original.clone();
-      mat.customProgramCacheKey=()=>`song-xanh-ground-path-irradiance-${response}`;
-      mat.onBeforeCompile=shader=>{
+      mat.customProgramCacheKey=()=>`song-xanh-ground-path-irradiance-${response}-${preserveBaseShader?original.customProgramCacheKey():"base"}`;
+      mat.onBeforeCompile=(shader,renderer)=>{
+        if(preserveBaseShader)original.onBeforeCompile(shader,renderer);
         shader.uniforms.sxResidenceField={value:field};
         shader.uniforms.sxResidenceBounds={value:fieldBounds};
         shader.uniforms.sxResidenceWarm={value:localTint};

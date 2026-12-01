@@ -120,7 +120,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         engine = new OpenWorldEngine(el, undefined);
         if (debugEnabled && qs.get("weather") === "clear") {
           engine.atmosphere.autoWeather = false;
-          engine.setWeather("clear");
+          engine.atmosphere.setWeather("clear", { immediate: true });
         }
         if (cancelled) {
           engine.dispose();
@@ -141,6 +141,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           coreBaothu: qs.get("baothu") === "1",
           coreNoLife: qs.get("nolife") === "1",
           vehicles: qs.get("veh") !== "0",
+          deferAmbient: true,
           wildlife: qs.get("wildlife") !== "0",
           onCoreError: (err) => setError(err instanceof Error ? err.message : String(err)),
         });
@@ -178,6 +179,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           blockedRoadSamples: audit?.blocked.length ?? 0,
           surfaceAudit: audit,
           cameraCheckpoints: benchmarks,
+          getResidenceStreamStats: expansion.getResidenceStreamStats,
           getRenderStats: () => ({
             calls: engine?.renderer.info.render.calls ?? 0,
             triangles: engine?.renderer.info.render.triangles ?? 0,
@@ -232,6 +234,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           const dt = Math.min(0.05, frameDelta / 1000);
           previousTime = now;
           elapsedSeconds += dt;
+          expansion?.startAmbientLife();
           expansion?.update(dt, elapsedSeconds, frameDelta / 1000);
           frameId = requestAnimationFrame(tick);
         };
@@ -247,6 +250,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           if (qs.has("yaw")) engine.yaw = Number(qs.get("yaw")) || 0;
           if (qs.has("pitch")) engine.pitch = Number(qs.get("pitch")) || 0;
         }
+        // Debug teleports skip the approach/preload band. Build collision before the first step.
+        expansion.prepareResidenceAt(engine.feet.x,engine.feet.z);
       } catch (err) {
         console.error("[saigon] engine không dựng được", err);
         setError(err instanceof Error ? err.message : String(err));

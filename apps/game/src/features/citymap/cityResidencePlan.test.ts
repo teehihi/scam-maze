@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {canStandInTower,ResidenceLift,RESIDENCE_LEVELS,RESIDENCE_UNITS,UNIT_DIMENSIONS,LOCAL_CABIN,LIFT_COP,STOREFRONTS,LOGGIA_DOOR,loggiaThreshold,stepLoggiaSlide,easeLoggiaSlide} from "./cityResidencePlan";
+import {canStandInTower,ResidenceLift,RESIDENCE_LEVELS,RESIDENCE_UNITS,UNIT_DIMENSIONS,SUITE_LAYOUT,LOCAL_CABIN,LIFT_COP,STOREFRONTS,LOGGIA_DOOR,loggiaThreshold,stepLoggiaSlide,easeLoggiaSlide} from "./cityResidencePlan";
 
 const [ground,middle,top,roof]=RESIDENCE_LEVELS;
 const step=(lift:ResidenceLift,n:number)=>{for(let i=0;i<n;i++)lift.step(.05,true);};
@@ -52,6 +52,28 @@ describe("residential lift and navigation",()=>{
       expect(canStandInTower(middle,12.35*u.side,15.55*u.bank,{liftOpen:false,insideLift:false,balconyOpen:{[u.id]:false}})).toBe(false);
       expect(canStandInTower(middle,12.35*u.side,15.55*u.bank,{liftOpen:false,insideLift:false,balconyOpen:{[u.id]:true}})).toBe(true);
       expect(canStandInTower(middle,9.25*u.side,14*u.bank,{liftOpen:false,insideLift:false})).toBe(true);
+    }
+  });
+
+  it("keeps the furnished kitchen, bedroom and loggia reachable without walking through seating",()=>{
+    for(const level of [middle,top])for(const unit of RESIDENCE_UNITS) {
+      const options={liftOpen:false,insideLift:false,flatDoors:{[unit.id]:true},balconyOpen:{[unit.id]:true}};
+      const stand=(x:number,z:number)=>canStandInTower(level,x*unit.side,z*unit.bank,options);
+      for(const item of [SUITE_LAYOUT.sofa,SUITE_LAYOUT.dining,SUITE_LAYOUT.armchair, ...SUITE_LAYOUT.chairs]){
+        expect(stand(item.x,item.z)).toBe(false);
+      }
+      for(const route of [
+        [[8.45,4.64],[8.45,8.76],[9.05,9.38],[9.10,13.90]],
+        [[8.45,5.95],[11.6,5.95]],
+        [[8.45,8.76],[9.77,9.15],[9.89,11.65],[10.61,11.65],[10.61,12.20],[12.37,12.30],[12.37,15.9]],
+      ]) for(let i=1;i<route.length;i++){
+        const [x0,z0]=route[i-1]!,[x1,z1]=route[i]!;
+        const steps=Math.ceil(Math.hypot(x1-x0,z1-z0)/.1);
+        for(let j=0;j<=steps;j++){
+          const x=x0+(x1-x0)*j/steps,z=z0+(z1-z0)*j/steps;
+          expect(stand(x,z),`apartment ${unit.id}, level ${level.id}, (${x.toFixed(2)},${z.toFixed(2)})`).toBe(true);
+        }
+      }
     }
   });
 

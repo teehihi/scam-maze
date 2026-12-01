@@ -1,3 +1,6 @@
+import { createResidenceSuiteAssets } from "./cityResidenceSuiteAssets";
+import { mountResidenceAmenities } from "./cityResidenceAmenities";
+import { garageCheckpoint, garageCollision, garageFloorAt } from "./cityResidenceAmenitiesPlan";
 import { createResidenceLobbyPeople } from "./cityResidenceLobbyPeople";
 import { createResidenceLobby } from "./cityResidenceLobby";
 import { createResidencePlants } from "./cityResidencePlants";
@@ -5,7 +8,7 @@ import * as T from "three";
 import { i18n } from "../../i18n";
 import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
 import type { CityRect } from "./cityGen";
-import { GATE, LOCAL_CABIN, LIFT_COP, RESIDENCE_LEVELS, RESIDENCE_TOWERS, RESIDENCE_UNITS, STOREFRONTS, UNIT_LAMP, LOGGIA_DOOR, easeLoggiaSlide, loggiaThreshold, stepLoggiaSlide, ResidenceLift, canStandInTower, isIn, levelAt, type Level, type ResidenceUnitId } from "./cityResidencePlan";
+import { GATE, LOCAL_CABIN, LIFT_COP, RESIDENCE_LEVELS, RESIDENCE_TOWERS, RESIDENCE_UNITS, STOREFRONTS, UNIT_LAMP, LOGGIA_DOOR, easeLoggiaSlide, loggiaThreshold, stepLoggiaSlide, ResidenceLift, canStandInTower, isIn, levelAt, unitAt, type Level, type ResidenceUnitId } from "./cityResidencePlan";
 import { mountTower, mountResidenceGround, residenceMaterials } from "./cityResidenceVisual";
 import { mountResidencePark } from "./cityResidencePark";
 import { residencePlazaSeatAt } from "./cityResidencePlazaBenches";
@@ -38,8 +41,9 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
   const m=residenceMaterials(software);
   const plants=createResidencePlants(root);
   const lobby=createResidenceLobby(root);
+  const suiteAssets=createResidenceSuiteAssets(root);
   const towers=RESIDENCE_TOWERS.map(spec=>({
-    spec, view:mountTower(root,spec,m,software,plants.place,lobby.register),
+    spec, view:mountTower(root,spec,m,software,plants.place,lobby.register,suiteAssets.populate),
     lift:new ResidenceLift(),
     apartments: new Map([12,24].map(level=>[level,Object.fromEntries(RESIDENCE_UNITS.map(u=>
       [u.id,{door:false,lamp:true,balcony:false,balconySlide:0}])) as Record<ResidenceUnitId,ApartmentState>])) ,
@@ -47,17 +51,18 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     lastDisplay:"",
   }));
   const lobbyPeople=createResidenceLobbyPeople(software);
-  for(const [index,{view}] of towers.entries()){
-    const floor=view.interior.get(1)?.landingLeft.parent;
-    if(floor)lobbyPeople.register(floor,index);
-  }
-  // One local fill follows the active interior, rather than adding a point light per window.
+  const lobbyResidents=new Set<typeof towers[number]>();
+  // Shared lights only; place them at actual openings/fixtures inside the active suite.
   const indoorFill=new T.PointLight("#fff1df",0,17,2);
-  indoorFill.name="residence-indoor-fill";
-  root.add(indoorFill);
+  indoorFill.name="residence-indoor-fill";indoorFill.visible=false;
+  const suiteCeilingFill=new T.PointLight("#fff1dc",0,8.5,2);
+  suiteCeilingFill.name="residence-suite-fixed-ceiling-fill";
+  suiteCeilingFill.visible=false;
+  root.add(indoorFill,suiteCeilingFill);
   const park=mountResidencePark(root,software,register);
   const gate=mountResidenceGate(root,parcel,software);
   const pathLights=mountResidenceGround(root,parcel,m,software,register);
+  const amenities=mountResidenceAmenities(root,m,software,plants.place,register);
   let gateOpen=false, gateMove=0, gateHold=0;
   const fences: CityRect[] = [
     {x0:parcel.x0+.86,x1:GATE.x-GATE.halfWidth,z0:GATE.z-.09,z1:GATE.z+.09},
@@ -146,12 +151,16 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
   const hooks:NonNullable<OpenWorldEngine["cityStructure"]> = {
     benchAt: residencePlazaSeatAt,
     floorAt(x,z,y) {
+      const garage=garageFloorAt(x,z,y);
+      if(garage!==undefined) return garage;
       const t=structureAt(x,z,.28);
       if(!t) return;
       if(t.lift.rider && cabinAt(x-t.spec.x,z-t.spec.z)) return t.lift.y;
       return levelAt(y)?.y;
     },
     resolve(nx,nz,feet) {
+      const garage=garageCollision(nx,nz,feet);
+      if(garage) return garage;
       if(feet.y<1 && gateMove<.91 && isIn(gateBarrier,nx,nz,.265))
         return {x:nx,z:feet.z};
       const t=structureAt(feet.x,feet.z,1.3)??structureAt(nx,nz,1.3);
@@ -205,6 +214,8 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
       return Boolean(q);
     },
     checkpoint(x,y,z) {
+      const garage=garageCheckpoint(x,y,z);
+      if(garage!==undefined) return garage;
       const t=structureAt(x,z);
       if(!t) return;
       const a=x-t.spec.x,b=z-t.spec.z,l=levelAt(y);
@@ -214,8 +225,9 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     },
   };
 
-  return { hooks, dispose:lobbyPeople.dispose, update(dt:number, night:number,camera:T.Vector3) {
+  return { hooks, dispose(){suiteAssets.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     park.update(night,camera);
+    amenities.update(dt,night,camera,sun,cloud);
     pathLights.update(night);
     plants.update(camera);
     lobby.update(camera);
@@ -224,33 +236,57 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     m.glow.emissiveIntensity=.62+night*1.42;
     const lit=structureAt(camera.x,camera.z);
     const activeLevel=levelAt(camera.y-1.62);
-    if(lit && camera.y>1 && activeLevel?.id!==25) {
-      const isCabin=cabinAt(camera.x-lit.spec.x,camera.z-lit.spec.z);
-      indoorFill.position.set(camera.x*.25+lit.spec.x*.75, camera.y+(isCabin?.64:1.1), camera.z*.72+lit.spec.z*.28);
-      if(isCabin) indoorFill.position.set(lit.spec.x,camera.y+.72,lit.spec.z-1.44);
-      else if(activeLevel?.id===12||activeLevel?.id===24) {
-        // Favor the window side to read as daylight, not a lamp strapped to the camera.
-        const side = Math.sign(camera.z-lit.spec.z);
-        const byWindow = T.MathUtils.smoothstep(Math.abs(camera.z-lit.spec.z),5,14)*(1-night);
-        indoorFill.position.set(camera.x,camera.y+1.0,camera.z+side*byWindow*.9);
+    const inMovingCab=lit && cabinAt(camera.x-lit.spec.x,camera.z-lit.spec.z) &&
+      Math.abs(camera.y-1.62-lit.lift.y)<.44;
+    const roomFillActive=Boolean(lit && camera.y>1 && (activeLevel?.id!==25||inMovingCab));
+    indoorFill.visible=roomFillActive;
+    suiteCeilingFill.visible=false;
+    if(lit && roomFillActive) {
+      const activeSuite=!inMovingCab && (activeLevel?.id===12||activeLevel?.id===24)
+        ?unitAt(camera.x-lit.spec.x,camera.z-lit.spec.z):undefined;
+      indoorFill.color.set("#fff1df");
+      indoorFill.position.set(camera.x*.25+lit.spec.x*.75, camera.y+1.1,camera.z*.72+lit.spec.z*.28);
+      indoorFill.intensity=software?12:18+night*12;
+      if(inMovingCab) {
+        indoorFill.position.set(lit.spec.x,camera.y+.72,lit.spec.z-1.44);
+        indoorFill.intensity=12.5;
+      } else if(activeSuite) {
+        indoorFill.position.set(lit.spec.x+12.04*activeSuite.side,activeLevel!.y+2.33,lit.spec.z+14.75*activeSuite.bank);
+        indoorFill.color.set("#dceaff");
+        indoorFill.intensity=10+31*(1-night);
+        suiteCeilingFill.visible=true;
+        suiteCeilingFill.position.set(lit.spec.x+9.68*activeSuite.side,activeLevel!.y+2.53,lit.spec.z+7.83*activeSuite.bank);
+        suiteCeilingFill.intensity=16+12*night;
       }
-      indoorFill.intensity=isCabin ? 12.5 : software?12:18+night*12;
     } else indoorFill.intensity=0;
     for(const t of towers) {
       t.view.updateNight(night);
       const a=Math.hypot(camera.x-t.spec.x,camera.z-t.spec.z);
       const gateDistance=Math.hypot(camera.x-GATE.x,camera.z-GATE.z);
-      const visibleThreshold=software?56:94;
+      const visibleThreshold=software?36:54;
       const cabinY=t.lift.y;
-      t.view.car.visible=a<visibleThreshold && Math.abs(camera.y-cabinY)<12;
+      const insideThisCab=cabinAt(camera.x-t.spec.x,camera.z-t.spec.z)&&Math.abs(camera.y-1.62-cabinY)<.44;
+      const cabinTravel=insideThisCab&&(t.lift.mode==="travel"||t.lift.mode==="closing"&&t.lift.door<.06);
+      // Prepare the destination while the doors enclose the view so the landing does
+      // not compete with input/render when it first comes into view.
+      if(cabinTravel&&t.lift.mode==="travel")t.view.ensureLevel(t.lift.destination.id);
+      t.view.car.visible=insideThisCab || a<visibleThreshold && Math.abs(camera.y-1.62-cabinY)<4;
       t.view.car.position.y=cabinY;
       t.view.carLeft.position.x=-t.lift.door*1.30;t.view.carRight.position.x=t.lift.door*1.30;
       const actual=t.lift.mode==="travel"?`${Math.max(1,Math.min(24,1+Math.round(cabinY/3.10)))}`:t.lift.floor.label;
       if(actual!==t.lastDisplay) {t.lastDisplay=actual;t.view.elevatorText(actual);}
       for (const f of RESIDENCE_LEVELS) {
-        const v=t.view.interior.get(f.id)!;
+        const shouldDraw=!cabinTravel&&(f.id===25 ? a<190
+          : f.id===1 ? a<visibleThreshold && (camera.y<11||gateDistance<8)
+          : a<visibleThreshold && Math.abs(camera.y-1.62-f.y)<2.88);
+        const v=t.view.interior.get(f.id)??(shouldDraw?t.view.ensureLevel(f.id):undefined);
+        if(!v)continue;
         const floor=v.landingLeft.parent!;
-        floor.visible=f.id===25?a<220:a<visibleThreshold && (f.id===1 ? camera.y<15||gateDistance<8 : Math.abs(camera.y-f.y)<11);
+        floor.visible=shouldDraw;
+        if(shouldDraw&&f.id===1&&!lobbyResidents.has(t)){
+          lobbyResidents.add(t);lobbyPeople.register(floor,t.spec.id==="A"?0:1);
+        }
+        if(!shouldDraw)continue;
         const doorAmount=Math.abs(cabinY-f.y)<.03?t.lift.door:0;
         v.landingLeft.position.x=-doorAmount*1.30;v.landingRight.position.x=doorAmount*1.30;
         if(v.shops) for(const store of STOREFRONTS) {
@@ -261,19 +297,23 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
         const apt=t.apartments.get(f.id);
         if(!apt||!v.units) continue;
         const light=v.units.get("01")!.lamp;
-        light.intensity=0;
+        light.intensity=0;light.visible=false;
         for(const u of RESIDENCE_UNITS) {
           const view=v.units.get(u.id)!, state=apt[u.id];
           // Only draw interiors in the half of the floor near the player, or as seen through the corridor door.
-          const nearFlat=Math.hypot(camera.x-t.spec.x-u.side*10.4,camera.z-t.spec.z-u.bank*10.3)<(software?25:42);
-          view.group.visible=floor.visible&&nearFlat;
+          const localX=camera.x-t.spec.x,localZ=camera.z-t.spec.z;
+          const inRoom=localX*u.side>5.54&&localZ*u.bank>4.74;
+          const facingPortal=Math.hypot(localX-8.44*u.side,localZ-4.78*u.bank)<(software?8.5:13);
+          const visibleFromOutside=Math.abs(localZ)>=16.92 && Math.sign(localZ)===u.bank && Math.sign(localX)===u.side;
+          view.group.visible=floor.visible&&(inRoom||(state.door&&facingPortal)||visibleFromOutside);
+          if(view.group.visible)view.furnish();
           view.door.rotation.y=T.MathUtils.damp(view.door.rotation.y,state.door?-1.63:0,9,dt);
           view.balcony.position.x=LOGGIA_DOOR.center+LOGGIA_DOOR.travel*easeLoggiaSlide(state.balconySlide);
           const close=Boolean(view.group.visible&&Math.abs(camera.y-f.y)<4&&
             (camera.x-t.spec.x)*u.side>5.56 && (camera.z-t.spec.z)*u.bank>4.86);
           if(state.lamp&&close) {
             light.position.set(UNIT_LAMP.x*u.side,1.41,UNIT_LAMP.z*u.bank);
-            light.intensity=software?7:13;
+            light.intensity=software?6.1:9.1;light.visible=true;
           }
           view.lampShade.emissiveIntensity=state.lamp?1.65:.07;
         }

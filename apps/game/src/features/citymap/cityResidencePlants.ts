@@ -8,15 +8,27 @@ export type PlaceResidencePlant = (parent: T.Object3D, kind: Plant, x: number, y
 /** Fetched once per active district, only when a player approaches a placement. */
 export function createResidencePlants(root: T.Group) {
   const loader = new GLTFLoader();
-  const slots: { kind: Plant; anchor: T.Group; height: number; width: number }[] = [];
-  const templates = new Map<Plant, T.Group | null>();
+  type Slot={kind:Plant;anchor:T.Group;height:number;width:number};
+  type Template={normalized:T.Group;size:T.Vector3};
+  const slots: Slot[] = [];
+  const templates = new Map<Plant,Template|null>();
   const world = new T.Vector3();
+  function attach(slot:Slot,{normalized,size}:Template){
+    const fitted=normalized.clone(true);
+    const horizontal=Math.min(slot.height/size.y,slot.width/Math.hypot(size.x,size.z));
+    fitted.scale.set(horizontal,slot.height/size.y,horizontal);
+    slot.anchor.add(fitted);
+  }
   const place: PlaceResidencePlant = (parent, kind, x, y, z, height, width, yaw = 0) => {
     const anchor = new T.Group();
     anchor.name = `residence-plant-${kind}`;
     anchor.position.set(x,y,z); anchor.rotation.y = yaw;
     parent.add(anchor);
-    slots.push({ kind, anchor, height, width });
+    anchor.visible=false;
+    const slot={kind,anchor,height,width};
+    slots.push(slot);
+    const cached=templates.get(kind);
+    if(cached)attach(slot,cached);
   };
   function load(kind: Plant) {
     templates.set(kind,null);
@@ -27,14 +39,9 @@ export function createResidencePlants(root: T.Group) {
       if (!(size.y > 0 && size.x > 0 && size.z > 0)) { disposeScene(scene); return; }
       scene.position.set(-center.x, -bounds.min.y, -center.z);
       const normalized = new T.Group(); normalized.add(scene);
-      for (const slot of slots) {
-        if (slot.kind !== kind) continue;
-        const fitted = normalized.clone(true);
-        const horizontal = Math.min(slot.height / size.y, slot.width / Math.hypot(size.x,size.z));
-        fitted.scale.set(horizontal,slot.height/size.y,horizontal);
-        slot.anchor.add(fitted);
-      }
-      templates.set(kind,normalized);
+      const template={normalized,size};
+      for(const slot of slots)if(slot.kind===kind)attach(slot,template);
+      templates.set(kind,template);
     }).catch(error=>console.warn(`[residence] Plant asset unavailable: ${kind}`,error));
   }
   return { place, update(camera: T.Vector3) {
