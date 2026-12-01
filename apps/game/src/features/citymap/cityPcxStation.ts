@@ -1,5 +1,5 @@
 import * as T from "three";
-import { fuelFillerParts, fuelPistolPose, fuelPoseFromTransform, fuelPumpOutlet, makePcxFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
+import { refitFuelHose, pcxFuelHoseCurve, fuelFillerParts, fuelPistolPose, fuelPoseFromTransform, fuelPumpOutlet, makePcxFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
 import { fuelSmooth } from "./cityFuelBoarding";
 import type { SeatSpec } from "../testbus/openworld/simulation/vehicleCrew";
 
@@ -85,7 +85,7 @@ export function mountStationPcx(scene:T.Object3D,animations:T.AnimationClip[],ch
     nozzle.position.copy(p);nozzle.quaternion.copy(q);
     nozzle.userData.spoutTip=current.tip.toArray();
     nozzle.userData.state=n===1?"fueling":n===0?"stowed":"moving";
-    hose.geometry.dispose();hose.geometry=makePcxFuelHose(outlet,current,1-move,software);
+    refitFuelHose(hose.geometry,pcxFuelHoseCurve(outlet,current,1-move));
     currentGrip=current.grip;
     return currentGrip;
   }

@@ -4,10 +4,29 @@ import { readFile } from "node:fs/promises";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { describe, expect, it, vi } from "vitest";
-import { ACTIVE_FUEL_PUMP, activeFuelPistol, findFuelFiller, fuelHosePath, fuelPumpOutlet, isActivePumpSocket, makeFuelPistol, openFuelFlap, stowedFuelPistol } from "./cityFuelNozzle";
+import { makeFuelHose, refitFuelHose, ACTIVE_FUEL_PUMP, activeFuelPistol, findFuelFiller, fuelHosePath, fuelPumpOutlet, isActivePumpSocket, makeFuelPistol, openFuelFlap, stowedFuelPistol } from "./cityFuelNozzle";
 import { PECHONIMEX_CUSTOMERS, PECHONIMEX_FUEL_BAYS } from "./cityPechonimexFuel";
 import { fitCityStandingHelmet } from "./cityRiderHelmets";
 import { cityVehicleYawCorrection } from "./cityTraffic";
+
+it("refits the walking nozzle hose without recreating vertex or index buffers",()=>{
+  const path=[new T.Vector3(0,1,0),new T.Vector3(.2,.4,.2),new T.Vector3(.7,.7,.4)];
+  const hose=makeFuelHose(path,true);
+  const positions=hose.getAttribute("position"), index=hose.index;
+  path[2].set(.6,.82,.57);
+  refitFuelHose(hose,new T.CatmullRomCurve3(path,false,"centripetal"));
+  const reference=makeFuelHose(path,true);
+  expect(hose.getAttribute("position")).toBe(positions);
+  expect(hose.index).toBe(index);
+  const updated=positions.array, expected=reference.getAttribute("position").array;
+  expect(updated.every((v,i)=>Math.abs(v-expected[i])<1e-6)).toBe(true);
+  const curved=new T.CurvePath<T.Vector3>();
+  curved.add(new T.CubicBezierCurve3(path[0],path[1],path[2],new T.Vector3(1.1,.7,.7)));
+  const expectedCurve=new T.TubeGeometry(curved,18,.021,8,false);
+  refitFuelHose(hose,curved);
+  expect(updated.every((v,i)=>Math.abs(v-expectedCurve.getAttribute("position").array[i])<1e-6)).toBe(true);
+  hose.dispose();reference.dispose();expectedCurve.dispose();
+});
 
 function loader() {
   vi.stubGlobal("self",globalThis);

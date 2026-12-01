@@ -7,7 +7,7 @@ import { fuelServiceAt } from "./cityFuelService";
 import { mountVisionFuelSeat } from "./cityVisionFuelSeat";
 import { cityActorContactShadows } from "./cityActorContact";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
-import { activeFuelPistol, ACTIVE_FUEL_PUMP, findFuelFiller, fuelFillerParts, fuelHosePath, fuelPumpOutlet, makeFuelHose, makeFuelPistol, openFuelFlap, fuelPoseFromTransform, stowedFuelPistol } from "./cityFuelNozzle";
+import { refitFuelHose, activeFuelPistol, ACTIVE_FUEL_PUMP, findFuelFiller, fuelFillerParts, fuelHosePath, fuelPumpOutlet, makeFuelHose, makeFuelPistol, openFuelFlap, fuelPoseFromTransform, stowedFuelPistol } from "./cityFuelNozzle";
 import { fitCityStandingHelmet } from "./cityRiderHelmets";
 import { addCrew, findSeat, wheelSpinSigns, type CrewMember } from "../testbus/openworld/simulation/vehicleCrew";
 import type { VehicleAgent, VehicleVisualRig } from "../testbus/openworld/traffic/types";
@@ -59,7 +59,7 @@ type ForecourtVehicle = {
   agent:VehicleAgent|null; identity:FuelVehicle|"vision"; bay:VehicleBay;
 };
 type Gun = {
-  item:T.Group; hose:T.Mesh; handle:T.Vector3; last:number; grip:T.Vector3; initial:ReturnType<typeof activeFuelPistol>;
+  item:T.Group; hose:T.Mesh<T.TubeGeometry>; handle:T.Vector3; last:number; grip:T.Vector3; initial:ReturnType<typeof activeFuelPistol>;
   flap:ReturnType<typeof openFuelFlap>; cap:T.Mesh; ring:T.Mesh; outlet:T.Vector3;
 };
 
@@ -310,7 +310,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
     part.item.userData.spoutTip=pose.tip.toArray();
     part.item.userData.hoseSocket=pose.hoseEnd.toArray();
     const line=fuelHosePath(part.outlet,pose,new T.Vector3(ACTIVE_PUMP_SIDE,0,0),t<.70);
-    part.hose.geometry.dispose();part.hose.geometry=makeFuelHose(line,software);
+    refitFuelHose(part.hose.geometry,new T.CatmullRomCurve3(line,false,"centripetal"));
     part.hose.userData.end=pose.hoseEnd.toArray();
     return part.grip=pose.grip;
   }
@@ -392,7 +392,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       if(elapsed>=t.walk) customerLidReach(car,gun.handle,elapsed,t,step);
       setCarCap(gun,t.lid);
       const grip=setCarNozzle(gun,t.pistol);
-      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"corolla":undefined);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"corolla":undefined,1,t.meterGlance);
       return;
     }
     worker.pose(step);
@@ -425,7 +425,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       if(pcxElapsed>=t.walk)customerLidReach(moto,pcx.capGrip,pcxElapsed,t,step);
       pcx.setCap(t.lid);
       const grip=pcx.setNozzle(t.pistol);
-      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"pcx":undefined);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"pcx":undefined,1,t.meterGlance);
       return;
     }
     worker.pose(step);
@@ -523,7 +523,7 @@ export function mountPechonimexFuel(station: T.Group, software: boolean, registe
       unit.rig.root.userData.saddleOpenedBy=t.lid>0?"customer":null;
       customerLidReach(moto,stationPoint(saddle.grip),visionServiceTime,t,step);
       const grip=visionGesture.at(t.pistol);
-      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"vision":undefined);
+      worker.pose(step,t.employeeOwnsNozzle?grip:undefined,t.employeeOwnsNozzle?"vision":undefined,1,t.meterGlance);
       unit.rig.root.userData.arrival=visionServiceTime<t.open?"opening-saddle":
         visionServiceTime<t.inserted?"drawing-hose":visionServiceTime<t.complete?"fueling":"return-nozzle";
       return;

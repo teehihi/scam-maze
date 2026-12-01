@@ -1,13 +1,27 @@
 import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { fuelSmooth } from "./cityFuelBoarding";
+import { ACTIVE_FUEL_PUMP, FUEL_DISPENSER_WIDTH } from "./cityFuelNozzle";
+import { PCX_PUMP } from "./cityPcxStation";
+import { fuelIslandStepHeight } from "./cityFuelIsland";
 
 export const STATION_ATTENDANT_ASSET = "saigon/people/pechonimex-attendant.glb";
+// The nozzle docks almost flush with the housing. Both sockets face the central
+// aisle, so the body (including the shoulder/cap sweep while turning to return)
+// stays on that side. A narrower pelvis-only clearance clipped the uniform at
+// the end of the PCX and Vision visits even when their roots cleared the pump.
+export const ATTENDANT_BODY_RADIUS = .48;
+export const attendantAisleEdge = (side:"car"|"scooter") => {
+  const pump = side==="car" ? ACTIVE_FUEL_PUMP : PCX_PUMP;
+  return pump.x + pump.side * (FUEL_DISPENSER_WIDTH/2 + ATTENDANT_BODY_RADIUS);
+};
 const vertical = new T.Vector3(0, 1, 0);
 const xAxis = new T.Vector3(1, 0, 0);
 type Side = "l" | "r";
 type Arm = { upper: T.Bone; fore: T.Bone; hand: T.Bone; palm: T.Bone };
+type Leg = { upper:T.Bone; lower:T.Bone; foot:T.Bone; flat:T.Quaternion };
 const at = (node: T.Object3D) => node.getWorldPosition(new T.Vector3());
+const forward = new T.Vector3(0,0,1);
 
 function aim(bone: T.Bone, child: T.Bone, target: T.Vector3) {
   const origin = at(bone);
@@ -39,6 +53,36 @@ function poseArm(arm: Arm, palmGoal: T.Vector3, actorSide: T.Vector3) {
   aim(arm.hand, arm.palm, palmGoal);
 }
 
+function poseIslandStep(leg:Leg, frame:T.Object3D, yaw:number, actorWorld:T.Quaternion) {
+  const foot=at(leg.foot);
+  const target=frame.worldToLocal(foot.clone());
+  const deck=fuelIslandStepHeight(target.x,target.z,yaw);
+  if(deck<.02)return;
+  // The measured lowest sole of this rig sits 11.35 cm below the ankle.
+  // Preserve a swing's original height if it already clears the actual deck.
+  target.y=Math.max(target.y,deck+.114);
+  frame.localToWorld(target);
+
+  const hip=at(leg.upper), knee=at(leg.lower);
+  const thigh=hip.distanceTo(knee), calf=knee.distanceTo(foot);
+  const axis=target.clone().sub(hip);
+  const length=T.MathUtils.clamp(axis.length(),.05,thigh+calf-.001);
+  axis.normalize();
+  const toKnee=(length*length+thigh*thigh-calf*calf)/(2*length);
+  const kneeOut=Math.sqrt(Math.max(0,thigh*thigh-toKnee*toKnee));
+  // Keep the knee bent in the direction the worker faces, not into the pump.
+  const bend=forward.clone().applyQuaternion(actorWorld);
+  bend.addScaledVector(axis,-bend.dot(axis)).normalize();
+  const kneeTarget=hip.clone().addScaledVector(axis,toKnee).addScaledVector(bend,kneeOut);
+  const ankleTarget=hip.clone().addScaledVector(axis,length);
+  aim(leg.upper,leg.lower,kneeTarget);
+  aim(leg.lower,leg.foot,ankleTarget);
+  // Avoid an exaggerated toe dip during the step-up and preserve the boot's
+  // original orientation relative to the character, level with the concrete.
+  leg.foot.quaternion.copy(leg.foot.parent!.getWorldQuaternion(new T.Quaternion()).invert())
+    .multiply(actorWorld).multiply(leg.flat);
+}
+
 export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side: "car" | "scooter", software: boolean) {
   const model = clone(source);
   const actor = new T.Group();
@@ -50,6 +94,13 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
     upper:get("upperarm_"+s),fore:get("lowerarm_"+s),hand:get("hand_"+s),palm:get("palm_"+s),
   }])) as Record<Side,Arm>;
   if (Object.values(arms).some(a=>Object.values(a).some(b=>!(b instanceof T.Bone)))) return null;
+  const legs=(["l","r"] as const).flatMap(s=>{
+    const upper=get("thigh_"+s),lower=get("shin_"+s),foot=get("foot_"+s);
+    return upper&&lower&&foot ? [{ upper,lower,foot,flat:foot.getWorldQuaternion(new T.Quaternion()) }] : [];
+  });
+  const head=get("head");
+  const meter=side==="car"?ACTIVE_FUEL_PUMP:PCX_PUMP;
+  const gaze=new T.Vector3(), gazeAxis=new T.Vector3(), parentInverse=new T.Quaternion(), gazeRotation=new T.Quaternion();
   const rest = new Map<T.Bone,T.Quaternion>();
   model.traverse(node => {
     if (node instanceof T.Bone) rest.set(node,node.quaternion.clone());
@@ -57,28 +108,48 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
   });
   // Stand offset from the pump's service face, not in the customer's mounting path.
   const parked = side==="car" ? new T.Vector3(2.75,.014,-.74) : new T.Vector3(-2.59,.014,.52);
+  const aisleEdge = attendantAisleEdge(side);
+  const faceAisle = (x:number) => side==="car" ? Math.min(x,aisleEdge) : Math.max(x,aisleEdge);
+  parked.x=faceAisle(parked.x);
+  const parkedYaw = side==="car" ? -1.05 : 1.9;
+  const yawDelta = (yaw:number) => Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
+  const previous = new T.Vector3();
+  const next = new T.Vector3();
   actor.position.copy(parked);
   parent.add(actor);
   let phase = side==="car" ? .4 : 1.4;
   let first = true;
-  function pose(dt:number, grip?:T.Vector3, visit?:string, hold=1) {
-    if(!first&&dt<=0)return;
+  let settled = false;
+  function pose(dt:number, grip?:T.Vector3, visit?:string, hold=1, meterGlance=0) {
+    // The attendant has no animated idle shift. Don't rebuild the entire IK
+    // hierarchy each frame after the actor has safely walked back to rest.
+    if(!first&&(dt<=0||(!grip&&settled)))return;
     phase+=dt;
-    const next=parked.clone();
+    next.copy(parked);
     if (grip) {
       const scooter=side==="scooter";
       // Track along the aisle. Put the nozzle in front of the right shoulder
       // rather than pulling a fixed arm diagonally through the vehicle.
-      next.x=grip.x+(scooter?-.29:.29);
+      next.x=faceAisle(grip.x+(scooter?-.29:.29));
       next.z=grip.z+(scooter?.30:-.30);
     }
-    const previous=actor.position.clone();
+    previous.copy(actor.position);
     if (first) { actor.position.copy(next); first=false; }
-    else actor.position.lerp(next,1-Math.exp(-dt*(grip?15:5.5)));
-    const yaw=grip?Math.atan2(grip.x-actor.position.x,grip.z-actor.position.z):(side==="car"?-1.05:1.9);
-    actor.rotation.y+=Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y))*(dt?Math.min(1,dt*12):1);
+    else {
+      actor.position.lerp(next,1-Math.exp(-dt*(grip?15:5.5)));
+      // Clamp the actual pose too; not just its target. A reattached or
+      // externally displaced actor must never begin a return inside a pump.
+      actor.position.x=faceAisle(actor.position.x);
+    }
+    const yaw=grip?Math.atan2(grip.x-actor.position.x,grip.z-actor.position.z):parkedYaw;
+    actor.rotation.y+=yawDelta(yaw)*(dt?Math.min(1,dt*12):1);
+    settled=!grip&&actor.position.distanceToSquared(parked)<1e-6&&Math.abs(yawDelta(parkedYaw))<.01;
+    if(settled) {
+      actor.position.copy(parked);
+      actor.rotation.y=parkedYaw;
+    }
     for (const [bone,q] of rest) bone.quaternion.copy(q);
-    const velocity=dt?previous.distanceTo(actor.position)/dt:0;
+    const velocity=dt&&!settled?previous.distanceTo(actor.position)/dt:0;
     const stride=Math.min(.38,velocity*.29);
     for (const [s,sign] of [["l",1],["r",-1]] as const) {
       const swing=Math.sin(phase*10)*sign;
@@ -86,6 +157,7 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
       get("shin_"+s)?.quaternion.multiply(new T.Quaternion().setFromAxisAngle(xAxis,Math.max(0,swing)*stride*.55));
     }
     const worldQ=actor.getWorldQuaternion(new T.Quaternion());
+    for(const leg of legs)poseIslandStep(leg,parent,actor.rotation.y,worldQ);
     const local=(x:number,y:number,z:number)=>actor.localToWorld(new T.Vector3(x,y,z));
     if(grip) {
       const spine=get("spine"), neck=get("neck");
@@ -101,8 +173,22 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
       if (s==="r"&&grip) target.lerp(parent.localToWorld(grip.clone()),fuelSmooth(hold));
       poseArm(arms[s],target,new T.Vector3(sign,0,0).applyQuaternion(worldQ));
     }
+    // Aim only the head; the spine, hands and feet keep their service pose.
+    if(grip&&meterGlance>.001&&head?.parent){
+      gaze.set(meter.x,1.519,meter.z+(grip.z>=meter.z?.30:-.30));
+      parent.localToWorld(gaze);
+      const headAt=at(head);
+      gaze.sub(headAt).applyQuaternion(parentInverse.copy(worldQ).invert());
+      const yaw=T.MathUtils.clamp(Math.atan2(gaze.x,gaze.z),-1.19,1.19)*meterGlance;
+      const lift=grip.y<1.2 ? (.16+(1.2-grip.y)*.27)*meterGlance : .12*meterGlance;
+      head.parent.getWorldQuaternion(parentInverse).invert();
+      gazeAxis.copy(vertical).applyQuaternion(worldQ).applyQuaternion(parentInverse);
+      head.quaternion.premultiply(gazeRotation.setFromAxisAngle(gazeAxis,yaw));
+      gazeAxis.copy(xAxis).applyQuaternion(worldQ).applyQuaternion(parentInverse);
+      head.quaternion.premultiply(gazeRotation.setFromAxisAngle(gazeAxis,-lift));
+    }
     actor.userData.serving=visit??null;
-    if(grip) actor.userData.gripError=at(arms.r.palm).distanceTo(parent.localToWorld(grip.clone()));
+    actor.userData.gripError=grip ? at(arms.r.palm).distanceTo(parent.localToWorld(grip.clone())) : null;
   }
   pose(0);
   return {actor,pose};

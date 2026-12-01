@@ -6,12 +6,13 @@ import type { CitySurface } from "./citySurface";
 import { mountPechonimexCharging } from "./cityPechonimexCharging";
 import { mountPechonimexFuel } from "./cityPechonimexFuel";
 import type { FuelDepartureHost } from "./cityFuelDeparture";
-import { fuelHosePath, fuelPumpOutlet, isActivePumpSocket, makeFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
+import { FUEL_DISPENSER_WIDTH, fuelHosePath, fuelPumpOutlet, isActivePumpSocket, makeFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
 import { rectHitsRealWorld } from "./realWorldFootprint";
+import { FUEL_ISLAND_LAYERS, FUEL_ISLAND_X, FUEL_ISLAND_Z } from "./cityFuelIsland";
 
 /** The first vacant north-side parcel past the authored Đại lộ 3/2 handoff. */
 export const PETROLIMEX_LOT: CityRect = { x0:133.25, x1:149.65, z0:-103.55, z1:-86.43 };
-export const PETROLIMEX_ISLAND_X = [-3.72, 3.72] as const;
+export const PETROLIMEX_ISLAND_X = FUEL_ISLAND_X;
 export const PETROLIMEX_PUMP_ROWS = [-1.22, 1.22] as const;
 const overlap = (a:CityRect,b:CityRect) => a.x0<b.x1 && a.x1>b.x0 && a.z0<b.z1 && a.z1>b.z0;
 
@@ -147,10 +148,9 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
   const nozzleRed=mat("#bc302a",.41,.04);
   g.userData.pumpCount = PETROLIMEX_ISLAND_X.length * PETROLIMEX_PUMP_ROWS.length;
   for(const x of PETROLIMEX_ISLAND_X){
-    const z=-1.15;
-    box(plinth,x,.092,z,2.08,.18,4.58);
-    box(stripe,x,.184,z,1.98,.014,4.48);
-    box(white,x,.201,z,1.80,.034,4.28);
+    const z=FUEL_ISLAND_Z;
+    FUEL_ISLAND_LAYERS.forEach(({ y,height,width,depth },i) =>
+      box([plinth,stripe,white][i],x,y,z,width,height,depth));
     cyl(blue,x,2.35,z,.20,3.92);box(darkBlue,x,.52,z,.46,.66,.49);
     box(alloy,x,4.26,z,.63,.10,.63);
     solid(x,z,.46,.49);
@@ -159,11 +159,11 @@ export function mountCityPetrolimex(parent:T.Object3D, city:City, surface:CitySu
       const zz=z+row;
       box(darkBlue,x,.57,zz,1.04,.73,.56);
       box(white,x,1.35,zz,1.07,.87,.590);
-      box(orange,x,1.79,zz,1.11,.08,.62);
+      box(orange,x,1.79,zz,FUEL_DISPENSER_WIDTH,.08,.62);
       face(pumpSign,x,1.374,zz+.298,1.01,.71);
       face(pumpSign,x,1.374,zz-.299,1.01,.71,Math.PI);
       box(dark,x,.829,zz,1.04,.046,.598);
-      solid(x,zz,1.11,.63);
+      solid(x,zz,FUEL_DISPENSER_WIDTH,.63);
       for(const s of [-1,1] as const){
         box(dark,x+s*.543,1.27,zz,.021,.56,.28);
         const outlet=fuelPumpOutlet(x,zz,s);

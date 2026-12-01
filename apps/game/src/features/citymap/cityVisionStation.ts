@@ -1,5 +1,5 @@
 import * as T from "three";
-import { fuelPistolPose, fuelPoseFromTransform, fuelPumpOutlet, makePcxFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
+import { refitFuelHose, pcxFuelHoseCurve, fuelPistolPose, fuelPoseFromTransform, fuelPumpOutlet, makePcxFuelHose, makeFuelPistol, stowedFuelPistol } from "./cityFuelNozzle";
 import { PCX_PUMP } from "./cityPcxStation";
 import type { SeatSpec } from "../testbus/openworld/simulation/vehicleCrew";
 
@@ -51,10 +51,11 @@ export function mountVisionFuelGesture(frame:T.Object3D,mouth:T.Vector3,software
   frame.add(nozzle,hose);
   const a=new T.Vector3(),b=new T.Vector3(),qa=new T.Quaternion(),qb=new T.Quaternion(),scale=new T.Vector3();
   dock.matrix.decompose(a,qa,scale);target.matrix.decompose(b,qb,scale);
-  let previous=-1;
+  let previous=-1, grip=dock.grip;
   return {
     at(fraction:number) {
       const u=T.MathUtils.clamp(fraction,0,1);
+      if(u===previous)return grip;
       const v=a.clone().lerp(b,u);v.y+=.12*Math.sin(Math.PI*u);
       const q=qa.clone().slerp(qb,u);
       const now=fuelPoseFromTransform(v,q);
@@ -62,9 +63,9 @@ export function mountVisionFuelGesture(frame:T.Object3D,mouth:T.Vector3,software
         previous=u;
         nozzle.position.copy(v);nozzle.quaternion.copy(q);
         nozzle.userData.activeFraction=u;
-        hose.geometry.dispose();hose.geometry=makePcxFuelHose(outlet,now,u,software);
+        refitFuelHose(hose.geometry,pcxFuelHoseCurve(outlet,now,u));
       }
-      return now.grip;
+      return grip=now.grip;
     },
   };
 }
