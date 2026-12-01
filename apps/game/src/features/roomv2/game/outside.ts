@@ -53,6 +53,7 @@ export interface RoomStoryCommands {
   /** Lowers the world ambience under foreground voice or a phone call. */
   duckForVoice?(on: boolean): void;
   /** Chapter soundtrack, independent of the voice and sound-effect sliders. */
+  setChaseMusic?(active: boolean): void;
   setBackgroundMusicVolume?(volume: number): void;
   setBackgroundMusicStation?(station: RadioStation): void;
   /** Leaves the inspect pose even when `canLeaveInspect` says no. */

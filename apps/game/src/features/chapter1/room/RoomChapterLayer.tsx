@@ -581,12 +581,17 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [bridge, engineReady, duckWorld]);
   const backgroundMusicVolume = settings.soundEnabled && !clockPaused ? settings.musicVolume : 0;
   const musicReady = engineReady && status === "playing";
-  const canOpenRadio = musicReady && !introOpen && !hideHud && !clockPaused && !blocking &&
+  const chasingDog = musicReady && outdoors && Boolean(outsideDog?.marker && !outsideDog.headStart);
+  const canOpenRadio = musicReady && !chasingDog && !introOpen && !hideHud && !clockPaused && !blocking &&
     overlays.length === 0;
   const playRadioStation = useCallback((station: RadioStation) => {
     bridge.commands?.setBackgroundMusicStation?.(station);
   }, [bridge]);
   const radio = useRadioPicker(musicReady, canOpenRadio, playRadioStation);
+  useEffect(() => {
+    if (!engineReady) return;
+    bridge.commands?.setChaseMusic?.(chasingDog);
+  }, [bridge, engineReady, chasingDog]);
   useEffect(() => {
     if (!engineReady) return;
     bridge.commands?.setBackgroundMusicVolume?.(backgroundMusicVolume);
@@ -597,6 +602,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     return () => {
       commands?.duckForVoice?.(false);
       commands?.setBackgroundMusicVolume?.(0);
+      commands?.setChaseMusic?.(false);
     };
   }, [bridge, engineReady]);
   // --- Port cache (the bridge reads it on every hover frame) --------------------------------

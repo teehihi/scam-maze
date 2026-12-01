@@ -1,4 +1,4 @@
-import { DEFAULT_RADIO_STATION, RADIO_STATIONS, type RadioStation } from "./radioTracks";
+import { DEFAULT_RADIO_STATION, DOG_CHASE_CUE, RADIO_STATIONS, type RadioStation } from "./radioTracks";
 const MUSIC_BASE_GAIN = 0.24;
 const SPEECH_MUSIC_GAIN = 0.24;
 const RING_MUSIC_GAIN = 0.12;
@@ -19,6 +19,8 @@ export class BackgroundMusic {
   private waitingForGesture = false;
   private station: RadioStation = DEFAULT_RADIO_STATION;
   private tuneRevision = 0;
+  private chasing = false;
+  private radioPosition = 0;
 
   constructor(ctx: AudioContext, out: AudioNode) {
     this.ctx = ctx;
@@ -32,9 +34,12 @@ export class BackgroundMusic {
     this.target = next;
     this.level?.gain.setTargetAtTime(next, this.ctx.currentTime, quick ? 0.08 : 0.55);
     if (next > 0) {
-      if (this.station === "off") return;
       if (!this.track) this.start();
       else this.resume();
+    } else {
+      this.tuneRevision++;
+      this.clearGestureWait();
+      this.track?.pause();
     }
   }
 
@@ -45,12 +50,29 @@ export class BackgroundMusic {
       return;
     }
     this.station = station;
+    this.radioPosition = 0;
+    if (!this.chasing) this.switchSource(0);
+  }
+
+  /** The cue takes over without saving a new station or losing its playback position. */
+  setChase(active: boolean) {
+    if (active === this.chasing) return;
+    if (active) this.radioPosition = this.track?.currentTime ?? 0;
+    this.chasing = active;
+    this.switchSource(active ? 0 : this.radioPosition);
+  }
+
+  private activeSource(): string | undefined {
+    return this.chasing ? DOG_CHASE_CUE : RADIO_STATIONS.find(({ id }) => id === this.station)?.src;
+  }
+
+  private switchSource(position: number) {
     this.tuneRevision++;
     this.clearGestureWait();
+    const src = this.activeSource();
     const track = this.track;
-    const src = RADIO_STATIONS.find(({ id }) => id === station)?.src;
     if (!track) {
-      if (src && this.target > 0) this.start();
+      if (src && this.target > 0) this.start(position);
       return;
     }
     track.pause();
@@ -60,12 +82,14 @@ export class BackgroundMusic {
       return;
     }
     track.src = src;
+    // Setting currentTime before metadata sets the media element's default playback start.
+    if (position > 0) track.currentTime = position;
     this.resume();
   }
 
-  private start() {
+  private start(position = this.chasing ? 0 : this.radioPosition) {
     if (typeof Audio === "undefined" || typeof this.ctx.createMediaElementSource !== "function") return;
-    const src = RADIO_STATIONS.find(({ id }) => id === this.station)?.src;
+    const src = this.activeSource();
     if (!src) return;
     const track = new Audio();
     track.loop = true;
@@ -75,6 +99,7 @@ export class BackgroundMusic {
     level.gain.value = 0;
     source.connect(level).connect(this.out);
     track.src = src;
+    if (position > 0) track.currentTime = position;
     this.track = track;
     this.source = source;
     this.level = level;
@@ -91,7 +116,7 @@ export class BackgroundMusic {
 
   resume() {
     const track = this.track;
-    if (!track?.paused || this.target <= 0 || this.station === "off") return;
+    if (!track?.paused || this.target <= 0 || !this.activeSource()) return;
     const revision = this.tuneRevision;
     void track.play().then(() => {
       if (this.tuneRevision === revision) this.clearGestureWait();

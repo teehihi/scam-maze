@@ -1274,6 +1274,7 @@ export class Engine implements RoomStoryCommands {
     this.outside?.setDucked?.(on);
   }
   setBackgroundMusicStation(station: RadioStation) { this.audio.setBackgroundMusicStation(station); }
+  setChaseMusic(active: boolean) { this.audio.setChaseMusic(active); }
   setBackgroundMusicVolume(volume: number) { this.audio.setBackgroundMusicVolume(volume); }
   /** Leaves the inspect pose even when the host would keep the player there. */
   closeInspect() { this.endInspect(true); }
