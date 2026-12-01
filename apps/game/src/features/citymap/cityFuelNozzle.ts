@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+export const FUEL_DISPENSER_WIDTH = 1.11;
 export const ACTIVE_FUEL_PUMP = { x:3.72, z:.07, side:-1 } as const;
 export type FuelSocketSide = -1 | 1;
 type Parts = Record<"red" | "steel" | "black", T.BufferGeometry>;
@@ -146,6 +147,31 @@ export function pcxFuelHoseCurve(outlet:T.Vector3, nozzle: ReturnType<typeof fue
 
 export function makePcxFuelHose(outlet:T.Vector3, nozzle: ReturnType<typeof fuelPistolPose>, activeWeight:number, low:boolean) {
   return new T.TubeGeometry(pcxFuelHoseCurve(outlet,nozzle,activeWeight),low?24:36,.021,8,false);
+}
+
+/** Keep the hose's GPU buffers and indices alive as the nozzle moves. */
+export function refitFuelHose(geometry:T.TubeGeometry, path:T.Curve<T.Vector3>) {
+  const { tubularSegments:steps, radialSegments:ring, radius }=geometry.parameters;
+  const { normals, binormals }=path.computeFrenetFrames(steps,false);
+  const positions=geometry.getAttribute("position") as T.BufferAttribute;
+  const surface=geometry.getAttribute("normal") as T.BufferAttribute;
+  if(positions.usage!==T.DynamicDrawUsage) {
+    positions.setUsage(T.DynamicDrawUsage);
+    surface.setUsage(T.DynamicDrawUsage);
+  }
+  const sample=new T.Vector3(), normal=new T.Vector3();
+  let index=0;
+  for(let i=0;i<=steps;i++){
+    const center=path.getPointAt(i/steps,sample);
+    for(let j=0;j<=ring;j++){
+      const angle=j/ring*2*Math.PI;
+      normal.copy(normals[i]).multiplyScalar(-Math.cos(angle)).addScaledVector(binormals[i],Math.sin(angle)).normalize();
+      surface.setXYZ(index,normal.x,normal.y,normal.z);
+      positions.setXYZ(index++,center.x+radius*normal.x,center.y+radius*normal.y,center.z+radius*normal.z);
+    }
+  }
+  positions.needsUpdate=surface.needsUpdate=true;
+  geometry.computeBoundingSphere();
 }
 
 /** Find the installed car's actual wall (or skip, never render a free-floating gun). */
