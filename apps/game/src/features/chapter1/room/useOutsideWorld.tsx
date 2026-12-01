@@ -132,7 +132,7 @@ export function useOutsideWorld(
     };
     const timer = window.setTimeout(() => {
       void attachOutsideWorld(engine, {
-        onSnapshot: (snap, outdoors, dog, canFastForwardRide) => {
+        onSnapshot: (snap, outdoors, dog, canFastForwardRide, map) => {
           setState((prev) => {
             const summonPrompt = transitHostRef.current && snap.prompt === i18n.t("testbus.world.prompt.waitBus", { ns: "worlds" });
             const prompt = outdoors && !summonPrompt ? snap.prompt : null;
@@ -148,6 +148,7 @@ export function useOutsideWorld(
                   headingDeg: snap.headingDeg,
                   busPosition: snap.busPosition,
                   npcBlips: snap.npcBlips,
+                  map,
                   dogThreat: dog?.marker,
                   zone: snap.zone,
                   district: snap.district,

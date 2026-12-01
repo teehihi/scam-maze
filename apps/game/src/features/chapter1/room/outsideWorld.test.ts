@@ -143,6 +143,32 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.disposeCity.mock.invocationCallOrder[0]).toBeLessThan(mocks.disposeWorld.mock.invocationCallOrder[0]);
   });
 
+  it("publishes the loaded expansion map by reference in Chapter 1 street snapshots", async () => {
+    const fixture = makeRoom();
+    const onSnapshot = vi.fn<OutsideWorldHooks["onSnapshot"]>();
+    const asphalt = [[260,158],[273,158],[273,166],[260,166]] as [number,number][];
+    mocks.mount.mockReturnValueOnce({
+      city: { buildings: [], water: [], core: {} },
+      layer: { surface: { tiles: new Map([["4:2", { asphalt: [asphalt], sidewalk: [] }]]) } },
+      update: mocks.update, dispose: mocks.disposeCity, startAmbientLife: mocks.startAmbientLife,
+    });
+    const host = (await fixture.attach({ onSnapshot }))!;
+    const emit = mocks.constructor.mock.calls[0][1] as (snap: OpenWorldSnapshot) => void;
+    const snapshot = { onBus: false, storyDialogue: null, prompt: null } as OpenWorldSnapshot;
+    fixture.room.outdoors = true;
+    emit(snapshot);
+    const before = onSnapshot.mock.lastCall?.[4];
+    expect(before?.neighborhood(266,162,50).road.has(asphalt)).toBe(false);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(40);
+    emit(snapshot);
+    const after = onSnapshot.mock.lastCall?.[4];
+    expect(after?.neighborhood(266,162,50).road.has(asphalt)).toBe(true);
+    emit(snapshot);
+    expect(onSnapshot.mock.lastCall?.[4]).toBe(after);
+    host.dispose();
+  });
+
   it("shares the exterior prewarm and resolves a saved street resume only after terrain, pose and the live composited frame", async () => {
     const fixture = makeRoom();
     fixture.room.isEntryCovered = true;

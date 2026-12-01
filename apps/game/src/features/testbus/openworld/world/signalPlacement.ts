@@ -60,6 +60,8 @@ export interface SignalApproach {
   armLength: number;
   /** Distance of each car lane centre from the pole along the arm. */
   laneCentres: number[];
+  /** Slim mounting plate for a constrained sidewalk. Does not change lanes or phase. */
+  compactFooting?: boolean;
 }
 
 /** Unit tangent at the end of an edge. Edges are straight today; a polyline would use its last segment. */

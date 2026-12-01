@@ -2,7 +2,9 @@ import * as T from "three";
 import type { CityRect } from "./cityGen";
 import { createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { CITY_ASPHALT_TILE_METERS } from "./citySurface";
-import { RESIDENCE_DRIVEWAY, RESIDENCE_GARAGE, garageRampY } from "./cityResidenceAmenitiesPlan";
+import { RESIDENCE_GARAGE, garageRampY, residenceDriveFootprints } from "./cityResidenceAmenitiesPlan";
+
+export { residenceDriveFootprints };
 
 export const DRIVE_SURFACE = .088;
 export const POOL_WALK = [
@@ -20,18 +22,6 @@ export const RESIDENCE_POOL_GARDEN = [
   [233.1,84.55,2.71,1.55], [242.1,85.05,3.38,1.88],
   [224.05,53.25,1.54,1.81], [224.12,72.8,1.62,1.84],
 ] as const;
-
-export function residenceDriveFootprints(parcel:CityRect):CityRect[] {
-  return [
-    {...RESIDENCE_DRIVEWAY.gateLink,z0:parcel.z0},
-    {...RESIDENCE_DRIVEWAY.garageLink,z0:RESIDENCE_GARAGE.ramp.z1},
-    {x0:190.68,x1:197.82,z0:parcel.z0,z1:47.7},
-    {x0:parcel.x0+4,x1:parcel.x0+10,z0:26,z1:141},
-    {x0:parcel.x1-10,x1:parcel.x1-4,z0:26,z1:141},
-    {x0:parcel.x0+4,x1:parcel.x1-4,z0:24,z1:30},
-    {x0:parcel.x0+4,x1:parcel.x1-4,z0:138,z1:144},
-  ];
-}
 
 /** The asphalt is one non-overlapping road mesh, with UVs phased to the city's road surface. */
 export function makeResidenceDrivewayGeometry(parcel:CityRect) {

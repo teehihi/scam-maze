@@ -329,7 +329,7 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
   }
   lighting.visible=false;
 
-  let gone=false, started=false;
+  let gone=false, started=false, currentDistance=Infinity;
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const disposeVehicles=(object:T.Object3D)=>{
     const geo=new Set<T.BufferGeometry>(),mats=new Set<T.Material>(),maps=new Set<T.Texture>();
@@ -363,13 +363,13 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
       for (const stand of [...batch.children]) display.add(stand);
       solids.forEach(register);
     };
-    if (stage) stage(batch, publish, discard);
+    if (stage) stage(batch, publish, discard, () => currentDistance<114);
     else publish();
   }
 
   return {
     update(x:number,z:number,night:number){
-      const distance=Math.hypot(x-CENTER,z-middleZ);
+      const distance=currentDistance=Math.hypot(x-CENTER,z-middleZ);
       if(!started&&distance<155){
         started=true;
         for(const model of new Set(VINFAST_CARS.map(car=>car.model))){

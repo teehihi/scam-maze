@@ -344,11 +344,15 @@ export function mountResidenceAmenities(parent:T.Object3D,m:Materials,software:b
   const garage=mountGarage(parent,m,software,stage);
   mountResidenceDriveMarkings(parent);
   let elapsed=0;
-  return { update(dt:number,night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
-    const {deck}=P;const dx=Math.max(deck.x0-camera.x,0,camera.x-deck.x1);
-    const dz=Math.max(deck.z0-camera.z,0,camera.z-deck.z1);
-    const distance=Math.hypot(dx,dz);
-    pool.prefetch(distance);
+  const {deck}=P;
+  const poolDistance=(camera:T.Vector3)=>Math.hypot(
+    Math.max(deck.x0-camera.x,0,camera.x-deck.x1),
+    Math.max(deck.z0-camera.z,0,camera.z-deck.z1),
+  );
+  return {
+    prefetchPool(camera:T.Vector3) { pool.prefetch(poolDistance(camera), camera.y); },
+    update(dt:number,night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
+    const distance=poolDistance(camera);
     pool.root.visible=distance<(software?58:112);
     if(pool.root.visible){elapsed=(elapsed+dt)%1800;pool.update(elapsed,night,distance,sun,cloud);}
     garage.update(night,camera);

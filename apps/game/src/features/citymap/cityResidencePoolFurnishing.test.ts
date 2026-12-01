@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { POOL_POSTS, POOL_WALK } from "./cityResidenceAccess";
 import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, RESIDENCE_POOL_SOLIDS } from "./cityResidenceAmenitiesPlan";
-import { RESIDENCE_POOL_FURNITURE, poolFurnitureBounds } from "./cityResidencePoolFurnishing";
+import { RESIDENCE_POOL_FURNITURE, poolFurnitureBounds, poolPrefetchBand } from "./cityResidencePoolFurnishing";
 import type { CityRect } from "./cityGen";
 
 const intersects = (a:CityRect,b:CityRect) =>
   a.x0<b.x1 && a.x1>b.x0 && a.z0<b.z1 && a.z1>b.z0;
 
 describe("Sông Xanh pool furnishing", () => {
+  it("starts staging on approach, but not across the city or from an upper floor",()=>{
+    expect(poolPrefetchBand(135,1.62)).toBe(true);
+    expect(poolPrefetchBand(141,1.62)).toBe(false);
+    expect(poolPrefetchBand(0,74)).toBe(false);
+  });
+
   it("keeps the modeled props on the deck without overlapping the basins or one another",()=>{
     const {deck} = RESIDENCE_POOL;
     const bounds = RESIDENCE_POOL_FURNITURE.filter(p=>p.kind!=="palm").map(poolFurnitureBounds);

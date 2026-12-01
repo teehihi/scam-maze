@@ -226,7 +226,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     },
   };
 
-  return { hooks, dispose(){suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
+  return { hooks, prefetchPool: amenities.prefetchPool, dispose(){suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     park.update(night,camera);
     amenities.update(dt,night,camera,sun,cloud);
     pathLights.update(night);

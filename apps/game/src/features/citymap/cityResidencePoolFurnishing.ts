@@ -41,6 +41,10 @@ export const RESIDENCE_POOL_FURNITURE: readonly Furniture[] = [
   {kind:"planter",x:247.05,z:73.05,yaw:Math.PI/2,scale:0.77},
 ];
 
+const PRIORITY_POOL_ASSETS = new Set<PieceKind>(["palm", "lounger", "umbrella"]);
+export function poolPrefetchBand(distance: number, height: number) {
+  return height < 16 && distance < 140;
+}
 export function poolFurnitureBounds({kind,x,z,yaw,scale=1}:Furniture):CityRect {
   const [w,d] = pieces[kind].footprint;
   const co = Math.abs(Math.cos(yaw)), si = Math.abs(Math.sin(yaw));
@@ -84,11 +88,13 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
     // The whole pool is already a solid; leave deck collision unchanged.
     if(piece.kind!=="palm")register(poolFurnitureBounds(piece));
   }
+  let currentDistance = Infinity;
   function bringProps() {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const loaded: Furniture[] = [];
     const requests: Promise<void>[] = [];
-    for (const [kind,layout] of positions) requests.push(loader.loadAsync(ASSET + pieces[kind].asset + ".glb").then(({scene}) => {
+    for (const [kind,layout] of [...positions].sort(([a],[b]) =>
+      Number(PRIORITY_POOL_ASSETS.has(b)) - Number(PRIORITY_POOL_ASSETS.has(a)))) requests.push(loader.loadAsync(ASSET + pieces[kind].asset + ".glb").then(({scene}) => {
       if (!parent.parent) { disposeScene(scene); return; }
       scene.updateMatrixWorld(true);
       const bbox = new T.Box3().setFromObject(scene,true);
@@ -123,7 +129,7 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
           loaded.push(...layout);
           resolve();
         };
-        if (stage) stage(batch, publish, discard);
+        if (stage) stage(batch, publish, discard, PRIORITY_POOL_ASSETS.has(kind) ? () => currentDistance < 128 : undefined);
         else publish();
       });
     }).catch(error=>console.warn("[residence] Pool furniture unavailable",kind,error)));
@@ -132,7 +138,8 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
     });
   }
   let requested=false;
-  return (distance:number) => {
-    if(!requested && distance<86){requested=true;bringProps();}
+  return (distance:number, height:number) => {
+    currentDistance = height < 16 ? distance : Infinity;
+    if(!requested && poolPrefetchBand(distance,height)){requested=true;bringProps();}
   };
 }
