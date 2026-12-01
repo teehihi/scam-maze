@@ -13,6 +13,8 @@ export interface BuildIntersectionSignalsOptions {
   trafficMgr?: SaigonTrafficManager;
   /** Optional whitelist for late-mounted procedural-city signals; omit to build all engine signals. */
   intersectionIds?: readonly string[];
+  /** Visual lane count may differ from the simulator's lateral vehicle tracks. */
+  singleLaneMast?: (approach: SignalApproach) => boolean;
   streamer: WorldStreamer;
   solids: Solid[];
   curbHeight?: number;
@@ -39,6 +41,21 @@ interface PendingSignal {
   container: T.Group;
   lamps: LampSet;
   countdown: SharedCountdown;
+  overheadOnly: boolean;
+}
+
+/** Fit visual heads to physical lanes, retaining the one phase and timer per approach. */
+export function signalModelLayout(
+  a: Pick<SignalApproach, "armLength" | "laneCentres" | "poleLateral">, overheadOnly: boolean,
+) {
+  // Two lateral simulation tracks fit small traffic on narrow approaches, not
+  // two signal heads. Center the one visual head over the full directional lane.
+  const center = a.laneCentres.length
+    ? (Math.min(...a.laneCentres) + Math.max(...a.laneCentres)) * .5
+    : a.poleLateral;
+  return overheadOnly
+    ? { armLength: center + .5, laneCentres: [center], overheadOnly }
+    : { armLength: a.armLength, laneCentres: a.laneCentres, overheadOnly };
 }
 
 /** Fills each container with the GLB model, or with the procedural mast arm when the model cannot be loaded. */
@@ -50,8 +67,8 @@ async function populateSignals(pending: PendingSignal[], onAssetLoaded?: (obj: T
   } catch (error) {
     console.warn("[openworld] traffic signal model failed to load, using the procedural signals", error);
   }
-  for (const { approach: a, container, lamps, countdown } of pending) {
-    const common = { lamps, countdown, armLength: a.armLength, laneCentres: a.laneCentres };
+  for (const { approach: a, container, lamps, countdown, overheadOnly } of pending) {
+    const common = { lamps, countdown, compactFooting: a.compactFooting, ...signalModelLayout(a, overheadOnly) };
     let signal;
     try {
       signal = template ? createGlbMastArmSignal(template, common) : createMastArmSignal(common);
@@ -110,7 +127,7 @@ export function buildIntersectionSignals(opts: BuildIntersectionSignalsOptions):
     container.position.set(pos.x, curbHeight, pos.z);
     container.rotation.y = signalYaw(a.heading);
     group.add(container);
-    pending.push({ approach: a, container, lamps, countdown });
+    pending.push({ approach: a, container, lamps, countdown, overheadOnly: opts.singleLaneMast?.(a) ?? false });
     poles.push(pos);
     solids.push(rect(pos.x, pos.z, 0.28, 0.28));
   }

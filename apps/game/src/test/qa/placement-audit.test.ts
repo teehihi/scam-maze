@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import * as T from "three";
 import { buildSaigonDistricts } from "../../features/testbus/openworld/world/saigonDistricts";
+import { WorldStreamer, type StreamChunk } from "../../features/testbus/openworld/world/WorldStreamer";
 
 const noop = () => undefined;
 const stub = () => ({ canvas:{width:96,height:96}, createRadialGradient:()=>({addColorStop:noop}),
@@ -15,21 +16,42 @@ if (typeof HTMLCanvasElement !== "undefined") {
   (HTMLCanvasElement.prototype as any).getContext = (k: string) => (k === "2d" ? stub() : null);
 }
 
-it("planting actually reaches the scene", () => {
+it("keeps the market planters in the registered near-detail chunk", () => {
   const scene = new T.Scene();
-  const streamer = { register: () => undefined, getZone: () => ({}) } as any;
-  const d = buildSaigonDistricts(scene, streamer, false);
-  const market = d.root.getObjectByName("ChoLonMarket")!;
-  let inst = 0, pots = 0;
-  market.traverse((o: any) => {
-    if (!o.isInstancedMesh) return;
-    inst++;
-    pots += o.count;
+  const chunks: StreamChunk[] = [];
+  class AuditStreamer extends WorldStreamer {
+    override register(chunk: StreamChunk) {
+      super.register(chunk);
+      chunks.push(chunk);
+    }
+  }
+  const district = buildSaigonDistricts(scene, new AuditStreamer(), false);
+  const stalls = district.root.getObjectByName("BinhTay-stalls");
+  expect(stalls).toBeDefined();
+  const chunk = chunks.find(({ id }) => id === "binh-tay-stall-detail");
+  expect(chunk?.near).toBe(stalls);
+
+  // Check the actual instance translations, not the geometry origin shared by every pot.
+  const potBatches: T.InstancedMesh[] = [];
+  stalls!.traverse((object) => {
+    if (object instanceof T.InstancedMesh && object.count === 4) potBatches.push(object);
   });
-  console.log(`instanced meshes under the market: ${inst}, total instances: ${pots}`);
-  const bb = new T.Box3().setFromObject(market);
-  console.log(`market bounds: x ${bb.min.x.toFixed(1)}..${bb.max.x.toFixed(1)} y ${bb.min.y.toFixed(1)}..${bb.max.y.toFixed(1)} z ${bb.min.z.toFixed(1)}..${bb.max.z.toFixed(1)}`);
-  expect(inst).toBeGreaterThan(0);
+  expect(potBatches.length).toBeGreaterThan(0);
+  const matrix = new T.Matrix4();
+  const position = new T.Vector3();
+  const plantedSpots = new Set<string>();
+  for (const batch of potBatches) {
+    for (let i = 0; i < batch.count; i++) {
+      batch.getMatrixAt(i, matrix);
+      position.setFromMatrixPosition(matrix);
+      expect(position.x).toBeGreaterThan(-34);
+      expect(position.x).toBeLessThan(-28);
+      expect(position.z).toBeGreaterThan(-138);
+      expect(position.z).toBeLessThan(-127);
+      plantedSpots.add(`${position.x.toFixed(1)},${position.z.toFixed(1)}`);
+    }
+  }
+  expect(plantedSpots.size).toBe(4);
 });
 
 it("the market still contains its landmarks", () => {

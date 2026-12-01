@@ -4,6 +4,7 @@
 import React, { useEffect, useRef } from "react";
 import type { StoryNpcRadarBlip } from "../../testbus/openworld/simulation/storyNpcs";
 import { SAIGON_ROADS } from "./saigonRoads";
+import type { MinimapLayer, SaigonMinimapMap } from "./saigonMinimapMap";
 
 export interface SaigonRadarData {
   position: { x: number; z: number };
@@ -15,6 +16,8 @@ export interface SaigonRadarData {
   questPin?: { x: number; z: number; label: string } | null;
   zone?: string | null;
   district?: string | null;
+  /** Immutable street surface and building data for the current world mount. */
+  map?: SaigonMinimapMap;
 }
 
 export interface SaigonMinimapProps {
@@ -37,14 +40,21 @@ const LANDMARKS = [
 
 const COLORS = {
   bg: "#13121e",
-  block: "#1d1b2c",
-  river: "#14263b",
   avenue: "#3d3c52",
   boulevard: "#343348",
   alley: "#4c465c",
   centerline: "rgba(243, 239, 228, 0.14)",
   grid: "rgba(185, 165, 245, 0.06)",
 };
+
+const MAP_LAYERS = [
+  ["park", "#20392e"],
+  ["water", "#183c55"],
+  ["island", "#426049"],
+  ["sidewalk", "#45475c"],
+  ["road", "#62667e"],
+  ["building", "#2d344b"],
+] as const satisfies readonly (readonly [MinimapLayer, string])[];
 
 function lerpAngleRad(from: number, to: number, alpha: number): number {
   let diff = ((to - from + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
@@ -78,6 +88,8 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
     let smoothZ = liveRef.current.position.z;
     let smoothYaw = (-liveRef.current.headingDeg * Math.PI) / 180;
     let raf = 0;
+    let previousMap: ReturnType<SaigonMinimapMap["neighborhood"]> | undefined;
+    const mapPaths = new Map<MinimapLayer, Path2D>();
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
@@ -109,54 +121,73 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
       ctx.fillStyle = COLORS.bg;
       ctx.fillRect(0, 0, size, size);
 
-      // Subtle concentric radar distance rings
+      if (cur.map) {
+        // Transform one cached Path2D per material, not every street vertex on every frame.
+        const view = cur.map.neighborhood(smoothX, smoothZ, radiusM);
+        if (view !== previousMap) {
+          previousMap = view;
+          mapPaths.clear();
+          for (const [layer] of MAP_LAYERS) {
+            const path = new Path2D();
+            for (const poly of view[layer]) {
+              path.moveTo(poly[0][0], poly[0][1]);
+              for (let i=1;i<poly.length;i++) path.lineTo(poly[i][0], poly[i][1]);
+              path.closePath();
+            }
+            mapPaths.set(layer,path);
+          }
+        }
+        ctx.save();
+        ctx.transform(rx*scale, -fx*scale, rz*scale, -fz*scale,
+          r - (smoothX*rx + smoothZ*rz)*scale, r + (smoothX*fx + smoothZ*fz)*scale);
+        for (const [layer,color] of MAP_LAYERS) {
+          const path = mapPaths.get(layer)!;
+          ctx.fillStyle = color;
+          ctx.fill(path);
+          if (layer === "building") {
+            ctx.strokeStyle = "#171b2a";
+            ctx.lineWidth = .6 / scale;
+            ctx.stroke(path);
+          }
+        }
+        ctx.restore();
+      } else {
+        // Architectural street network
+        ctx.lineCap = "round";
+        for (const seg of SAIGON_ROADS) {
+          const [x0, y0] = toScreen(seg.x0, seg.z0);
+          const [x1, y1] = toScreen(seg.x1, seg.z1);
+          ctx.strokeStyle =
+            seg.kind === "avenue"
+              ? COLORS.avenue
+              : seg.kind === "alley"
+                ? COLORS.alley
+                : COLORS.boulevard;
+          ctx.lineWidth = Math.max(2.6, seg.widthM * scale);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          if (seg.kind !== "alley") {
+            ctx.strokeStyle = COLORS.centerline;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+          }
+        }
+
+      }
+
+      // Keep the former range rings faint and above the mapped surfaces.
       ctx.strokeStyle = COLORS.grid;
       ctx.lineWidth = 1;
       for (const frac of [0.36, 0.7]) {
         ctx.beginPath();
         ctx.arc(r, r, r * frac, 0, Math.PI * 2);
         ctx.stroke();
-      }
-
-      // Saigon River water strip along far east & north edge
-      const [rw0x, rw0y] = toScreen(116, 40);
-      const [rw1x, rw1y] = toScreen(116, -390);
-      const [rw2x, rw2y] = toScreen(185, -390);
-      const [rw3x, rw3y] = toScreen(185, 40);
-      ctx.fillStyle = COLORS.river;
-      ctx.beginPath();
-      ctx.moveTo(rw0x, rw0y);
-      ctx.lineTo(rw1x, rw1y);
-      ctx.lineTo(rw2x, rw2y);
-      ctx.lineTo(rw3x, rw3y);
-      ctx.closePath();
-      ctx.fill();
-
-      // Architectural street network
-      ctx.lineCap = "round";
-      for (const seg of SAIGON_ROADS) {
-        const [x0, y0] = toScreen(seg.x0, seg.z0);
-        const [x1, y1] = toScreen(seg.x1, seg.z1);
-        ctx.strokeStyle =
-          seg.kind === "avenue"
-            ? COLORS.avenue
-            : seg.kind === "alley"
-              ? COLORS.alley
-              : COLORS.boulevard;
-        ctx.lineWidth = Math.max(2.6, seg.widthM * scale);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
-
-        if (seg.kind !== "alley") {
-          ctx.strokeStyle = COLORS.centerline;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x0, y0);
-          ctx.lineTo(x1, y1);
-          ctx.stroke();
-        }
       }
 
       // Subtle forward camera sight cone

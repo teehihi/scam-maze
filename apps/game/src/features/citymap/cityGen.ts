@@ -17,6 +17,7 @@
 import { planApartmentClearance, type CityApartmentClearance } from "./cityApartmentClearance";
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
 import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M } from "./roadSpec.ts";
+import { VINFAST_LOT } from "./vinfastShowroomSite";
 import { connectRoadNetwork } from "./cityRoadNetwork.ts";
 import {
   REAL_WORLD_BUILD_MARGIN_M,
@@ -432,6 +433,8 @@ export interface CityGenOptions {
   /** Actual non-walkable solids from the hand-built runtime; procedural structures must not cover them. */
   protectedSolidRects?: readonly CityRect[];
   apartmentClearance?: boolean;
+  /** Keep the authored D32 showroom frontage free without reseeding the rest of the city. */
+  reserveVinfastShowroom?: boolean;
 }
 
 export function generateCity(seedOverride?: string, options: CityGenOptions = {}): City {
@@ -2192,6 +2195,40 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     ? planApartmentClearance(clearanceModel, [...protectedSolidRects, ...coreReservations, ...water], rectIntersectsStreetAsphalt)
     : undefined;
   ({ buildings, streets, pois, props, blocks } = clearanceModel);
+
+  // Actual runtime colliders change the seeded frontage. Carve this hand-built destination out
+  // of generic neighbors at the end, rather than rolling a new street or deleting a whole house
+  // for a few centimetres of overlap. Never displace a real building, an authored anchor or a road.
+  if (realWorldOn && options.reserveVinfastShowroom &&
+      !rectHitsRealWorld(VINFAST_LOT, 0) &&
+      ![...protectedSolidRects, ...coreReservations, ...water].some(r => overlaps(r, VINFAST_LOT)) &&
+      !streets.some(street => rectIntersectsStreetAsphalt(VINFAST_LOT, street)) &&
+      !buildings.some(b => b.anchor && !b.walkable && overlaps(b, VINFAST_LOT))) {
+    const removedPoiIds = new Set(pois.filter(poi => poi.tier === "shop" &&
+      poi.x > VINFAST_LOT.x0 && poi.x < VINFAST_LOT.x1 &&
+      poi.z > VINFAST_LOT.z0 && poi.z < VINFAST_LOT.z1).map(poi => poi.id));
+    buildings = buildings.flatMap((building): CityBuilding[] => {
+      if (!overlaps(building, VINFAST_LOT)) return [building];
+      const pieces = subtractRect(building, VINFAST_LOT)
+        .filter(part => part.x1 - part.x0 >= 2.4 && part.z1 - part.z0 >= 2.4)
+        .sort((a, b) => rectArea(b) - rectArea(a));
+      if (building.walkable) return pieces.map((part, i) => ({
+        ...building, ...part, id: i === 0 ? building.id : `${building.id}-vinfast-${i}`,
+      }));
+      if (!pieces[0]) {
+        if (building.poi) removedPoiIds.add(building.poi);
+        return [];
+      }
+      const clipped = { ...building, ...pieces[0] };
+      if (clipped.poi && removedPoiIds.has(clipped.poi)) delete clipped.poi;
+      return [clipped];
+    });
+    pois = pois.filter(poi => !removedPoiIds.has(poi.id));
+    props = props.filter(({x,z,kind}) => {
+      const radius = PROP_GROUND_RADIUS[kind];
+      return !overlaps({x0:x-radius,x1:x+radius,z0:z-radius,z1:z+radius}, VINFAST_LOT);
+    });
+  }
 
   // --- 7. Đo bằng raster -----------------------------------------------------------------------
   const walk = rasterize({ frame, water, buildings, decks });

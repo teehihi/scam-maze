@@ -1,3 +1,4 @@
+import { saigonLightBalance } from "../../../citymap/saigonLightBalance";
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { SURVEY } from "../simulation/survey462";
@@ -42,6 +43,9 @@ export class AtmosphereSystem {
   public skyMat: T.ShaderMaterial;
   public sunDir = new T.Vector3(0.4, -0.5, -0.7).normalize();
   public sunLight: T.DirectionalLight;
+  /** Optional calibration enabled by the Saigon expansion, not legacy TestBus. */
+  public useSaigonLightBalance = false;
+  public saigonLightInfluence = 0;
   public hemiLight: T.HemisphereLight;
   public fog: T.FogExp2;
   private rainSystem: RealisticRainSystem;
@@ -504,8 +508,11 @@ export class AtmosphereSystem {
     // Directional Sun/Moon key light snapped to an 8m world grid (prevents shadow swimming & redundant rebuilds!)
     const isDay = s.nightFactor < 0.65;
     this._keyDir.copy(isDay ? this.sunDir : this._moonDir);
-    const snapX = Math.round(focusPos.x / 8) * 8;
-    const snapZ = Math.round(focusPos.z / 8) * 8;
+    // Saigon's outdoor shadow pass invalidates on 12 m cells. Snap to the same grid
+    // or the light matrix can travel while the last shadow map is still being reused.
+    const shadowCell = this.useSaigonLightBalance ? 12 : 8;
+    const snapX = Math.round(focusPos.x / shadowCell) * shadowCell;
+    const snapZ = Math.round(focusPos.z / shadowCell) * shadowCell;
     this.sunLight.target.position.set(snapX, 0, snapZ);
     this.sunLight.position.copy(this.sunLight.target.position).addScaledVector(this._keyDir, 56);
     this.sunLight.target.updateMatrixWorld();
@@ -527,6 +534,14 @@ export class AtmosphereSystem {
     this.hemiLight.groundColor.copy(this._gndDay).lerp(this._gndNight, s.nightFactor);
     this.hemiLight.intensity =
       T.MathUtils.lerp(1.58 * (1 - s.rainIntensity * 0.25), 0.62, s.nightFactor) + s.lightningFlash * 0.4;
+
+    if (this.useSaigonLightBalance) {
+      const balance = saigonLightBalance(sunY, this.cloudCover, s.nightFactor);
+      const local = this.saigonLightInfluence;
+      this.sunLight.intensity *= T.MathUtils.lerp(1, balance.key, local);
+      this.sunLight.shadow.intensity = T.MathUtils.lerp(1, balance.shadow, local);
+      this.hemiLight.intensity *= T.MathUtils.lerp(1, balance.sky, local);
+    } else this.sunLight.shadow.intensity = 1;
 
     // Scene IBL & Exponential Atmospheric Fog
     this.scene.environmentIntensity = T.MathUtils.lerp(1.28, 0.62, s.nightFactor);

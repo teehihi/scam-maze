@@ -1,7 +1,7 @@
 import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { fuelSmooth } from "./cityFuelBoarding";
-import { ACTIVE_FUEL_PUMP, FUEL_DISPENSER_WIDTH } from "./cityFuelNozzle";
+import { ACTIVE_FUEL_PUMP, FUEL_DISPENSER_WIDTH, stowedFuelPistol } from "./cityFuelNozzle";
 import { PCX_PUMP } from "./cityPcxStation";
 import { fuelIslandStepHeight } from "./cityFuelIsland";
 
@@ -100,18 +100,21 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
   });
   const head=get("head");
   const meter=side==="car"?ACTIVE_FUEL_PUMP:PCX_PUMP;
+  const dock=stowedFuelPistol(meter.x,meter.z,meter.side).grip;
   const gaze=new T.Vector3(), gazeAxis=new T.Vector3(), parentInverse=new T.Quaternion(), gazeRotation=new T.Quaternion();
   const rest = new Map<T.Bone,T.Quaternion>();
   model.traverse(node => {
     if (node instanceof T.Bone) rest.set(node,node.quaternion.clone());
     if (node instanceof T.Mesh) { node.castShadow=!software; node.receiveShadow=!software; }
   });
-  // Stand offset from the pump's service face, not in the customer's mounting path.
-  const parked = side==="car" ? new T.Vector3(2.75,.014,-.74) : new T.Vector3(-2.59,.014,.52);
+  // Wait on level concrete beyond the short end of each island, clear of
+  // the raised deck and the customer/vehicle path. The rest pose must not
+  // ask the curb solver to keep both knees bent indefinitely.
+  const parked = side==="car" ? new T.Vector3(2.675,.014,-4.04) : new T.Vector3(-2.64,.014,1.82);
   const aisleEdge = attendantAisleEdge(side);
   const faceAisle = (x:number) => side==="car" ? Math.min(x,aisleEdge) : Math.max(x,aisleEdge);
   parked.x=faceAisle(parked.x);
-  const parkedYaw = side==="car" ? -1.05 : 1.9;
+  const parkedYaw = side==="car" ? -1.05 : 1.29;
   const yawDelta = (yaw:number) => Math.atan2(Math.sin(yaw-actor.rotation.y),Math.cos(yaw-actor.rotation.y));
   const previous = new T.Vector3();
   const next = new T.Vector3();
@@ -120,30 +123,37 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
   let phase = side==="car" ? .4 : 1.4;
   let first = true;
   let settled = false;
-  function pose(dt:number, grip?:T.Vector3, visit?:string, hold=1, meterGlance=0) {
+  function pose(dt:number, grip?:T.Vector3, visit?:string, hold=1, meterGlance=0, preparing=false) {
     // The attendant has no animated idle shift. Don't rebuild the entire IK
     // hierarchy each frame after the actor has safely walked back to rest.
-    if(!first&&(dt<=0||(!grip&&settled)))return;
+    const returning=!grip&&!preparing;
+    if(!first&&(dt<=0||(returning&&settled)))return;
     phase+=dt;
     next.copy(parked);
-    if (grip) {
+    const workPoint=grip??(preparing?dock:undefined);
+    if (workPoint) {
       const scooter=side==="scooter";
       // Track along the aisle. Put the nozzle in front of the right shoulder
       // rather than pulling a fixed arm diagonally through the vehicle.
-      next.x=faceAisle(grip.x+(scooter?-.29:.29));
-      next.z=grip.z+(scooter?.30:-.30);
+      next.x=faceAisle(workPoint.x+(scooter?-.29:.29));
+      next.z=workPoint.z+(scooter?.30:-.30);
     }
     previous.copy(actor.position);
+    const gap=actor.position.distanceTo(next);
+    const walkYaw=Math.atan2(next.x-actor.position.x,next.z-actor.position.z);
     if (first) { actor.position.copy(next); first=false; }
     else {
-      actor.position.lerp(next,1-Math.exp(-dt*(grip?15:5.5)));
+      // In service, follow the moving nozzle precisely. Without the nozzle
+      // in hand, walk to or from the apron at a bounded pedestrian speed.
+      actor.position.lerp(next,grip?1-Math.exp(-dt*15):Math.min(1,dt*1.62/Math.max(.001,gap)));
       // Clamp the actual pose too; not just its target. A reattached or
       // externally displaced actor must never begin a return inside a pump.
       actor.position.x=faceAisle(actor.position.x);
     }
-    const yaw=grip?Math.atan2(grip.x-actor.position.x,grip.z-actor.position.z):parkedYaw;
+    const yaw=!grip&&gap>.21?walkYaw:workPoint?
+      Math.atan2(workPoint.x-actor.position.x,workPoint.z-actor.position.z):parkedYaw;
     actor.rotation.y+=yawDelta(yaw)*(dt?Math.min(1,dt*12):1);
-    settled=!grip&&actor.position.distanceToSquared(parked)<1e-6&&Math.abs(yawDelta(parkedYaw))<.01;
+    settled=returning&&actor.position.distanceToSquared(parked)<1e-6&&Math.abs(yawDelta(parkedYaw))<.01;
     if(settled) {
       actor.position.copy(parked);
       actor.rotation.y=parkedYaw;
@@ -169,7 +179,7 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
       }
     }
     for (const [s,sign] of [["l",1],["r",-1]] as const) {
-      const target=local(sign*.228,.83,.025+(s==="l"?1:-1)*Math.sin(phase*6)*stride*.17);
+      const target=local(sign*(settled?.213:.228),settled?.783:.83,.025+(s==="l"?1:-1)*Math.sin(phase*6)*stride*.17);
       if (s==="r"&&grip) target.lerp(parent.localToWorld(grip.clone()),fuelSmooth(hold));
       poseArm(arms[s],target,new T.Vector3(sign,0,0).applyQuaternion(worldQ));
     }
@@ -191,5 +201,5 @@ export function mountFuelAttendant(source: T.Object3D, parent: T.Object3D, side:
     actor.userData.gripError=grip ? at(arms.r.palm).distanceTo(parent.localToWorld(grip.clone())) : null;
   }
   pose(0);
-  return {actor,pose};
+  return {actor,pose,prepare:(dt:number)=>pose(dt,undefined,undefined,1,0,true)};
 }

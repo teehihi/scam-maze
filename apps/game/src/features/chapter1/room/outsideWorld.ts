@@ -26,12 +26,13 @@ import type { OpenWorldEngine, OpenWorldSnapshot } from "../../testbus/openworld
 import type { TransitHost, TransitEvent } from "../../testbus/openworld/simulation/transit";
 import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import type { mountSaigonCity } from "../../citymap/mountSaigonCity";
+import { createSaigonMinimapMap, type SaigonMinimapMap } from "../hud/saigonMinimapMap";
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 export interface OutsideWorldHooks {
   /** HUD data (about 8 times a second). `outdoors` is true while the player is out of the room. */
-  onSnapshot: (snap: OpenWorldSnapshot, outdoors: boolean, dog?: DogEncounterHud, canFastForwardRide?: boolean) => void;
+  onSnapshot: (snap: OpenWorldSnapshot, outdoors: boolean, dog?: DogEncounterHud, canFastForwardRide?: boolean, map?: SaigonMinimapMap) => void;
   /** Only Chapter 1 supplies its wallet; no dog challenge in the standalone preview. */
   dogEncounterHost?: DogEncounterHost;
   timeline?: ChapterTimeline;
@@ -88,6 +89,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   const container = room.renderer.domElement.parentElement;
   if (!container) return null;
   let world: OpenWorldEngine;
+  let radarMap: SaigonMinimapMap | undefined;
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
   let ride: ReturnType<typeof installChapterBusRide> = null;
   let cub: ReturnType<typeof mountChapterSuperCub> | null = null;
@@ -121,7 +123,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         { ...driver, turn: { ...driver.turn, replies: shownDriverChoices } } : native);
       const snapshot = dialogue ? { ...snap, prompt: null, storyDialogue: dialogue } :
         cub?.active ? { ...snap, prompt: null } : prompt === snap.prompt ? snap : { ...snap, prompt };
-      hooks.onSnapshot(snapshot, room.outdoors, dog?.hud, canFastForwardRide);
+      hooks.onSnapshot(snapshot, room.outdoors, dog?.hud, canFastForwardRide, radarMap);
     }, {
       renderer: room.renderer,
       viewTarget: room.cityRT,
@@ -137,6 +139,13 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     console.error("Outside world failed to start, keeping the built-in city:", error);
     return null;
   }
+  const authoredRadarBuildings = [
+    ...(world.boardingHouse?.solidsGround ?? []),
+    ...(world.boardingHouse?.solidsUpper ?? []),
+    ...(world.street?.solids ?? []),
+    ...(world.districts?.solids ?? []),
+  ].filter(({x0,x1,z0,z1}) => x1-x0 >= 3.5 && z1-z0 >= 3.5);
+  radarMap = createSaigonMinimapMap(undefined, null, authoredRadarBuildings);
   if (hooks.transitHost) {
     const transitHost = hooks.transitHost;
     // Read the seat selected by the existing boarding controller without changing TestBus.
@@ -245,6 +254,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     exposure: () => 1.26 + 0.16 * world.atmosphere.state.nightFactor,
     rainAmount: () => world.atmosphere.state.rainIntensity,
     daylight: () => 1 - world.atmosphere.state.nightFactor,
+    neutralOptics: () => city?.poolOpticsAt(world.feet.x, world.feet.y, world.feet.z) ?? 0,
   });
   // Attach the original room/street bridge first. The city can load after the
   // room is interactive, and a slow/failed city asset never blocks the chapter.
@@ -258,8 +268,10 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           recoverAuthoredTraffic: true,
           skyPresentation: "chapter",
           deferAmbient: true,
-          ...(feet ? { resumePosition: { x: feet[0], z: feet[2] } } : {}),
+          ...(room.quality === "low" ? { lowPoolDetail: true } : {}),
+          ...(feet ? { resumePosition: { x: feet[0], z: feet[2], ...(feet[1] > 12 ? { y: feet[1] + 1.62 } : {}) } } : {}),
         });
+        if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady);
       }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
     };

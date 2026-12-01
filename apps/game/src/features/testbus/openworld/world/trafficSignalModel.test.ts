@@ -6,7 +6,7 @@ import { MeshoptDecoder } from "meshoptimizer";
 import * as T from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TrafficSignalController } from "../traffic/signalController";
-import { signalLampMaterial, type LampSet } from "./mastArmSignal";
+import { createMastArmSignal, signalLampMaterial, type LampSet } from "./mastArmSignal";
 import { NORTHBOUND, signalYaw } from "./signalPlacement";
 import { createGlbMastArmSignal, HEAD_PARTS, LENS_PUSH, prepareTemplate, SIGNAL_NODES, type TrafficSignalTemplate } from "./trafficSignalModel";
 
@@ -69,6 +69,22 @@ describe("createGlbMastArmSignal", () => {
     expect(signal.heads).toHaveLength(lanes.length + 1);
     expect(signal.heads.slice(1).map((h) => h.position.x)).toEqual([...lanes].sort((a, b) => a - b));
     expect(signal.countdownPanels).toHaveLength(lanes.length);
+  });
+
+  it("shows a single overhead head and its timer without a low head on a narrow street", () => {
+    const lamps = lampSet();
+    const countdown = TrafficSignalController.createSharedCountdown();
+    const opts = { lamps, countdown, armLength: 3.1, laneCentres: [2.6], overheadOnly: true };
+    const signal = createGlbMastArmSignal(syntheticTemplate(), opts);
+    const fallback = createMastArmSignal(opts);
+    for (const model of [signal, fallback]) {
+      expect(model.heads).toHaveLength(1);
+      expect(model.heads[0].position.x).toBeCloseTo(2.6);
+      expect(model.countdownPanels).toHaveLength(1);
+      expect((model.countdownPanels[0].material as T.MeshBasicMaterial).map).toBe(countdown.handle.texture);
+    }
+    expect(signal.group.getObjectByName(SIGNAL_NODES.headLow)).toBeUndefined();
+    expect((signal.heads[0].getObjectByName("head_a_red") as T.Mesh).material).toBe(lamps.r);
   });
 
   it("stretches the arm so its tip reaches the requested length", () => {

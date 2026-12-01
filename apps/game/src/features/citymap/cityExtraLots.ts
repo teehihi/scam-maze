@@ -10,9 +10,9 @@ import type { CitySurface, SurfacePoint } from "./citySurface";
 import { rectHitsRealWorld, REAL_WORLD_BUILD_MARGIN_M } from "./realWorldFootprint";
 
 export const SAIGON_GROVE_PLAZA = { x0: 272, x1: 295, z0: -82, z1: -69 } as const;
-// Leave a clearance for the existing Hẻm 109 corner building, including protected-world generation.
 export const WORKSITE_FENCE_HEIGHT = 3.25;
-export const SAIGON_WORK_SITE = { x0: 354.25, x1: 374.25, z0: -52, z1: -36 } as const;
+// Keep both the west corner clearance and the rear setback from the Hẻm 109 warehouse.
+export const SAIGON_WORK_SITE = { x0: 354.25, x1: 374.25, z0: -52, z1: -38.25 } as const;
 
 const overlap = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
 const around = (x: number, z: number, dx: number, dz = dx): CityRect =>
@@ -261,9 +261,12 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, extendCorner: 
   }
   closedRun(354.7,-51.28,8.3,0);
   closedRun(370.5,-51.28,2.8,0);
-  closedRun(354.7,-36.7,14.58,Math.PI/2);
-  closedRun(373.3,-36.7,14.58,Math.PI/2);
-  closedRun(354.7,-36.7,18.6,0);
+  const frontZ = -51.28;
+  const rearZ = SAIGON_WORK_SITE.z1 - .26;
+  const sideLength = rearZ - frontZ;
+  closedRun(354.7,rearZ,sideLength,Math.PI/2);
+  closedRun(373.3,rearZ,sideLength,Math.PI/2);
+  closedRun(354.7,rearZ,18.6,0);
   // Same full-height steel on the two closed gate leaves. Slight overlaps eliminate
   // the sightline at the centre seam and between each leaf and the stationary fence.
   const gateX = 362.99, gateZ = -51.273, leafWidth = 3.77;
@@ -308,8 +311,8 @@ function mountWorkYard(parent: THREE.Object3D, software: boolean, extendCorner: 
   stripe.name="worksite-front-hazard-stripe";
   g.add(stripe);
   for (const r of [
-    around(364,-51.28,9.32,.095), around(364,-36.7,9.32,.095),
-    around(354.7,-43.99,.095,7.31), around(373.3,-43.99,.095,7.31),
+    around(364,frontZ,9.32,.095), around(364,rearZ,9.32,.095),
+    ...[354.7,373.3].map(x => around(x,(frontZ+rearZ)/2,.095,sideLength/2+.02)),
   ]) register?.(r);
 
   // Street-facing signage sits on the outer face, with no overlays in the HUD.

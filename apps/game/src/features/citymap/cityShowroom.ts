@@ -160,7 +160,7 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
 
   const display = new T.Group(); display.name = "showroom-display-vehicles"; group.add(display);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  let disposed = false, started = false;
+  let disposed = false, started = false, currentDistance = Infinity;
   const mounted: { row: number; cars: T.Group }[] = [];
 
   const loadModel = async (model: Vehicle) => {
@@ -246,12 +246,12 @@ export function mountCityShowroom(parent: T.Object3D, city: City, surface: CityS
       display.clear();
       for (const { cars } of mounted.sort((a, b) => a.row - b.row)) display.add(cars);
     };
-    if (stage) stage(staging, publish, discard);
+    if (stage) stage(staging, publish, discard, () => currentDistance < 127);
     else publish();
   };
   return {
     update(x: number, z: number) {
-      const distance = Math.hypot(x - cx, z - cz);
+      const distance = currentDistance = Math.hypot(x - cx, z - cz);
       if (!started && distance < 155) {
         started = true;
         for (const model of Object.keys(VEHICLES) as Vehicle[]) {

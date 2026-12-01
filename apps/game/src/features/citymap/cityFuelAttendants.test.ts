@@ -44,6 +44,19 @@ function checkPumpHousing(group:T.Group, actor:T.Group, pump:typeof ACTIVE_FUEL_
   return deckSamples;
 }
 
+/** Ready/idle means on two straight-enough legs and fully off the raised
+ * section; the shoe solver must only bend them during an actual step. */
+function checkRestStance(group:T.Group,actor:T.Group) {
+  for(const side of ["l","r"]){
+    const joint=(name:string)=>actor.getObjectByName(name+"_"+side)!.getWorldPosition(new T.Vector3());
+    const knee=joint("shin"), ankle=joint("foot"), hip=joint("thigh");
+    expect(hip.sub(knee).angleTo(ankle.clone().sub(knee))).toBeGreaterThan(2.80);
+    const foot=group.worldToLocal(ankle);
+    expect(foot.y).toBeCloseTo(.128,3);
+    expect(fuelIslandStepHeight(foot.x,foot.z,actor.rotation.y)).toBe(.014);
+  }
+}
+
 describe("Pechonimex attendant supplied model", () => {
   it("starts lifting a shoe before the toe crosses the raised concrete edge", () => {
     const left=FUEL_ISLAND_X[0], edge=left+FUEL_ISLAND_LAYERS[0].width/2;
@@ -65,6 +78,8 @@ describe("Pechonimex attendant supplied model", () => {
       group.position.set(141.45,.148,-94.99);
       const car=mountFuelAttendant(scene,group,"car",false)!;
       const scooter=mountFuelAttendant(scene,group,"scooter",false)!;
+      checkRestStance(group,car.actor);
+      checkRestStance(group,scooter.actor);
       const mesh=(root:T.Object3D)=>root.getObjectByProperty("isSkinnedMesh",true) as T.SkinnedMesh;
       expect(mesh(car.actor).geometry).toBe(mesh(scooter.actor).geometry);
       expect(mesh(car.actor).skeleton).not.toBe(mesh(scooter.actor).skeleton);
@@ -113,6 +128,12 @@ describe("Pechonimex attendant supplied model", () => {
           const gap=(worker.actor.position.x-pump.x)*pump.side - FUEL_DISPENSER_WIDTH/2;
           expect(gap).toBeGreaterThanOrEqual(ATTENDANT_BODY_RADIUS-1e-6);
         };
+        for(let i=0;i<57;i++){
+          const before=worker.actor.position.clone();
+          worker.prepare(.05);clear();
+          expect(before.distanceTo(worker.actor.position)).toBeLessThanOrEqual(.082);
+          if(i%2===0)bootsOnDeck+=checkPumpHousing(group,worker.actor,pump);
+        }
         for(let i=0;i<24;i++){worker.pose(.05,dock,label);clear();}
         expect(worker.actor.userData.gripError).toBeLessThan(.04);
         for(let i=0;i<=40;i++){worker.pose(.05,dock.clone().lerp(filler,i/40),label);clear();}
@@ -124,9 +145,10 @@ describe("Pechonimex attendant supplied model", () => {
           worker.pose(.05,point,label);clear();
           if(i%2===0)bootsOnDeck+=checkPumpHousing(group,worker.actor,pump);
         }
-        for(let i=0;i<25;i++){worker.pose(.05);clear();if(i%2===0)bootsOnDeck+=checkPumpHousing(group,worker.actor,pump);}
+        for(let i=0;i<65;i++){worker.pose(.05);clear();if(i%2===0)bootsOnDeck+=checkPumpHousing(group,worker.actor,pump);}
         expect(worker.actor.userData.serving).toBeNull();
         expect(worker.actor.userData.gripError).toBeNull();
+        checkRestStance(group,worker.actor);
       }
       expect(bootsOnDeck).toBeGreaterThan(100);
 

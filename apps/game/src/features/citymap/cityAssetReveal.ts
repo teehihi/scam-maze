@@ -1,6 +1,6 @@
 import * as T from "three";
 
-export type StageCityAsset = (object: T.Object3D, publish: () => void, discard?: () => void) => void;
+export type StageCityAsset = (object: T.Object3D, publish: () => void, discard?: () => void, near?: () => boolean) => void;
 
 interface Warmup {
   texture(texture: T.Texture): void;
@@ -8,14 +8,14 @@ interface Warmup {
   programs(object: T.Object3D): void;
 }
 interface IdleScheduler {
-  schedule(run: () => void): () => void;
+  schedule(run: () => void, near?: boolean): () => void;
 }
 
 const browserIdle: IdleScheduler = {
-  schedule(run) {
+  schedule(run, near) {
     let cancel = () => {};
     const frame = window.requestAnimationFrame(() => {
-      if (typeof window.requestIdleCallback === "function") {
+      if (!near && typeof window.requestIdleCallback === "function") {
         const id = window.requestIdleCallback(run, { timeout: 900 });
         cancel = () => window.cancelIdleCallback(id);
       } else {
@@ -31,17 +31,32 @@ const browserIdle: IdleScheduler = {
 export function createCityAssetReveal(warm: Warmup, scheduler = browserIdle) {
   const textures = new WeakMap<T.Texture, number>();
   const geometries = new WeakSet<T.BufferGeometry>();
-  type Job = { steps: (() => boolean)[]; next: number; publish: () => void; discard?: () => void };
+  type Job = { steps: (() => boolean)[]; next: number; publish: () => void; discard?: () => void; near?: () => boolean };
   const jobs: Job[] = [];
   let pending: (() => void) | undefined;
   let disposed = false;
+  let nearbyTurns = 0;
+  let pendingIsNear = false;
+  let generation = 0;
 
   function schedule() {
-    if (disposed || pending || !jobs.length) return;
+    if (disposed || !jobs.length) return;
+    const near = jobs.some(job => job.near?.());
+    if (pending) {
+      if (!near || pendingIsNear) return;
+      // A newly close asset must not wait behind an old 900 ms idle request.
+      pending();
+    }
+    pendingIsNear = near;
+    const turn = ++generation;
     pending = scheduler.schedule(() => {
+      if (disposed || turn !== generation) return;
       pending = undefined;
-      if (disposed) return;
-      const job = jobs.shift()!;
+      // Give imminent models three of every four turns, without starving another district.
+      const nearIndex = nearbyTurns < 3 ? jobs.findIndex(job => job.near?.()) : -1;
+      const regularIndex = nearIndex < 0 ? jobs.findIndex(job => !job.near?.()) : -1;
+      const [job] = jobs.splice(Math.max(nearIndex, regularIndex, 0), 1);
+      nearbyTurns = nearIndex < 0 ? 0 : nearbyTurns + 1;
       const preparing = job.next < job.steps.length;
       try {
         if (preparing) {
@@ -60,10 +75,10 @@ export function createCityAssetReveal(warm: Warmup, scheduler = browserIdle) {
       } finally {
         schedule();
       }
-    });
+    }, near);
   }
 
-  const stage: StageCityAsset = (object, publish, discard) => {
+  const stage: StageCityAsset = (object, publish, discard, near) => {
     if (disposed) { discard?.(); return; }
     const maps = new Set<T.Texture>();
     const meshes = new Set<T.BufferGeometry>();
@@ -95,11 +110,11 @@ export function createCityAssetReveal(warm: Warmup, scheduler = browserIdle) {
       }),
       () => { warm.programs(object); return true; },
     ];
-    jobs.push({ steps, next: 0, publish, discard });
+    jobs.push({ steps, next: 0, publish, discard, near });
     schedule();
   };
 
-  return { stage, dispose() {
+  return { stage, refreshPriority: schedule, dispose() {
     disposed = true;
     pending?.();
     pending = undefined;

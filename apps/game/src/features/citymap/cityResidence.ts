@@ -36,7 +36,7 @@ function closestFacing(targets:Target[],feet:T.Vector3,yaw:number,pitch:number) 
   return best;
 }
 
-export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:boolean, register:(r:CityRect)=>void, stage?:StageCityAsset) {
+export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:boolean, register:(r:CityRect)=>void, stage?:StageCityAsset, lowPoolDetail=false) {
   const root=new T.Group();root.name="saigon-song-xanh-residences";
   parent.add(root);
   const m=residenceMaterials(software);
@@ -63,7 +63,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
   const park=mountResidencePark(root,software,register);
   const gate=mountResidenceGate(root,parcel,software);
   const pathLights=mountResidenceGround(root,parcel,m,software,register);
-  const amenities=mountResidenceAmenities(root,m,software,plants.place,register,stage);
+  const amenities=mountResidenceAmenities(root,m,software,plants.place,register,stage,lowPoolDetail);
   let gateOpen=false, gateMove=0, gateHold=0;
   const fences: CityRect[] = [
     {x0:parcel.x0+.86,x1:GATE.x-GATE.halfWidth,z0:GATE.z-.09,z1:GATE.z+.09},
@@ -226,7 +226,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     },
   };
 
-  return { hooks, dispose(){suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
+  return { hooks, prefetchPool: amenities.prefetchPool, dispose(){amenities.dispose();suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     park.update(night,camera);
     amenities.update(dt,night,camera,sun,cloud);
     pathLights.update(night);

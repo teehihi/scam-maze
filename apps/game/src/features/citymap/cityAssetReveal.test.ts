@@ -53,6 +53,24 @@ describe("Saigon visible asset staging", () => {
     expect(publish).toHaveBeenCalledTimes(2);
   });
 
+  it("promotes nearby furniture out of a background idle wait and preserves regular progress", () => {
+    const { queue, asset, frame, turns } = harness();
+    const order: string[] = [];
+    let near = false;
+    queue.stage(new T.Group(), () => order.push("regular"));
+    queue.stage(asset, () => order.push("near"), undefined, () => near);
+    const firstScheduled = turns.values().next().value!;
+    near = true;
+    queue.refreshPriority();
+    expect(turns.size).toBe(1);
+    expect(turns.has(firstScheduled)).toBe(false);
+    firstScheduled(); // A browser idle callback already handed off before cancellation.
+    expect(order).toEqual([]);
+    expect(turns.size).toBe(1);
+    for (let i = 0; i < 6; i++) frame();
+    expect(order).toEqual(["near", "regular"]);
+  });
+
   it("falls back to a normal publish once even when GPU warmup fails", () => {
     const { queue, asset, warmer, frame, turns } = harness();
     const publish = vi.fn();

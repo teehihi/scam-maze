@@ -28,6 +28,9 @@ export interface GlbMastArmSignalOptions {
   armLength: number;
   /** Distance of each lane centre from the pole along the arm; one overhead head hangs over each. */
   laneCentres: number[];
+  /** A narrow approach is signed by a single overhead assembly, with no pole head. */
+  overheadOnly?: boolean;
+  compactFooting?: boolean;
 }
 
 /**
@@ -40,6 +43,8 @@ export const LENS_PUSH = 0.05;
 // Correct the oversized scan around its road-aligned origin. Scale only the
 // upright, not the arm span or the overhead heads positioned by the lane graph.
 const MAST_XZ_SCALE = .64;
+// Fits the measured 0.54 m GLB mounting plate into a 0.40 m sidewalk footprint.
+export const COMPACT_MAST_SCALE = .68;
 const MAST_Y_SCALE = 6.2 / 6.6;
 const PANEL_SIZE = { w: 0.32, h: 0.34 };
 /** Share of the countdown face the digit panel fills. */
@@ -115,8 +120,10 @@ export function createGlbMastArmSignal(template: TrafficSignalTemplate, opts: Gl
   group.name = "MastArmSignalGlb";
 
   const pole = node(template, SIGNAL_NODES.pole).clone(true);
-  pole.scale.set(pole.scale.x*MAST_XZ_SCALE,pole.scale.y*MAST_Y_SCALE,pole.scale.z*MAST_XZ_SCALE);
-  pole.position.set(pole.position.x*MAST_XZ_SCALE,pole.position.y*MAST_Y_SCALE,pole.position.z*MAST_XZ_SCALE);
+  const mastScale = opts.compactFooting ? COMPACT_MAST_SCALE : 1;
+  const width = MAST_XZ_SCALE * mastScale;
+  pole.scale.set(pole.scale.x * width, pole.scale.y * MAST_Y_SCALE, pole.scale.z * width);
+  pole.position.set(pole.position.x * width, pole.position.y * MAST_Y_SCALE, pole.position.z * width);
   group.add(pole);
 
   // The native arm is a straight pipe starting on the pole axis: stretch it along X to the graph's arm length.
@@ -130,12 +137,14 @@ export function createGlbMastArmSignal(template: TrafficSignalTemplate, opts: Gl
   const heads: T.Object3D[] = [];
   const countdownPanels: T.Mesh[] = [];
 
-  const lower = node(template, SIGNAL_NODES.headLow).clone(true);
-  lower.position.x *= .80;
-  lower.position.z *= .80;
-  assignLamps(lower, SIGNAL_NODES.headLow, lamps);
-  group.add(lower);
-  heads.push(lower);
+  if (!opts.overheadOnly) {
+    const lower = node(template, SIGNAL_NODES.headLow).clone(true);
+    lower.position.x *= .80 * mastScale;
+    lower.position.z *= .80 * mastScale;
+    assignLamps(lower, SIGNAL_NODES.headLow, lamps);
+    group.add(lower);
+    heads.push(lower);
+  }
 
   const addOverhead = (sourceName: string, x: number) => {
     const head = node(template, sourceName).clone(true);

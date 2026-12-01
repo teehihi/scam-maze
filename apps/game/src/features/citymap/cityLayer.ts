@@ -1,3 +1,4 @@
+import { mountCityRiverView, SAIGON_RIVER_ID } from "./cityRiverView";
 import { RESIDENCE_GARAGE } from "./cityResidenceAmenitiesPlan";
 import { residenceRectOutsideHole } from "./cityResidencePlan";
 import { addSongXanhFacadeBounce, songXanhStreetLightWeight } from "./citySongXanhNight";
@@ -182,15 +183,19 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
    * playable frame instead of a 9 km slab, so open ground has legible texture scale and the city
    * does not sit on an enormous featureless horizon plane.
    */
+  const riverBounds = city.water.find(({id}) => id === SAIGON_RIVER_ID);
+  const riverView = riverBounds ? mountCityRiverView(root, riverBounds, SOFT_GL) : undefined;
   const groundWidth = city.frame.x1 - city.frame.x0 + 320;
   const groundDepth = city.frame.z1 - city.frame.z0 + 320;
   const groundTexture = makeCityGroundTexture(groundWidth, groundDepth);
   const groundX=(city.frame.x0+city.frame.x1)/2, groundZ=(city.frame.z0+city.frame.z1)/2;
   const groundGeometry=()=>{
-    if(!city.apartmentClearance)return new THREE.PlaneGeometry(groundWidth,groundDepth);
+    if(!city.apartmentClearance && !riverBounds)return new THREE.PlaneGeometry(groundWidth,groundDepth);
     const bounds={x0:groundX-groundWidth/2,x1:groundX+groundWidth/2,z0:groundZ-groundDepth/2,z1:groundZ+groundDepth/2};
     const position:number[]=[],uv:number[]=[];
-    for(const r of residenceRectOutsideHole(bounds,RESIDENCE_GARAGE.ramp))
+    let patches = riverBounds ? residenceRectOutsideHole(bounds,riverBounds) : [bounds];
+    if (city.apartmentClearance) patches = patches.flatMap(rect => residenceRectOutsideHole(rect,RESIDENCE_GARAGE.ramp));
+    for(const r of patches)
       for(const [x,z] of [[r.x0,r.z1],[r.x1,r.z1],[r.x1,r.z0],[r.x0,r.z1],[r.x1,r.z0],[r.x0,r.z0]]){
         position.push(x-groundX,groundZ-z,0);
         uv.push((x-bounds.x0)/groundWidth,(bounds.z1-z)/groundDepth);
@@ -628,7 +633,7 @@ const addChunked = (
       // Structural deck sits under the asphalt, not as a grey slab on top of the lane.
       .map((p) => ({ ...p, y: -0.17, sy: 0.16, color: "#ffffff" }));
     const otherFlat = meshData.flat.filter((p) =>
-      !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color)
+      p.waterId !== SAIGON_RIVER_ID && !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color)
         || p.color === PARK_GROUND_COLOR || p.color === DECK_COLOR)),
     ).map((p) => p.color === "#12414d" ? { ...p, y: -0.20, sy: 0.14 } : p);
     // Keep the same tint, weather shader and wet response as the authored boulevards.
@@ -1133,6 +1138,7 @@ const addChunked = (
     chunks,
     update(cameraX, cameraZ, nightFactor = 0, wetness = 0) {
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
+      riverView?.setNight(nightFactor);
       for (const {mesh,center,radius} of furnitureDraws) {
         const max=(mesh.visible?137:119)+radius;
         mesh.visible=(center.x-cameraX)**2+(center.z-cameraZ)**2 < max*max;

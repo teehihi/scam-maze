@@ -37,6 +37,27 @@ describe("Sông Xanh pool optics",()=>{
     expect(mesh.parent?.visible).toBe(false);
     expect(mesh.material.uniforms.waterAge.value).toBe(7);
   });
+  it("blends overcast optics into both pools while retaining clear and deep-night tuning",()=>{
+    const load=vi.spyOn(T.TextureLoader.prototype,"load").mockImplementation(()=>new T.Texture());
+    try {
+      const root=new T.Group();
+      const update=mountResidencePoolWater(root,[RESIDENCE_POOL.main,RESIDENCE_POOL.kids],true);
+      const [main,kids]=root.children as T.Mesh<T.BufferGeometry,T.ShaderMaterial>[];
+      const cloud=main.material.uniforms.poolOvercast;
+      expect(kids.material.uniforms.poolOvercast).toBe(cloud);
+      update(0,0,undefined,.18);
+      expect(cloud.value).toBe(0);
+      update(0,0,undefined,.55);
+      expect(cloud.value).toBeCloseTo(.5);
+      update(0,0,undefined,.68);
+      expect(cloud.value).toBeGreaterThan(.90);
+      update(0,.45);
+      expect(cloud.value).toBeGreaterThan(0);
+      expect(cloud.value).toBeLessThan(.5);
+      update(0,1);
+      expect(cloud.value).toBe(0);
+    }finally{load.mockRestore();}
+  });
   it("shares the live sky direction, cloud cover and real tree positions across both pools",()=>{
     const load=vi.spyOn(T.TextureLoader.prototype,"load").mockImplementation(()=>new T.Texture());
     try {

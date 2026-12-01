@@ -60,6 +60,18 @@ export const RESIDENCE_DRIVEWAY = {
   gateLink: r(190.9,197.6,15.1708,26.7),
   garageLink: r(146,154,137.58,143.3),
 };
+export function residenceDriveFootprints(parcel:CityRect):CityRect[] {
+  return [
+    {...RESIDENCE_DRIVEWAY.gateLink,z0:parcel.z0},
+    {...RESIDENCE_DRIVEWAY.garageLink,z0:RESIDENCE_GARAGE.ramp.z1},
+    {x0:190.68,x1:197.82,z0:parcel.z0,z1:47.7},
+    {x0:parcel.x0+4,x1:parcel.x0+10,z0:26,z1:141},
+    {x0:parcel.x1-10,x1:parcel.x1-4,z0:26,z1:141},
+    {x0:parcel.x0+4,x1:parcel.x1-4,z0:24,z1:30},
+    {x0:parcel.x0+4,x1:parcel.x1-4,z0:138,z1:144},
+  ];
+}
+
 export const RESIDENCE_GARAGE_FIXTURES = [
   r(140.6,141.12,83.2,118.45), r(168.58,169.1,83.2,118.45),
   r(140.6,169.1,83.2,83.72),

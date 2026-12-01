@@ -37,6 +37,8 @@ export interface MastArmSignalOptions {
   armLength?: number;
   /** Distance of each lane centre from the pole along the arm; one overhead head hangs over each. */
   laneCentres?: number[];
+  overheadOnly?: boolean;
+  compactFooting?: boolean;
 }
 
 export interface SharedCountdown {
@@ -74,6 +76,7 @@ export function createMastArmSignal(opts: MastArmSignalOptions): MastArmSignal {
   const pole = new T.Group();
   box(pole, [0, 0.04, 0], [0.4, 0.08, 0.4], steel, false);
   rod(pole, [0, 0.08, 0], [0, 6.6, 0], 0.12, steel, 0.075, 12);
+  if (opts.compactFooting) pole.scale.set(.85,1,.85);
   group.add(pole);
 
   const arm = new T.Group();
@@ -114,7 +117,7 @@ export function createMastArmSignal(opts: MastArmSignalOptions): MastArmSignal {
     return head;
   };
 
-  // Two overhead heads hung from the arm, each with a countdown beside it (toward the pole).
+  // Each signed lane receives an overhead head and a countdown toward the pole.
   const headXs = opts.laneCentres?.length ? opts.laneCentres : [armLen - 0.9, armLen - 2.6];
   for (const hx of headXs) {
     rod(group, [hx, 6.28, 0], [hx, 6.0, 0], 0.03, steel, 0.03, 6);
@@ -122,9 +125,11 @@ export function createMastArmSignal(opts: MastArmSignalOptions): MastArmSignal {
     addCountdown(group, hx - 0.55, 5.7);
   }
   // Lower pole-mounted head with its own countdown, on the road side of the pole.
-  addHead(0.38, 2.9, false);
-  box(group, [0.19, 2.9, 0], [0.2, 0.06, 0.06], steel, false);
-  addCountdown(group, 0.38, 2.0);
+  if (!opts.overheadOnly) {
+    addHead(0.38, 2.9, false);
+    box(group, [0.19, 2.9, 0], [0.2, 0.06, 0.06], steel, false);
+    addCountdown(group, 0.38, 2.0);
+  }
   orb(group, [0, 6.68, 0], [0.09, 0.09, 0.09], steel, 8);
   if (shared && !opts.countdown) opts.onCountdown!(shared.handle, lamps);
 

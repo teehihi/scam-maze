@@ -1,3 +1,4 @@
+import { RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
 import { createCityAssetReveal, createCityGeometryWarmup } from "./cityAssetReveal";
 import { createCityAmbientQueue } from "./cityAmbientQueue";
 import { mountCityRiderHelmets } from "./cityRiderHelmets";
@@ -26,6 +27,7 @@ import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine
 import { buildCoreWorld } from "./coreWorld";
 import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
 import { createCoreWorldAttachment, type CoreWorldAttachment } from "./coreWorldAttachment";
+import { CALMETTE_FOOTPRINT_HALF_SIZE, calmetteFarSideSignal } from "./citySignalCurb";
 import { rightOf } from "../testbus/openworld/world/signalPlacement";
 import { buildIntersectionSignals } from "../testbus/openworld/world/signalBuilder";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
@@ -36,6 +38,8 @@ export interface SaigonCityOptions {
   attachCore?: boolean;
   chunkMeters?: number;
   forceHighQuality?: boolean;
+  /** Use the same pool light palette with the cheaper shadow and reflection path. */
+  lowPoolDetail?: boolean;
   coreHumans?: boolean;
   coreBaothu?: boolean;
   coreNoLife?: boolean;
@@ -43,7 +47,7 @@ export interface SaigonCityOptions {
   recoverAuthoredTraffic?: boolean;
   skyPresentation?: "preview" | "chapter";
   /** Critical terrain/solids are still built now; the caller starts life after exposing the restored frame. */
-  resumePosition?: { x: number; z: number };
+  resumePosition?: { x: number; y?: number; z: number };
   deferAmbient?: boolean;
   wildlife?: boolean;
   onCoreError?: (error: unknown) => void;
@@ -64,6 +68,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     // The base world can still use a renderer that does not expose diagnostics.
   }
 
+  const previousLightBalance = engine.atmosphere.useSaigonLightBalance;
+  const previousLightInfluence = engine.atmosphere.saigonLightInfluence;
+  engine.atmosphere.useSaigonLightBalance = true;
+  engine.atmosphere.saigonLightInfluence = 0;
   const root = new THREE.Group();
   root.name = "saigon-city-expansion";
   engine.outdoorRoot.add(root);
@@ -139,6 +147,8 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     engine.cityStructure = previousStructure;
     if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
     restoreDaySky?.();
+    engine.atmosphere.useSaigonLightBalance = previousLightBalance;
+    engine.atmosphere.saigonLightInfluence = previousLightInfluence;
   }
 
   try {
@@ -155,7 +165,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     ]
       .filter((solid) => solid.x1 - solid.x0 >= 3.5 && solid.z1 - solid.z0 >= 3.5)
       .map(({ x0, x1, z0, z1 }) => ({ x0, x1, z0, z1 }));
-    const city = generateCity(undefined, { realWorld: true, protectedSolidRects: mapSolidRects, apartmentClearance: true });
+    const city = generateCity(undefined, { realWorld: true, protectedSolidRects: mapSolidRects, apartmentClearance: true, reserveVinfastShowroom: true });
     const coreEnabled = Boolean(city.core.streetId && options.attachCore !== false);
     // Share map colliders with road rendering too, plus the attached core houses from their
     // canonical lot plan. CityGen separately reserves the full core footprint for its anchor pass.
@@ -253,7 +263,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           },
           build: () => {
             const started = performance.now();
-            residence = mountCityResidence(detail,parcel,software,registerLotSolid,assetReveal.stage);
+            residence = mountCityResidence(detail,parcel,software,registerLotSolid,assetReveal.stage,options.lowPoolDetail);
             engine.cityStructure = residence.hooks;
             // Initial setup shares one registration below. Late district mounts
             // must also attach their new obstacles to the traffic simulator.
@@ -340,6 +350,12 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           graph: engine.traffic.graph,
           trafficMgr: engine.traffic,
           intersectionIds: extension.signalizedIntersectionIds,
+          // A 3–3.5 m directional carriageway fits one real lane. Keep the
+          // traffic simulator's narrower vehicle offsets unchanged.
+          singleLaneMast: (a) => {
+            const width = engine.traffic.graph.edges.get(a.edgeId)?.width;
+            return width !== undefined && width <= 3.5;
+          },
           streamer: engine.streamer,
           solids: citySignalSolids,
           curbHeight: CURB_HEIGHT,
@@ -349,7 +365,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           },
         })
       : null;
-    // The shared builder remains untouched: resolve only generated signal bases
+    // Only generated signal bases use the procedural pavement to resolve placement
     // against this district's actual sidewalk and no-build road reservations.
     if (citySignals && layer.surface) {
       const surface = layer.surface;
@@ -360,6 +376,28 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         if (!pole || !original) continue;
         const right = rightOf(approach.heading);
         let site: (typeof citySignalSolids)[number] | undefined;
+        const clearFoot = (x: number, z: number, radius = .28) => {
+          const foot = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
+          if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) return;
+          if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) return;
+          if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) return;
+          return foot;
+        };
+        const movePole = (x: number, z: number, out: number, radius = .28) => {
+          const foot = clearFoot(x, z, radius);
+          if (!foot) return;
+          pole.position.x = x;
+          pole.position.z = z;
+          // The GLB attaches asynchronously. Keep the heads over the same lanes
+          // even when the pole moves sideways towards the actual curb.
+          approach.armLength += out;
+          approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
+          approach.compactFooting = radius === CALMETTE_FOOTPRINT_HALF_SIZE;
+          site = foot;
+        };
+        const calmette = calmetteFarSideSignal(engine.traffic.graph, approach, original,
+          ({x,z}) => Boolean(clearFoot(x,z,CALMETTE_FOOTPRINT_HALF_SIZE)));
+        if (calmette) movePole(calmette.x, calmette.z, calmette.out, CALMETTE_FOOTPRINT_HALF_SIZE);
         // The shared 0.8 m inset assumes the authored, wider pavement. Probe
         // both sides of that baseline, then check the generated sidewalk exactly.
         const node = engine.traffic.graph.intersections.get(approach.intersectionId);
@@ -372,21 +410,12 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const alongOffsets = [0, 0.5, 1, -0.5, 2, 3, -1, 4, 5, 6, 8, 10, 12, 15, 18,
           -farSide, -farSide - 2, -farSide - 4];
         for (const back of alongOffsets) {
+          if (site) break;
           for (const out of [0, -0.15, 0.15, -0.3, 0.3, -0.45, 0.45, -0.6, 0.6, -0.75, 0.9, 1.2, 1.5, 1.8, 2.25, 2.7, 3.2]) {
             const x = original.x + right.x * out - approach.heading.dx * back;
             const z = original.z + right.z * out - approach.heading.dz * back;
-            const foot = { x0: x - 0.28, x1: x + 0.28, z0: z - 0.28, z1: z + 0.28 };
-            if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) continue;
-            if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) continue;
-            if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) continue;
-            pole.position.x = x;
-            pole.position.z = z;
-            // The shared GLB is attached asynchronously. Refit its arm and heads
-            // now so shifting a pole does not move the signals away from the lanes.
-            approach.armLength += out;
-            approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
-            site = foot;
-            break;
+            movePole(x, z, out);
+            if (site) break;
           }
           if (site) break;
         }
@@ -463,6 +492,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     });
 
     engine.registerOutdoorLightSpecs(layer.lightSpecs);
+    // Use the target pose while Continue is still under its curtain; no wait for optional GLBs.
+    if (options.resumePosition) {
+      residence?.prefetchPool(new THREE.Vector3(options.resumePosition.x, options.resumePosition.y ?? 1.62, options.resumePosition.z));
+    }
     const diagnostics = {
       buildMs: Math.round(performance.now() - t0),
       software,
@@ -491,9 +524,16 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       bus06ConnectorStreet: extension.bus06Connector?.streetId ?? null,
     };
 
+    const poolAppearanceAt = (x:number,y:number,z:number) => {
+      const {deck} = RESIDENCE_POOL;
+      const distance = Math.hypot(Math.max(deck.x0-x,0,x-deck.x1), Math.max(deck.z0-z,0,z-deck.z1));
+      return Number(Boolean(residenceStream?.detailed))
+        * (1-THREE.MathUtils.smoothstep(distance,2,11)) * (1-THREE.MathUtils.smoothstep(y,3,7));
+    };
     return {
       city, layer, trafficExtension: extension, diagnostics,
       startAmbientLife: () => ambientQueue?.start(),
+      poolOpticsAt: poolAppearanceAt,
       prepareResidenceAt(x: number,z: number) { residenceStream?.prepare(x,z); },
       getResidenceStreamStats: () => ({
         built: residenceStream?.built ?? false,
@@ -506,7 +546,11 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const { x, z } = engine.camera.position;
         const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
         layer.update(x, z, nightFactor, wetness);
-        if (residenceStream?.update(x,z)) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);
+        const residenceInView=residenceStream?.update(x,z);
+        engine.atmosphere.saigonLightInfluence=poolAppearanceAt(x,engine.camera.position.y,z);
+        // The district can prefetch props even while only its distant skyline is attached.
+        residence?.prefetchPool(engine.camera.position);
+        if (residenceInView) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);
         else residenceSkyline?.setNight(nightFactor);
         cityPopulation?.update(dt, x, z);
         petrolimex?.update(nightFactor, x, z, dt);
@@ -514,6 +558,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         riderHelmets?.update(dt);
         vinfast?.update(x, z, nightFactor);
         vinfastStaff?.update(dt, timeOfDay, x, z);
+        assetReveal.refreshPriority();
         wildlife?.update(dt, x, z, Math.min(.2, rawFrameSeconds));
         if (layer.wind?.uTime) layer.wind.uTime.value = elapsedSeconds;
       },
