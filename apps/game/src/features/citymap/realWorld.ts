@@ -359,6 +359,7 @@ export async function buildRealWorld(opts: RealWorldOptions = {}): Promise<RealW
     },
     dispose() {
       disposed = true;
+      streamer.dispose();
       cityPopulation?.dispose();
       cityCrosswalkGroup?.traverse((object) => {
         const mesh = object as THREE.Mesh;

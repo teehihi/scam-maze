@@ -295,17 +295,27 @@ describe("SettingsModal voice and comfort controls", () => {
     expect(onUpdateSettings).toHaveBeenCalledWith({ englishVoiceFallback: true });
   });
 
-  it("shows the voice volume only when sound is on, with the percentage", () => {
-    renderWith({ soundEnabled: true, voiceVolume: 0.5 });
-    expect(screen.getByLabelText("Voice volume")).toBeTruthy();
+  it("keeps both volume controls in place and retains their values when sound is muted", () => {
+    const modal = (soundEnabled: boolean) => <SettingsModal isOpen onClose={() => {}}
+      settings={{ ...BASE_SETTINGS, soundEnabled, voiceVolume: 0.5 }} onUpdateSettings={vi.fn()} />;
+    const view = render(modal(true));
+    const master = screen.getByRole("slider", { name: /master volume/i }) as HTMLInputElement;
+    const voice = screen.getByRole("slider", { name: "Voice volume" }) as HTMLInputElement;
+    expect(master.disabled).toBe(false);
+    expect(voice.disabled).toBe(false);
+    view.rerender(modal(false));
+    expect(screen.getByRole("slider", { name: /master volume/i })).toBe(master);
+    expect(screen.getByRole("slider", { name: "Voice volume" })).toBe(voice);
+    expect(master.disabled).toBe(true);
+    expect(voice.disabled).toBe(true);
+    expect(master.value).toBe("0.75");
+    expect(voice.value).toBe("0.5");
     expect(screen.getByText(formatPercentForTest("en", 0.5))).toBeTruthy();
-    cleanup();
-
-    renderWith({ soundEnabled: false });
-    expect(screen.queryByLabelText("Voice volume")).toBeNull();
-    // The other comfort controls stay available while sound is off.
     expect(screen.getByLabelText("Captions")).toBeTruthy();
     expect(screen.getByLabelText("Reduced-stress mode")).toBeTruthy();
+    view.rerender(modal(true));
+    expect(master.disabled).toBe(false);
+    expect(voice.disabled).toBe(false);
   });
 
   it("links the reduced-stress hint to its toggle", () => {

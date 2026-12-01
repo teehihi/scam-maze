@@ -40,3 +40,30 @@ it("streams one looping track, restores volume on the same source and stops clea
   expect(track.removeAttribute).toHaveBeenCalledWith("src");
   expect(source.disconnect).toHaveBeenCalledOnce();
 });
+
+it("previews, switches and turns off without allocating a second audio source or bypassing the current duck", () => {
+  const track = { src: "", paused: true, play: vi.fn().mockResolvedValue(undefined),
+    pause: vi.fn(), load: vi.fn(), removeAttribute: vi.fn() };
+  vi.stubGlobal("Audio", class { constructor() { return track; } });
+  const gain = { value: 1, setTargetAtTime: vi.fn() };
+  const level = { gain, connect: vi.fn(), disconnect: vi.fn() };
+  const element = { connect: vi.fn(() => level), disconnect: vi.fn() };
+  const ctx = { currentTime: 1, createGain: () => level, createMediaElementSource: vi.fn(() => element) };
+  const music = new BackgroundMusic(ctx as unknown as AudioContext, {} as AudioNode);
+  music.setStation("off");
+  music.update(.5, true, false);
+  expect(ctx.createMediaElementSource).not.toHaveBeenCalled();
+  music.setStation("riverside");
+  expect(track.src).toContain("riverside.mp3");
+  expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(.0288, 1, .9);
+  music.setStation("nightDrive");
+  expect(track.src).toContain("night-drive.mp3");
+  expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(.0288, 1, .9);
+  expect(track.play).toHaveBeenCalledTimes(2);
+  expect(ctx.createMediaElementSource).toHaveBeenCalledOnce();
+  music.setStation("off");
+  expect(track.removeAttribute).toHaveBeenCalledWith("src");
+  music.resume();
+  expect(track.play).toHaveBeenCalledTimes(2);
+  music.dispose();
+});

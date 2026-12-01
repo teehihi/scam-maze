@@ -329,8 +329,10 @@ export function computeSaigonMotoSublaneTarget(opts: {
   upcomingTurnKind: "straight" | "right" | "left" | "uturn" | null;
   /** Blocked rider: accept the tightest side clearance and look at more sublanes to find a gap to fill. */
   squeeze?: boolean;
+  /** Predicted grounded blockers that are not other vehicles on this directional edge. */
+  additionalObstacles?: Readonly<RoadEdge["curbObstructions"]>;
 }): number {
-  const { v, edge, neighbors, distToStop, signalIsRedOrAmber, upcomingTurnKind, squeeze } = opts;
+  const { v, edge, neighbors, distToStop, signalIsRedOrAmber, upcomingTurnKind, squeeze, additionalObstacles } = opts;
   const [minLat, maxLat] = edge.motoLatRange;
 
   // Speed-dependent required lateral clearance (SUMO SL2015 LATGAP_SPEED_THRESHOLD)
@@ -353,6 +355,7 @@ export function computeSaigonMotoSublaneTarget(opts: {
   let bestLat = v.latOffset;
   let bestScore = -Infinity;
 
+  const obstacles=additionalObstacles?.length ? [...edge.curbObstructions,...additionalObstacles] : edge.curbObstructions;
   for (let i = 0; i < SAMPLES; i++) {
     const cand = minLat + ((maxLat - minLat) * i) / (SAMPLES - 1);
     let score = 0;
@@ -365,7 +368,7 @@ export function computeSaigonMotoSublaneTarget(opts: {
     let blocked = false;
 
     // Static curb obstructions (parked SUV & Van along Lý Thái Tổ)
-    for (const obs of edge.curbObstructions) {
+    for (const obs of obstacles) {
       const ds = obs.s - v.s;
       if (ds > -obs.halfLen - 2.0 && ds < obs.halfLen + 14.0) {
         if (cand + v.halfWidth + 0.35 > obs.latMin && cand - v.halfWidth - 0.35 < obs.latMax) {

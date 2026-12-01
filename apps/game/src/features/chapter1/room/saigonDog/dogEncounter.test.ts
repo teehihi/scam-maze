@@ -49,7 +49,7 @@ describe("Saigon stray dog side challenge", () => {
     expect(bark).toHaveBeenCalledTimes(3); // one approach, immediate chase, one repeated bark
     const after = game.hud.marker;
     expect(after?.x).toBeGreaterThan(home.x);
-    const farther = (after?.x ?? 0) - home.x + 15;
+    const farther = (after?.x ?? 0) - home.x + 25;
     step(farther);
     expect(game.hud.marker).toBeNull();
     expect(game.hud.result).toEqual({ outcome: "escaped", amount: 250_000 });
@@ -58,7 +58,7 @@ describe("Saigon stray dog side challenge", () => {
     step(1, 8);
     expect(game.hud.result).toBeNull();
     expect(game.interact()).toBe(true);
-    step(30, DOG_HEAD_START_SECONDS + .2);
+    step(45, DOG_HEAD_START_SECONDS + .2);
     expect(game.hud.result).toEqual({ outcome: "escaped", amount: 100_000 });
     expect(settle).toHaveBeenNthCalledWith(2, "escaped", 100_000);
     expect(cash).toHaveBeenCalledTimes(2);
@@ -87,11 +87,15 @@ describe("Saigon stray dog side challenge", () => {
     expect(settle).toHaveBeenCalledTimes(1);
   });
 
-  it("sprinting out of the dog's territory settles even before a 14 m lead", () => {
+  it("keeps chasing beyond the old territory and ends at the new boundary", () => {
     const { game, step, settle } = scenario();
     step(2);
     expect(game.interact()).toBe(true);
+    // An 8.2 m/s sprint used to clear the 24 m radius on this stretch.
     for (let i = 1; i <= 28; i++) step(2 + i * .82);
+    expect(game.hud.marker).not.toBeNull();
+    expect(settle).not.toHaveBeenCalled();
+    for (let i = 29; i <= 47; i++) step(2 + i * .82);
     expect(game.hud.marker).toBeNull();
     expect(settle).toHaveBeenCalledTimes(1);
     expect(game.hud.result?.outcome).toBe("escaped");
@@ -135,7 +139,7 @@ describe("Saigon stray dog side challenge", () => {
     }
     expect(roundedCorner).toBe(true);
     expect(settle).not.toHaveBeenCalled();
-    step(35, .1, options);
+    step(45, .1, options);
     expect(game.hud.result?.outcome).toBe("escaped");
     for (let i = 0; i < 90 && game.pose; i++) {
       step(35, .1, options);

@@ -39,6 +39,22 @@ describe("Chapter cash reward presentation", () => {
     expect(amount()).toBe(242_000);
   });
 
+  it("rolls down on a new dog bite, flashes red and clears the signed loss", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<ChapterCashBalance cash={2_500_000} dogDebitSeq={4}/>);
+    expect(screen.queryByTestId("chapter-cash-loss")).toBeNull();
+    rerender(<ChapterCashBalance cash={2_144_556} dogDebitSeq={5}/>);
+    expect(amount()).toBe(2_500_000);
+    expect(screen.getByTestId("resource-cash").getAttribute("data-change")).toBe("loss");
+    expect(screen.getByTestId("chapter-cash-loss").textContent?.replace(/[^−0-9]/g, "")).toBe("−355444");
+    act(() => vi.advanceTimersByTime(200));
+    expect(amount()).toBeLessThan(2_500_000);
+    expect(amount()).toBeGreaterThan(2_144_556);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(amount()).toBe(2_144_556);
+    expect(screen.queryByTestId("chapter-cash-loss")).toBeNull();
+  });
+
   it("restarts the outline, rolling number and floating reward on a new gain", () => {
     vi.useFakeTimers();
     const { container, rerender } = render(<ChapterCashBalance cash={500_000}/>);

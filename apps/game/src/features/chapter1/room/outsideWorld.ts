@@ -184,6 +184,11 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   if (import.meta.env.DEV) debugWindow.__outsideWorld = world;
   let city: ReturnType<typeof mountSaigonCity> | null = null;
   let disposed = false;
+  const cityLayoutAbort = new AbortController();
+  const relayLayoutAbort = () => cityLayoutAbort.abort(hooks.signal?.reason);
+  if (hooks.signal?.aborted) relayLayoutAbort();
+  else hooks.signal?.addEventListener("abort", relayLayoutAbort, { once: true });
+  const cityLayoutSignal = cityLayoutAbort.signal;
   let citySeconds = 0;
   let ambientPending = true;
   const startVisibleLife = () => {
@@ -258,13 +263,16 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   });
   // Attach the original room/street bridge first. The city can load after the
   // room is interactive, and a slow/failed city asset never blocks the chapter.
-  const cityReady = import("../../citymap/mountSaigonCity").then(({ mountSaigonCity: mount }) => {
-    if (disposed || room.disposed || hooks.signal?.aborted) return;
+  const cityReady = import("../../citymap/mountSaigonCity").then(async ({ mountSaigonCity: mount, prepareSaigonCityLayout }) => {
+    if (disposed || room.disposed || cityLayoutSignal.aborted) return;
+    const preparedCity = await prepareSaigonCityLayout(world, cityLayoutSignal);
+    if (disposed || room.disposed || cityLayoutSignal.aborted) return;
     const attachCity = () => {
       if (disposed || room.disposed || hooks.signal?.aborted) return;
       try {
         const feet = hooks.resumePose?.position;
         city = mount(world, {
+          preparedCity,
           recoverAuthoredTraffic: true,
           skyPresentation: "chapter",
           deferAmbient: true,
@@ -284,8 +292,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       cancelCityMount = () => window.clearTimeout(id);
     }
   }).catch((error: unknown) => {
-    if (!disposed) console.error("Saigon expansion failed to load, keeping the original street:", error);
-  });
+    if (!disposed && !cityLayoutSignal.aborted) console.error("Saigon expansion failed to load, keeping the original street:", error);
+  }).finally(() => hooks.signal?.removeEventListener("abort", relayLayoutAbort));
   if (hooks.resumePose) {
     await cityReady;
     if (!room.disposed && !hooks.signal?.aborted) {
@@ -329,6 +337,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     dispose() {
       if (disposed) return;
       disposed = true;
+      cityLayoutAbort.abort();
       cancelCityMount?.();
       if (!room.disposed) room.setOutside(null);
       dog?.dispose();

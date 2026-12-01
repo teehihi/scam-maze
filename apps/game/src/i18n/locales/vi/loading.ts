@@ -29,6 +29,8 @@ const loading: LocaleShape<typeof en> = {
   continueSubtitle: "Tiếp tục từ chỗ bạn đã dừng lại.",
   resumeScene: {
     prepare: "Đang mở điểm lưu",
+    roomFiles: "Đang tải phòng",
+    firstFrame: "Đang chuẩn bị khung hình đầu tiên",
     street: "Đang tải khu phố quanh bạn",
     ready: "Đã về đúng chỗ bạn dừng",
   },

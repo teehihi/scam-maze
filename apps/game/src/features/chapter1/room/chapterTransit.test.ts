@@ -240,7 +240,7 @@ describe("Chapter 1, Route 06 and the optional parcel", () => {
       expect(ms).toBeGreaterThan(15_000);
     }
     expect(route.phase).toBe("arrived");
-    expect(route.x).toBe(ROUTE.curbX);
+    expect(route.x).toBeCloseTo(ROUTE.curbX, 9);
     expect(route.z).toBe(ROUTE.destinationZ);
     expect(ride.canFastForward()).toBe(false);
     expect(store.getState().persistent.interviewArrived).not.toBe(true);

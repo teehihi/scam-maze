@@ -10,10 +10,11 @@ import {
   VN_TRAFFIC_TUNING,
   type LateralNeighbor,
 } from "./driverModels";
-import { BUS06_CURB_LAT, BusCircuit } from "./busCircuit";
+import { BusCircuit } from "./busCircuit";
+import { BUS_LANE_HALF_LENGTH_M, BUS_LANE_HALF_WIDTH_M, busLaneLayout, type BusLaneIntent } from "./busLanePolicy";
 import { IntersectionManager } from "./intersectionMgr";
 import { PedestrianBrain } from "./pedestrianBrain";
-import { SaigonRoadGraph, sampleEdge, sampleTurn } from "./roadGraph";
+import { SaigonRoadGraph, sampleEdge, sampleTurn, trafficStopLineInset } from "./roadGraph";
 import { TrafficSignalController, type SignalVisualBinding } from "./signalController";
 import { SaigonStreetAudio } from "./streetAudio";
 import type {
@@ -101,10 +102,10 @@ export class SaigonTrafficManager {
   readonly busCircuit: BusCircuit;
   private busTurnId: string | null = null;
   private busHintD: number | undefined;
-  /** Lane the bus has grabbed (lateral offset) and how long it keeps it. */
-  private busLane = { target: BUS06_CURB_LAT, hold: 0 };
-  /** What the bus decided last frame: the rider it honks at. */
+  /** What the bus decided last frame: the driver it honks at and the followers it asks to slow. */
   private busHonkAt: string | null = null;
+  private busStopHonk = false;
+  private readonly busStopYield = new Set<string>();
   private lastPedestrians: readonly PedestrianObstacle[] = [];
   private lastPlayer = { x: 0, y: 99, z: 0 };
   /** Number of horn blasts Bus 06 has given (telemetry and tests). */
@@ -212,12 +213,13 @@ export class SaigonTrafficManager {
     const st = (v.busStop ??= { phase: "cruise", timer: 0, servedEdgeId: null, indicator: 0 });
     const stopS = edge.busStopS;
     const lanes = edge.carLaneOffsets;
-    const curbLat = Math.min(lanes[lanes.length - 1] + T.curbInset, edge.width / 2 - v.halfWidth - 0.15);
-    const laneLat = lanes[T.pullOutLane];
+    const layout=busLaneLayout(edge,v.halfWidth,T.curbInset);
+    const curbLat=layout.curb, laneLat=layout.cruise;
     const moveTo = (target: number, guarded: boolean) => {
       v.targetLatOffset = target;
       const err = target - v.latOffset;
-      let step = Math.max(-T.lateralRate * dt, Math.min(T.lateralRate * dt, err));
+      const lateralRate=Math.min(T.lateralRate,Math.max(0,v.speed*.22));
+      let step = Math.max(-lateralRate * dt, Math.min(lateralRate * dt, err));
       if (guarded && Math.abs(err) > 0.05 && !this.laneClear(v, sameEdge, target, v.halfLength + 1, 1, 0)) step = 0;
       v.latOffset += step;
       v.latVel = step / Math.max(dt, 0.001);
@@ -229,6 +231,10 @@ export class SaigonTrafficManager {
         st.indicator = 1;
       }
       st.indicator = st.phase === "cruise" ? 0 : st.indicator;
+      if(st.phase==="cruise"){
+        v.laneIndex=T.pullOutLane;
+        moveTo(laneLat,true);
+      }
       return Infinity;
     }
     if (stopS === undefined) {
@@ -259,9 +265,10 @@ export class SaigonTrafficManager {
       case "dwell": {
         st.timer -= dt;
         if (st.timer <= 0) {
-          st.phase = "signalOut";
-          st.indicator = -1;
-          st.timer = T.indicatorLead;
+          st.phase = layout.multiple ? "signalOut" : "cruise";
+          st.indicator = layout.multiple ? -1 : 0;
+          st.timer = layout.multiple ? T.indicatorLead : 0;
+          if(!layout.multiple)st.servedEdgeId=edge.id;
         }
         return 0;
       }
@@ -276,7 +283,7 @@ export class SaigonTrafficManager {
       }
       default: {
         st.indicator = -1;
-        moveTo(laneLat, false);
+        moveTo(laneLat, true);
         if (Math.abs(v.latOffset - laneLat) < 0.25) {
           st.phase = "cruise";
           st.indicator = 0;
@@ -311,7 +318,7 @@ export class SaigonTrafficManager {
 
     const seed = this.vehicles.length + 1;
     const personality = createDriverPersonality(spec.category, seed);
-    const laneIndex: 0 | 1 = spec.category !== "moto" && edge.carLaneOffsets.length === 1
+    const laneIndex: 0 | 1 = spec.category === "bus" || (spec.category !== "moto" && edge.carLaneOffsets.length === 1)
       ? 0
       : spec.laneIndex ?? (spec.category === "moto" ? 1 : (seed % 2 === 0 ? 0 : 1));
     const latOffset =
@@ -319,7 +326,7 @@ export class SaigonTrafficManager {
       (spec.category === "moto"
         ? edge.motoLatRange[0] +
           (edge.motoLatRange[1] - edge.motoLatRange[0]) * (0.25 + this.nextRand() * 0.65)
-        : edge.carLaneOffsets[laneIndex]);
+        : spec.category==="bus" ? busLaneLayout(edge,spec.halfWidth).cruise : edge.carLaneOffsets[laneIndex]);
 
     const s = Math.max(0.5, Math.min(edge.length - 0.5, spec.s));
     const sample = sampleEdge(edge, s, latOffset);
@@ -439,7 +446,6 @@ export class SaigonTrafficManager {
     this.vehicleById.set(agent.id, agent);
     this.busHintD = undefined;
     this.busTurnId = null;
-    this.busLane = { target: BUS06_CURB_LAT, hold: 0 };
     this.applyBusFix(agent);
   }
 
@@ -457,6 +463,8 @@ export class SaigonTrafficManager {
     const index = this.vehicles.indexOf(agent);
     if (index >= 0) this.vehicles.splice(index, 1);
     this.busHonkAt = null;
+    this.busStopHonk = false;
+    this.busStopYield.clear();
   }
 
   /** True while Bus 06 is part of the traffic. */
@@ -536,7 +544,7 @@ export class SaigonTrafficManager {
    *  - Never drives through vehicles or pedestrians ahead of its front bumper!
    */
   computeBus06SafeSpeed(busX: number, busZ: number, desiredSpeed: number): number {
-    return this.planBus06(busX, busZ, desiredSpeed, { aggressive: false }).speed;
+    return this.planBus06(busX, busZ, desiredSpeed, { aggressive: false, stopPriority: false }).speed;
   }
 
   /**
@@ -548,13 +556,13 @@ export class SaigonTrafficManager {
     busX: number,
     busZ: number,
     desiredSpeed: number,
-    options: { yaw?: number; aggressive?: boolean } = {},
-  ): { speed: number; lat: number; reason: "free" | "signal" | "traffic" | "pedestrian" } {
+    options: { yaw?: number; aggressive?: boolean; lane?: BusLaneIntent; stopPriority?: boolean } = {},
+  ): { speed: number; lat: number; laneClear: boolean; reason: "free" | "signal" | "traffic" | "pedestrian" } {
     const bus = this.busAgent;
     const circuit = this.busCircuit;
     const A = VN_TRAFFIC_TUNING.busAggression;
-    const halfLength = bus?.halfLength ?? 5.55;
-    const halfWidth = bus?.halfWidth ?? 1.32;
+    const halfLength = bus?.halfLength ?? BUS_LANE_HALF_LENGTH_M;
+    const halfWidth = bus?.halfWidth ?? BUS_LANE_HALF_WIDTH_M;
     const fix = circuit.project(busX, busZ, options.yaw ?? bus?.yaw, this.busHintD);
     const frontD = fix.d + halfLength;
     let cap = desiredSpeed;
@@ -597,102 +605,100 @@ export class SaigonTrafficManager {
 
     // 2. Vehicles on the circuit around the bus
     const neighbors: { v: VehicleAgent; gap: number; lat: number; dAhead: number }[] = [];
+    const behind=options.lane?.maneuver==="merge" ? VN_TRAFFIC_TUNING.bus.clearBehind+halfLength+18 : 16;
     for (const v of this.vehicles) {
       if (v.id === this.busAgentId) continue;
       const vf = circuit.agentFix(v);
       if (!vf) continue;
       const dAhead = circuit.delta(fix.d, vf.d);
-      if (dAhead < -16 || dAhead > A.lookAhead + halfLength + 8) continue;
+      if (dAhead < -behind || dAhead > A.lookAhead + halfLength + 8) continue;
       neighbors.push({ v, dAhead, gap: dAhead - halfLength - v.halfLength, lat: vf.lat });
     }
     const aggressive = options.aggressive !== false && !!bus && (bus.speed > A.minSpeed || desiredSpeed > A.minSpeed);
-    const seg = fix.segment;
-    const room = seg.edge ? seg.edge.width / 2 - halfWidth - 0.05 : 0;
-    const kerb = Math.min(BUS06_CURB_LAT, room || BUS06_CURB_LAT);
-    const inner = Math.max(-room, Math.min(kerb, -1.3));
-    const lanes = [inner, (inner + kerb) / 2, kerb];
-    const clampLat = (lat: number) => (seg.edge ? Math.max(-room, Math.min(Math.max(room, kerb), lat)) : lat);
-
-    // Lane grabbing: leave a lane held up by a slower car or van for the free one, as far as it is clear beside the bus
-    const slowIn = (lat: number) =>
-      neighbors.some(
-        (n) =>
-          n.v.category !== "moto" &&
-          n.gap > -1 &&
-          n.gap < A.lookAhead &&
-          n.v.speed < desiredSpeed * 0.8 &&
-          Math.abs(n.lat - lat) < halfWidth + n.v.halfWidth + A.squeezeGap + 0.15,
-      );
-    const besideIn = (lat: number) =>
-      neighbors.some(
-        (n) =>
-          n.v.category !== "moto" &&
-          Math.abs(n.dAhead) < halfLength + n.v.halfLength + 3 &&
-          Math.abs(n.lat - lat) < halfWidth + n.v.halfWidth + 0.15,
-      );
-    const nearStop = circuit.busStops.some((st) => {
-      const x = circuit.delta(fix.d, st.d);
-      return x > -6 && x < A.keepKerbBeforeStop;
-    });
-    const nearJunction = circuit.stopLines.some((sl) => {
-      const x = circuit.delta(frontD, sl.d);
-      return x > -2 && x < A.keepKerbBeforeJunction;
-    });
-    const free = aggressive && !!seg.edge && !nearStop && !nearJunction;
-    let wish = kerb;
+    const seg=fix.segment;
+    const layout=circuit.laneLayoutAt(fix.d,halfWidth);
+    const legal=(lat:number)=>Math.max(-layout.room,Math.min(layout.room,lat));
+    const changing=layout.multiple&&(options.lane?.maneuver==="dock"||options.lane?.maneuver==="merge");
+    let wish=legal(changing ? options.lane!.lat : layout.cruise);
+    const changeSpan=Math.abs(wish-fix.lat);
+    let laneClear = true;
     let honkAt: string | null = null;
-    if (!free) {
-      this.busLane.target = kerb;
-      this.busLane.hold = 0;
-    } else {
-      this.busLane.hold = Math.max(0, this.busLane.hold - this.lastDt);
-      const current = clampLat(this.busLane.target);
-      if (this.busLane.hold <= 0) {
-        if (slowIn(current)) {
-          const pick = lanes.find((l) => Math.abs(l - current) > 0.3 && !slowIn(l) && !besideIn(l));
-          if (pick !== undefined) {
-            this.busLane.target = pick;
-            this.busLane.hold = A.laneHold;
+    const stopPriority = options.stopPriority !== false && !!bus && !this.busGhost && !!seg.edge;
+    this.busStopHonk = false;
+    this.busStopYield.clear();
+    if (changing && changeSpan > .08) {
+      const merging = options.lane?.maneuver === "merge";
+      const rearGap = merging ? VN_TRAFFIC_TUNING.bus.clearBehind : 2.5;
+      const frontGap = merging ? VN_TRAFFIC_TUNING.bus.clearAhead : 1.0;
+      const sideMin = Math.min(fix.lat, wish), sideMax = Math.max(fix.lat, wish);
+      let closest = Infinity;
+      for (const n of neighbors) {
+        const lateralGap = Math.max(sideMin - n.lat, n.lat - sideMax, 0);
+        if (lateralGap >= halfWidth + n.v.halfWidth + A.squeezeGap + A.slipAllowance) continue;
+        const span = halfLength + n.v.halfLength;
+        const rearClear = -n.dAhead - span;
+        const inTarget = Math.abs(n.lat - wish) < halfWidth + n.v.halfWidth + .22;
+        if (n.dAhead < 0) {
+          // The bus claims a gap instead of waiting for a long empty lane. Nearby trailing NPCs
+          // actively slow, but fast or uncontrolled vehicles still need the normal safety margin.
+          const canYield = stopPriority && !n.v.externalControl && n.v.category !== "bus" &&
+            !n.v.onTurn && n.v.edgeId === seg.edge?.id;
+          // A follower already alongside must go past, not stop next to a stationary bus.
+          const canFallBack = rearClear >= 2.5 || (bus?.speed ?? 0) > n.v.speed + 1;
+          if (canYield && canFallBack && rearClear < Math.max(rearGap, 5) + n.v.speed * .65) {
+            this.busStopYield.add(n.v.id);
           }
-        } else if (Math.abs(current - kerb) > 0.05 && !slowIn(kerb) && !besideIn(kerb)) {
-          this.busLane.target = kerb;
-          this.busLane.hold = A.laneHold;
+          const yielding = canYield && this.busStopYield.has(n.v.id) && n.v.speed < (bus?.speed ?? 0) + 1.5;
+          const required = yielding ? 2.5 + n.v.speed * .45 : rearGap + n.v.speed * .45;
+          if (inTarget && rearClear < required) laneClear = false;
+        } else if (inTarget && n.gap < frontGap) {
+          // Do not brake a vehicle in front: it needs to clear the gap ahead of the bus.
+          laneClear = false;
+        }
+        const side = n.lat - fix.lat;
+        const entering = side * (n.lat - wish) <= 0 || Math.abs(n.lat - wish) < Math.abs(side) - .08;
+        const distance = Math.abs(n.dAhead);
+        if (stopPriority && entering && (inTarget || distance < span + 1) &&
+          distance < span + A.hornRange && distance < closest) {
+          closest = distance;
+          honkAt = n.v.id;
         }
       }
-      wish = clampLat(this.busLane.target);
-      // Weave side to side along the open road (not into a vehicle beside the bus)
-      const weave = A.weaveAmplitude * Math.sin((this.simTime * Math.PI * 2) / A.weavePeriod);
-      if (!besideIn(clampLat(wish + weave))) wish = clampLat(wish + weave);
+      if (seg.edge?.curbObstructions.some(obs =>
+        Math.abs(obs.s - fix.s) < halfLength + obs.halfLen + frontGap &&
+        sideMax + halfWidth + .15 > obs.latMin && sideMin - halfWidth - .15 < obs.latMax)) laneClear = false;
+    }
 
-      // Motorbikes in the way: honk, and lean on the nearest one that does not give way (side gap never below squeezeGap)
-      let nearest: (typeof neighbors)[number] | null = null;
+    // Keep the original cruise horn independently of the stop priority routine.
+    if (aggressive && seg.edge && !changing) {
+      let nearest: (typeof neighbors)[number] | undefined;
       for (const n of neighbors) {
         if (n.v.category !== "moto" || n.gap < -halfLength * 1.2 || n.gap > A.hornRange) continue;
         if (Math.abs(n.lat - wish) > halfWidth + n.v.halfWidth + A.pressureLatMargin) continue;
         if (!nearest || n.gap < nearest.gap) nearest = n;
       }
-      if (nearest) {
-        honkAt = nearest.v.id;
-        const side = Math.sign(nearest.lat - fix.lat) || 1;
-        const lean = nearest.lat - side * (halfWidth + nearest.v.halfWidth + A.squeezeGap);
-        if (Math.abs(lean - wish) < 0.9 && !besideIn(clampLat(lean))) wish = clampLat(lean);
+      honkAt = nearest?.v.id ?? null;
+    }
+
+    // Guard both the target strip and the lateral sweep, not merely the new lane centre.
+    for(const n of neighbors){
+      if(Math.abs(n.dAhead)>halfLength+n.v.halfLength+1)continue;
+      const keep=halfWidth+n.v.halfWidth+A.squeezeGap+A.slipAllowance;
+      const startSide=n.lat-fix.lat, endSide=n.lat-wish;
+      if(changing&&changeSpan>.08&&(startSide*endSide<=0||Math.abs(endSide)<keep&&Math.abs(endSide)<Math.abs(startSide))){
+        laneClear=false;
+        continue;
+      }
+      if(!changing&&Math.abs(endSide)<keep&&Math.abs(endSide)<Math.abs(startSide)){
+        const clamped=legal(n.lat-Math.sign(startSide)*keep);
+        if(Math.abs(clamped-layout.cruise)<.18&&Math.abs(clamped-n.lat)>=Math.abs(wish-n.lat))wish=clamped;
       }
     }
-    this.busHonkAt = honkAt;
-
-    // Whatever runs beside the bus fences its sideways moves: it squeezes up to `squeezeGap` from a rider or car, never
-    // into one (the body's slip when it moves sideways is allowed for)
-    let minLat = -Infinity;
-    let maxLat = Infinity;
-    for (const n of neighbors) {
-      if (Math.abs(n.dAhead) > halfLength + n.v.halfLength + 1) continue;
-      const keep = halfWidth + n.v.halfWidth + A.squeezeGap + A.slipAllowance;
-      if (n.lat <= fix.lat) minLat = Math.max(minLat, n.lat + keep);
-      else maxLat = Math.min(maxLat, n.lat - keep);
-    }
-    if (minLat <= maxLat) wish = Math.max(minLat, Math.min(maxLat, wish));
-    else wish = fix.lat;
-    wish = clampLat(wish);
+    if (changing && reason !== "free") this.busStopYield.clear();
+    this.busStopHonk = !laneClear && changing && honkAt !== null && reason === "free";
+    this.busHonkAt = changing && !this.busStopHonk ? null : honkAt;
+    const requestedLat = wish;
+    if (!laneClear) wish = legal(fix.lat);
 
     // Hard safety: never drive into whatever is ahead in the corridor the bus occupies now or is moving into
     for (const n of neighbors) {
@@ -744,8 +750,22 @@ export class SaigonTrafficManager {
       if (Math.abs(w.x - busX) > 40 || Math.abs(w.z - busZ) > 40) continue;
       const wf = circuit.project(w.x, w.z, undefined, fix.d);
       if (wf.dist > 4) continue;
-      const ahead = circuit.delta(fix.d, wf.d) - halfLength - w.r;
-      if (ahead > -0.5 && ahead < 22 && Math.abs(wf.lat - fix.lat) < halfWidth + w.r + 0.35) {
+      const along = circuit.delta(fix.d, wf.d);
+      const sweepingTowardWalker = changing && Math.abs(requestedLat - fix.lat) > .08 &&
+        Math.abs(along) < halfLength + w.r + 1 &&
+        wf.lat >= Math.min(fix.lat, requestedLat) - halfWidth - w.r - .35 &&
+        wf.lat <= Math.max(fix.lat, requestedLat) + halfWidth + w.r + .35;
+      if (sweepingTowardWalker) {
+        laneClear = false;
+        wish = legal(fix.lat);
+        this.busStopYield.clear();
+        if (this.busStopHonk) this.busHonkAt = null;
+        this.busStopHonk = false;
+      }
+      const ahead = along - halfLength - w.r;
+      const sideMin=Math.min(fix.lat,wish)-halfWidth-w.r-.35;
+      const sideMax=Math.max(fix.lat,wish)+halfWidth+w.r+.35;
+      if (ahead > -0.5 && ahead < 22 && wf.lat>sideMin && wf.lat<sideMax) {
         limit(brakeTo(ahead - 1.6), "pedestrian");
       }
     }
@@ -754,7 +774,7 @@ export class SaigonTrafficManager {
     // bus, and the timetable, off the road. Held at a standstill by vehicles for gridlockSeconds while the player is far
     // away, the bus is detached from the traffic and drives past the jam unseen; it rejoins as soon as its body is clear.
     if (options.aggressive !== false && bus) {
-      const jammed = trafficCap < 0.3 && cap > 1;
+      const jammed = !changing && trafficCap < 0.3 && cap > 1;
       this.busJam = jammed ? this.busJam + this.lastDt : Math.max(0, this.busJam - this.lastDt * 2);
       const playerDist = this.lastPlayer.y < 50 ? Math.hypot(this.lastPlayer.x - busX, this.lastPlayer.z - busZ) : Infinity;
       if (!this.busGhost && this.busJam >= A.gridlockSeconds && playerDist > A.ghostMinPlayerDistance) {
@@ -771,7 +791,7 @@ export class SaigonTrafficManager {
       cap = trafficCap;
       reason = "traffic";
     }
-    return { speed: Math.max(0, cap), lat: wish, reason };
+    return { speed: Math.max(0, cap), lat: wish, laneClear, reason };
   }
 
   private busGhost: VehicleAgent | null = null;
@@ -813,8 +833,8 @@ export class SaigonTrafficManager {
     else bus.waitTime = Math.max(0, bus.waitTime - dt * 2.5);
     bus.hornCooldown = Math.max(0, bus.hornCooldown - dt);
     const A = VN_TRAFFIC_TUNING.busAggression;
-    if (this.busHonkAt && bus.hornCooldown <= 0 && bus.speed > 1) {
-      bus.hornCooldown = A.hornCooldownMin + this.nextRand() * A.hornCooldownSpan;
+    if (this.busHonkAt && bus.hornCooldown <= 0 && (this.busStopHonk || bus.speed > 1)) {
+      bus.hornCooldown = A.hornCooldownMin + (this.busStopHonk ? 0.5 : this.nextRand()) * A.hornCooldownSpan;
       this.bus06Honks++;
       this.audio.playHorn(bus.x, bus.z, input.playerX, input.playerZ, input.playerYaw, "bus", true);
     }
@@ -829,6 +849,8 @@ export class SaigonTrafficManager {
     const bus = this.vehicleById.get(this.busAgentId);
     const A = VN_TRAFFIC_TUNING.busAggression;
     if (!bus || v.id === bus.id || v.category === "bus") return 0;
+    // Maintain the reserved gap even when the bus is stopped with its indicator on.
+    if (this.busStopYield.has(v.id)) return v.category === "moto" ? A.motoYieldBrake : A.carYieldBrake;
     const y = (v.busYield ??= { t: 0, cool: 0 });
     const relax = () => {
       y.t = Math.max(0, y.t - dt * 2);
@@ -981,7 +1003,10 @@ export class SaigonTrafficManager {
     const prevSpeed = v.speed;
     let desiredSpeedLimit = 11.0;
     let distToStop = Infinity;
+    let frontStopGap = Infinity;
+    let usePaintedStopLine = false;
     let stopRequired = false;
+    let holdPaintedStopLine = false;
     let upcomingTurn: TurnArc | null = null;
     let signalIsRedOrAmber = false;
     let curvature = 0;
@@ -1005,7 +1030,10 @@ export class SaigonTrafficManager {
         v.nextTurnId = this.pickNextTurn(v, edge);
       }
       upcomingTurn = v.nextTurnId ? (this.graph.turns.get(v.nextTurnId) ?? null) : null;
-      distToStop = Math.max(0, edge.length - v.s - v.halfLength);
+      const paintedInset = v.category === "bus" ? 0 : trafficStopLineInset(edge);
+      usePaintedStopLine = paintedInset > 0;
+      frontStopGap = edge.length - paintedInset - v.s - v.halfLength;
+      distToStop = Math.max(0, frontStopGap);
 
       // Turn signal blinkers activate ~24m before corner!
       if (upcomingTurn && distToStop < 24 && (upcomingTurn.kind === "left" || upcomingTurn.kind === "right")) {
@@ -1030,7 +1058,7 @@ export class SaigonTrafficManager {
         const decision = this.intersections.evaluateEntry(
           v,
           upcomingTurn,
-          distToStop,
+          usePaintedStopLine ? frontStopGap : distToStop,
           muRoad,
           this.vehicles,
           pedestrians,
@@ -1040,6 +1068,7 @@ export class SaigonTrafficManager {
         }
         if (!decision.allowed) {
           stopRequired = true;
+          holdPaintedStopLine = decision.reason === "red" || decision.reason === "box_full";
         } else {
           desiredSpeedLimit = Math.min(desiredSpeedLimit, decision.speedCap);
         }
@@ -1053,7 +1082,8 @@ export class SaigonTrafficManager {
 
       // Lateral Behavior: Saigon Motorbike SL2015 Sublane Filtering OR 4-Wheeler MOBIL Lane Change
       if (v.lodTier <= 1) {
-        this.updateLateralPlanner(v, edge, byEdge, distToStop, signalIsRedOrAmber, upcomingTurn, muRoad, dt);
+        this.updateLateralPlanner(v, edge, byEdge, distToStop, signalIsRedOrAmber, stopRequired, upcomingTurn, muRoad, dt,
+          {x:input.playerX,y:input.playerY,z:input.playerZ},pedestrians);
       }
     }
 
@@ -1084,7 +1114,7 @@ export class SaigonTrafficManager {
 
     // Combine with virtual stop-line barrier when signal / intersection requires stopping!
     if (stopRequired) {
-      // Impatient Saigon motorbike red-light creep when countdown <= 1.2s
+      // The virtual stop barrier also applies while yielding at a green crossing.
       const stopLinePad = v.category === "moto" ? 0.35 : 0.75;
       const stopGap = distToStop - stopLinePad;
       const accStop = computeAccIdmPlus(
@@ -1164,6 +1194,15 @@ export class SaigonTrafficManager {
     } else {
       stepDist = Math.max(0, v.speed * dt + 0.5 * acc * dt * dt);
     }
+    // Acceleration is comfort-limited; a wet/high-speed frame must not carry the front bumper
+    // through a denied entry. A bumper already over the line is never snapped backwards.
+    if (usePaintedStopLine && holdPaintedStopLine && frontStopGap >= 0) {
+      const limit = Math.max(0, frontStopGap - 0.12);
+      if (stepDist > limit) {
+        stepDist = limit;
+        nextSpeed = 0;
+      }
+    }
     v.speed = nextSpeed;
 
     // Advance arc-length s across edge -> turn -> next edge seamlessly!
@@ -1185,6 +1224,11 @@ export class SaigonTrafficManager {
         if (v.category === "moto") {
           v.latOffset = Math.max(newEdge.motoLatRange[0], Math.min(newEdge.motoLatRange[1], v.latOffset));
           v.targetLatOffset = v.latOffset;
+        } else if(v.category==="bus"){
+          const lanes=busLaneLayout(newEdge,v.halfWidth);
+          v.laneIndex=0;
+          v.targetLatOffset=lanes.cruise;
+          v.latOffset=lanes.multiple?Math.max(-lanes.room,Math.min(lanes.room,v.latOffset)):lanes.cruise;
         } else {
           if (newEdge.carLaneOffsets.length === 1) v.laneIndex = 0;
           v.targetLatOffset = newEdge.carLaneOffsets[v.laneIndex];
@@ -1206,7 +1250,9 @@ export class SaigonTrafficManager {
           this.intersections.enterTurn(v.id, turn, this.simTime);
           // Target smooth landing lane on destination edge
           const destEdge = this.graph.edges.get(turn.toEdgeId)!;
-          if (v.category !== "moto") {
+          if(v.category==="bus"){
+            v.targetLatOffset=busLaneLayout(destEdge,v.halfWidth).cruise;
+          }else if (v.category !== "moto") {
             v.targetLatOffset = destEdge.carLaneOffsets[destEdge.carLaneOffsets.length === 1 ? 0 : v.laneIndex];
           }
         } else {
@@ -1289,16 +1335,29 @@ export class SaigonTrafficManager {
     byEdge: Map<string, VehicleAgent[]>,
     distToStop: number,
     signalIsRedOrAmber: boolean,
+    stopRequired:boolean,
     upcomingTurn: TurnArc | null,
     muRoad: number,
     dt: number,
+    player:{x:number;y:number;z:number},
+    pedestrians: readonly PedestrianObstacle[],
   ) {
     const sameEdge = byEdge.get(edge.id) ?? [];
     const tune = VN_TRAFFIC_TUNING;
 
-    // A bus in its stop routine steers itself (updateBusStop)
-    if (v.category === "bus" && v.busStop && v.busStop.phase !== "cruise") return;
+    // Bus cruise and stop placement both follow the same policy; don't let car MOBIL
+    // override the inner lane or cancel its controlled movement at a stop.
+    if (v.category === "bus") return;
 
+    const canPass = !signalIsRedOrAmber && !stopRequired && !v.committedJunctionId && distToStop > 3.5;
+    const extra = canPass && v.laneChangeCooldown <= 0
+      ? this.collisions.passingObstacles(v,edge,player,pedestrians) : [];
+    const stripOverlap=(ob:RoadEdge["curbObstructions"][number],lat:number,pad=.28)=>
+      lat+v.halfWidth+pad>ob.latMin && lat-v.halfWidth-pad<ob.latMax;
+    const blockerGap=(lat:number)=>[...edge.curbObstructions,...extra].reduce((nearest,ob)=>{
+      const near=ob.s-ob.halfLen-v.s-v.halfLength,far=ob.s+ob.halfLen-v.s;
+      return far>0&&stripOverlap(ob,lat)?Math.min(nearest,Math.max(.0,near)):nearest;
+    },Infinity);
     if (v.category === "moto") {
       // SUMO SL2015 + Saigon Motorbike Sublane & Red-Light Swarm!
       const neighbors: LateralNeighbor[] = [];
@@ -1318,7 +1377,7 @@ export class SaigonTrafficManager {
 
       // Blocked by a slow or standing vehicle ahead in the rider's own strip: fill any gap beside it
       const mt = tune.moto;
-      const blocked = neighbors.some(
+      const blocked = (extra.length > 0 && blockerGap(v.latOffset) < mt.blockedLeaderGap) || neighbors.some(
         (n) =>
           n.ds > 0 &&
           n.ds - (v.halfLength + n.halfLength) < mt.blockedLeaderGap &&
@@ -1339,6 +1398,7 @@ export class SaigonTrafficManager {
           signalIsRedOrAmber,
           upcomingTurnKind: upcomingTurn?.kind ?? null,
           squeeze: squeeze || !!busAhead,
+          additionalObstacles:extra,
         });
         v.laneChangeCooldown = squeeze || busAhead ? mt.blockedReplan : 0.45;
       }
@@ -1347,7 +1407,7 @@ export class SaigonTrafficManager {
       // Can filter laterally even at low speed (creep ~0.4 m/s), capped cleanly when fully stationary
       const maxLatSpd = Math.max(
         v.speed > 0.25 ? Math.min(1.65, 0.45 + v.speed * 0.16) : 0,
-        blocked || busAhead ? mt.blockedLatSpeed : 0,
+        blocked || busAhead || (extra.length > 0 && canPass && Math.abs(latErr) > .08) ? mt.blockedLatSpeed : 0,
       );
       const desiredLatVel = Math.max(-maxLatSpd, Math.min(maxLatSpd, latErr * 2.2));
       v.latVel += (desiredLatVel - v.latVel) * Math.min(1, dt * 6.5);
@@ -1370,13 +1430,15 @@ export class SaigonTrafficManager {
       // Standing behind a halted bus or held up mid-block for a while: the driver may nose out from standstill
       const stuck =
         v.speed <= 1.8 && v.waitTime > (busAhead ? tune.busStopPatience : tune.car.stuckWait);
-      if (edge.carLaneOffsets.length > 1 && v.laneChangeCooldown <= 0 && distToStop > 14 && (v.speed > 1.8 || stuck)) {
+      const realObstacle = extra.length > 0 && blockerGap(v.latOffset) < 16;
+      const mayChange = distToStop > 14 || realObstacle && canPass && distToStop > 8;
+      if (edge.carLaneOffsets.length > 1 && v.laneChangeCooldown <= 0 && mayChange && (v.speed > 1.8 || stuck)) {
         const altLane: 0 | 1 = v.laneIndex === 0 ? 1 : 0;
         const curLat = edge.carLaneOffsets[v.laneIndex];
         const altLat = edge.carLaneOffsets[altLane];
 
         // Check static curb obstructions in candidate lane
-        const altBlockedByPark = edge.curbObstructions.some(
+        const altBlockedByPark = [...edge.curbObstructions,...extra].some(
           (obs) =>
             obs.s - v.s > -obs.halfLen &&
             obs.s - v.s < 24 &&
@@ -1423,9 +1485,12 @@ export class SaigonTrafficManager {
           const curLL = findLeadLag(curLat);
           const altLL = findLeadLag(altLat);
 
-          const gapCur = curLL.lead
+          const vehicleGap = curLL.lead
             ? curLL.lead.s - v.s - (v.halfLength + curLL.lead.halfLength)
             : Infinity;
+          const fixedGap = realObstacle ? blockerGap(curLat) : Infinity;
+          const gapCur = Math.min(vehicleGap,fixedGap);
+          const curSpeed = fixedGap<vehicleGap ? 0 : curLL.lead?.speed ?? v.speed;
           const gapAlt = altLL.lead
             ? altLL.lead.s - v.s - (v.halfLength + altLL.lead.halfLength)
             : Infinity;
@@ -1452,7 +1517,7 @@ export class SaigonTrafficManager {
             const accOwnOld = computeAccIdmPlus(
               gapCur,
               v.speed,
-              curLL.lead?.speed ?? v.speed,
+              curSpeed,
               0,
               edge.speedLimit,
               v.personality,
@@ -1510,15 +1575,14 @@ export class SaigonTrafficManager {
             // Vietnamese car drivers rarely weave out around a slow leader, unless a bus is standing at a stop
             const blockedAhead =
               turnBias === 0 &&
-              !!curLL.lead &&
               gapCur < tune.blockedLeaderGap &&
-              curLL.lead.speed < v.speed * 0.8 + 0.5;
+              curSpeed < v.speed * 0.8 + 0.5;
             // Once a driver has stood behind a halted bus for busStopPatience, it always goes round
             const willing = busAhead
               ? stuck
                 ? 1
                 : tune.busStopOvertakeWillingness[v.category]
-              : tune.overtakeWillingness[v.category];
+              : realObstacle && stuck ? 1 : tune.overtakeWillingness[v.category];
             if (shouldChange && blockedAhead && willing < 1 && this.behaviourRand() >= willing) {
               v.laneChangeCooldown = tune.declineCooldown;
             } else if (shouldChange) {

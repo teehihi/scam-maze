@@ -9,11 +9,13 @@
  */
 import { setTranslator } from "../../roomv2/game/strings";
 import { AssetLoadError, createLoadingError, type LoadingError } from "../../../game/loading/loadingErrors";
+import { waitForLoadingPaint } from "../../../game/loading/loadingTaskBoundary";
 import { waitForRoomEntry } from "../../roomv2/game/roomEntryTimeout";
 import type { Engine } from "../../roomv2/game/engine";
 import { RoomStoryBridge } from "./roomStoryBridge";
 
 export type RoomPreloadStatus = "idle" | "building" | "ready" | "failed";
+export type RoomPreloadMilestone = "idle" | "modules" | "renderer" | "first-frame" | "ready";
 export type RoomPreloadQuality = "high" | "low";
 
 export interface RoomPreloadRequest {
@@ -39,6 +41,7 @@ export function roomPreloadKey(quality: RoomPreloadQuality, language: string): s
 }
 
 let status: RoomPreloadStatus = "idle";
+let milestone: RoomPreloadMilestone = "idle";
 let slot: Slot | null = null;
 let buildingKey: string | null = null;
 let building: Slot | null = null;
@@ -52,6 +55,16 @@ function setStatus(next: RoomPreloadStatus): void {
   if (status === next) return;
   status = next;
   listeners.forEach((listener) => listener());
+}
+
+function setMilestone(next: RoomPreloadMilestone): void {
+  if (milestone === next) return;
+  milestone = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function getRoomPreloadMilestone(): RoomPreloadMilestone {
+  return milestone;
 }
 
 export function getRoomPreloadStatus(): RoomPreloadStatus {
@@ -115,6 +128,7 @@ export function startRoomPreload(request: RoomPreloadRequest): void {
   discardRoomPreload();
   const mine = ++token;
   buildingKey = key;
+  setMilestone("modules");
   setStatus("building");
   const controller = new AbortController();
   buildAbort = controller;
@@ -134,6 +148,9 @@ async function build(request: RoomPreloadRequest, key: string, mine: number, con
       ]);
       if (mine !== token || controller.signal.aborted) return;
       phase = "webgl-init";
+      setMilestone("renderer");
+      await waitForLoadingPaint(controller.signal);
+      if (mine !== token || controller.signal.aborted) return;
       host = createHost();
       setTranslator(request.translate);
       const bridge = new RoomStoryBridge();
@@ -141,6 +158,7 @@ async function build(request: RoomPreloadRequest, key: string, mine: number, con
       bridge.commands = engine;
       const pending = { engine, bridge, host, key };
       building = pending;
+      setMilestone("first-frame");
       await engine.warmed;
       return pending;
     };
@@ -150,6 +168,7 @@ async function build(request: RoomPreloadRequest, key: string, mine: number, con
     buildAbort = null;
     buildingKey = null;
     slot = prepared;
+    setMilestone("ready");
     setStatus("ready");
   } catch (error) {
     if (mine !== token) return;
@@ -162,6 +181,7 @@ async function build(request: RoomPreloadRequest, key: string, mine: number, con
     buildingKey = null;
     preloadError = createLoadingError(error instanceof AssetLoadError ? error.code : phase,
       error instanceof Error ? error.message : undefined);
+    setMilestone("idle");
     setStatus("failed");
   }
 }
@@ -179,6 +199,7 @@ export function consumeRoomPreload(engine: Engine): boolean {
   slot.host.remove();
   slot = null;
   buildingKey = null;
+  setMilestone("idle");
   setStatus("idle");
   return true;
 }
@@ -196,6 +217,7 @@ export function discardRoomPreload(): void {
   buildingKey = null;
   disposeSlot(old);
   disposeSlot(pending);
+  setMilestone("idle");
   setStatus("idle");
 }
 
@@ -203,6 +225,7 @@ export function discardRoomPreload(): void {
 export function resetFailedRoomPreload(): void {
   if (status === "failed") {
     preloadError = null;
-    setStatus("idle");
+    setMilestone("idle");
+  setStatus("idle");
   }
 }

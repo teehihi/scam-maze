@@ -256,6 +256,32 @@ export class TrafficCollisionSystem {
     return out;
   }
 
+  /** Strip-local projections for the lateral planner; braking still uses exact hazards. */
+  passingObstacles(v: VehicleAgent, edge: RoadEdge, player: {x:number;y:number;z:number},
+    pedestrians: readonly PedestrianObstacle[]): RoadEdge["curbObstructions"] {
+    const result:RoadEdge["curbObstructions"] = [];
+    const project = (x:number,z:number,halfLong:number,halfLat:number) => {
+      const dx=x-edge.start.x,dz=z-edge.start.z;
+      const s=dx*edge.tx+dz*edge.tz,lat=dx*edge.rx+dz*edge.rz;
+      if(s+halfLong<v.s-v.halfLength-.4 || s-halfLong>v.s+22 ||
+        lat-halfLat>edge.width/2+.35 || lat+halfLat< -edge.width/2-.35)return;
+      result.push({s,halfLen:halfLong,latMin:lat-halfLat,latMax:lat+halfLat});
+    };
+    if(player.y<1.15)project(player.x,player.z,.45,.58);
+    for(const p of pedestrians){
+      // Predict a walker's lateral drift, not just their current position.
+      if(Math.abs(p.x-v.x)>27||Math.abs(p.z-v.z)>27)continue;
+      project(p.x+p.vx*.55,p.z+p.vz*.55,p.radius+.36+.55*Math.abs(p.vx*edge.tx+p.vz*edge.tz),
+        p.radius+.38+.55*Math.abs(p.vx*edge.rx+p.vz*edge.rz));
+    }
+    for(const b of this.queryStaticRadius(v.x+edge.tx*9,v.z+edge.tz*9,16)){
+      const x = (b.x0 + b.x1) * .5, z = (b.z0 + b.z1) * .5;
+      const hx = (b.x1 - b.x0) * .5, hz = (b.z1 - b.z0) * .5;
+      project(x,z,Math.abs(edge.tx)*hx+Math.abs(edge.tz)*hz,Math.abs(edge.rx)*hx+Math.abs(edge.rz)*hz);
+    }
+    return result;
+  }
+
   /**
    * Resolve Player (circle) against EVERY moving vehicle & Bus 06 in the city!
    * Guarantees the player can NEVER walk through any moving car, van, bus, or motorbike,

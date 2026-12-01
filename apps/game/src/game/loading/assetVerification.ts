@@ -31,7 +31,7 @@ export const SUPPORTED_GLTF_EXTENSIONS: ReadonlySet<string> = new Set([
   "KHR_texture_transform",
 ]);
 
-export function verifyGlb(buffer: ArrayBuffer): VerificationResult {
+export function verifyGlb(buffer: ArrayBuffer, downloadedBytes = buffer.byteLength): VerificationResult {
   if (buffer.byteLength < 20) {
     return { ok: false, reason: "File is too small to be a GLB." };
   }
@@ -44,10 +44,10 @@ export function verifyGlb(buffer: ArrayBuffer): VerificationResult {
     return { ok: false, reason: `Unsupported GLB version ${version}.` };
   }
   const declaredLength = view.getUint32(8, true);
-  if (declaredLength !== buffer.byteLength) {
+  if (declaredLength !== downloadedBytes) {
     return {
       ok: false,
-      reason: `GLB is truncated (${buffer.byteLength} of ${declaredLength} bytes).`,
+      reason: `GLB is truncated (${downloadedBytes} of ${declaredLength} bytes).`,
     };
   }
   const jsonLength = view.getUint32(12, true);
@@ -94,6 +94,19 @@ export function verifyImage(buffer: ArrayBuffer): VerificationResult {
     : { ok: false, reason: "File is not a PNG, JPEG or WebP image." };
 }
 
-export function verifyAsset(kind: ChapterAssetKind, buffer: ArrayBuffer): VerificationResult {
-  return kind === "gltf" ? verifyGlb(buffer) : verifyImage(buffer);
+export function verifyAsset(kind: ChapterAssetKind, buffer: ArrayBuffer, downloadedBytes = buffer.byteLength): VerificationResult {
+  return kind === "gltf" ? verifyGlb(buffer, downloadedBytes) : verifyImage(buffer);
+}
+
+
+/** Bytes needed for our validation, not the geometry/image payload used by Three later. */
+export function assetVerificationPrefixBytes(kind: ChapterAssetKind, header?: ArrayBuffer): number {
+  if (kind === "image") return 16;
+  if (!header || header.byteLength < 20) return 20;
+  const view = new DataView(header);
+  if (view.getUint32(0,true) !== GLB_MAGIC || view.getUint32(4,true) !== 2 ||
+      view.getUint32(16,true) !== GLB_CHUNK_JSON) return 20;
+  const end = 20 + view.getUint32(12,true);
+  // Invalid declarations must not allocate arbitrarily large buffers.
+  return end <= view.getUint32(8,true) && end <= 32*1024*1024 ? end : 20;
 }

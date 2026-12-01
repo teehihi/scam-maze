@@ -2,6 +2,7 @@ import { tr } from "../strings";
 import * as T from "three";
 import { ROOM_ANCHOR, STAIR } from "./boardingHouse";
 import { ROOM } from "../room/apartment";
+import { browserFrameWork } from "../../../../game/world/streaming/frameWorkQueue";
 
 export interface StreamChunk {
   id: string;
@@ -15,7 +16,7 @@ export interface StreamChunk {
   lodDist: number;
   alwaysVisible?: boolean;
   state?: "near" | "lod" | "culled";
-  hydrate?: () => Promise<void>;
+  hydrate?: (signal: AbortSignal) => Promise<void>;
   hydrated?: boolean;
   hydrating?: boolean;
 }
@@ -30,12 +31,114 @@ export interface StreamingStats {
   landmarksReady: number;
 }
 
+interface StreamScheduling {
+  now(): number;
+  launch(run: () => void, near: boolean): () => void;
+  maxHydrations?: number;
+}
+const defaultScheduling:StreamScheduling={
+  now:()=>performance.now(),
+  launch:(run,near)=>browserFrameWork.enqueue("hydrate",run,near),
+};
+
+export type HydrationMeasurement = (queuedAt: number, startedAt: number, finishedAt: number,
+  outcome: "ok" | "failed" | "aborted") => void;
+
+interface HydrationCandidate { chunk:StreamChunk; score:number; near:boolean }
+const MAX_PREDICTION_M=40;
+const within=(distance2:number,radius:number)=>radius>0&&distance2<=radius*radius;
+
 export class WorldStreamer {
   private chunks: StreamChunk[] = [];
   private hysteresis = 10;
   public landmarksReady = 0;
+  private readonly active = new Map<StreamChunk,AbortController>();
+  private readonly failures = new WeakMap<StreamChunk,{ n:number; until:number }>();
+  private candidates: HydrationCandidate[] = [];
+  private cancelLaunch: (()=>void) | undefined;
+  private launchNear=false;
+  private launchGeneration=0;
+  private disposed=false;
+  private motion: { x:number; z:number; at:number; vx:number; vz:number } | undefined;
+  private readonly maxHydrations:number;
+  private readonly scheduling:StreamScheduling;
+  private measureHydration?: HydrationMeasurement;
+  private candidateSince?: WeakMap<StreamChunk,number>;
+
+  constructor(scheduling:StreamScheduling=defaultScheduling) {
+    this.scheduling=scheduling;
+    this.maxHydrations=Math.max(1,Math.min(4,scheduling.maxHydrations??2));
+  }
+
+  profileHydration(record: HydrationMeasurement) {
+    this.measureHydration=record;
+    this.candidateSince=new WeakMap();
+  }
+
+  hydrationStats() {
+    return { queued:this.candidates.length, inFlight:this.active.size, limit:this.maxHydrations };
+  }
+
+  dispose() {
+    if(this.disposed)return;
+    this.disposed=true;
+    this.launchGeneration++;
+    this.cancelLaunch?.();
+    this.cancelLaunch=undefined;
+    this.candidates=[];
+    for(const [chunk,controller] of this.active){controller.abort();chunk.hydrating=false;}
+    this.active.clear();
+    this.chunks=[];
+  }
+
+  private scheduleHydration() {
+    if(this.disposed || this.active.size>=this.maxHydrations || !this.candidates.length) return;
+    const near=this.candidates[0].near;
+    if(this.cancelLaunch){
+      if(!near||this.launchNear)return;
+      this.cancelLaunch();
+    }
+    this.launchNear=near;
+    const generation=++this.launchGeneration;
+    this.cancelLaunch=this.scheduling.launch(()=>{
+      if(this.disposed||generation!==this.launchGeneration)return;
+      this.cancelLaunch=undefined;
+      // Pick using the latest camera position, not the frame that first enqueued the callback.
+      const item=this.candidates.shift();
+      if(!item||this.active.size>=this.maxHydrations)return;
+      const {chunk}=item;
+      const controller=new AbortController();
+      const observe=this.measureHydration;
+      const startedAt=observe ? this.scheduling.now() : 0;
+      const queuedAt=this.candidateSince?.get(chunk) ?? startedAt;
+      this.candidateSince?.delete(chunk);
+      let outcome: "ok" | "failed"="ok";
+      chunk.hydrating=true;
+      this.active.set(chunk,controller);
+      let result:Promise<void>;
+      try {result=Promise.resolve(chunk.hydrate!(controller.signal));}
+      catch(error){result=Promise.reject(error);}
+      void result.then(()=>{
+        if(!controller.signal.aborted){chunk.hydrated=true;this.failures.delete(chunk);}
+      },(error:unknown)=>{
+        outcome="failed";
+        if(controller.signal.aborted)return;
+        const n=(this.failures.get(chunk)?.n??0)+1;
+        this.failures.set(chunk,{n,until:this.scheduling.now()+Math.min(30_000,1250*2**n)});
+        console.warn(`[world] Chunk hydration failed: ${chunk.id}`,error);
+      }).finally(()=>{
+        observe?.(queuedAt,startedAt,this.scheduling.now(),controller.signal.aborted?"aborted":outcome);
+        if(this.active.get(chunk)!==controller)return;
+        this.active.delete(chunk);
+        chunk.hydrating=false;
+        this.scheduleHydration();
+      });
+      this.scheduleHydration();
+    },near);
+  }
 
   register(chunk: StreamChunk) {
+    if(this.disposed)return;
     chunk.state = "culled";
     this.chunks.push(chunk);
   }
@@ -108,61 +211,69 @@ export class WorldStreamer {
     let culled = 0;
     const scale = software ? 0.68 : 1.0;
 
+    const now=this.scheduling.now(), prevMotion=this.motion;
+    let vx=0,vz=0;
+    if(prevMotion){
+      const elapsed=Math.max(.017,(now-prevMotion.at)*.001);
+      const dx=px-prevMotion.x,dz=pz-prevMotion.z;
+      // Reset prediction on debug teleport and skip a huge velocity after a tab switch.
+      if(elapsed<.25&&dx*dx+dz*dz<400){
+        const blend=Math.min(.55,elapsed*10);
+        vx=prevMotion.vx+(dx/elapsed-prevMotion.vx)*blend;
+        vz=prevMotion.vz+(dz/elapsed-prevMotion.vz)*blend;
+      }
+    }
+    this.motion={x:px,z:pz,at:now,vx,vz};
+    const speed=Math.hypot(vx,vz);
+    const look=speed>0?Math.min(2.5,MAX_PREDICTION_M/speed):0;
+    const tx=px+vx*look,tz=pz+vz*look;
+    const candidates: HydrationCandidate[] = [];
+
     for (const c of this.chunks) {
-      const dist = Math.hypot(px - c.cx, pz - c.cz);
+      const dx=px-c.cx,dz=pz-c.cz,dist2=dx*dx+dz*dz;
       const nearThreshold = c.nearDist * scale;
       const lodThreshold = c.lodDist * (software ? 0.85 : 1.0);
-
-      // Stream async chunk assets smoothly on approach (zero loading screen!)
-      if (c.hydrate && !c.hydrated && !c.hydrating && dist < lodThreshold + 80) {
-        c.hydrating = true;
-        void c.hydrate().then(() => {
-          c.hydrated = true;
-          c.hydrating = false;
-        });
+      const prefetch = Math.max(nearThreshold, lodThreshold) + 80;
+      let hydrateEligible=false;
+      if(c.hydrate&&!c.hydrated&&!c.hydrating&&(this.failures.get(c)?.until??0)<=now){
+        const dist=Math.sqrt(dist2);
+        const predicted=Math.hypot(tx-c.cx,tz-c.cz);
+        if(Math.min(dist,predicted)<prefetch){
+          // Favour nearby real geometry, then upcoming chunks in the player's direction.
+          const near=dist<=nearThreshold;
+          const score=Math.min(dist,predicted+18);
+          candidates.push({chunk:c,score,near});
+          hydrateEligible=true;
+          if(this.candidateSince&&!this.candidateSince.has(c))this.candidateSince.set(c,now);
+        }
       }
 
-      if (c.alwaysVisible) {
-        c.state = "near";
-        c.near.visible = true;
-        if (c.lod) c.lod.visible = false;
-        activeNear++;
-        continue;
-      }
+      if(!hydrateEligible)this.candidateSince?.delete(c);
 
       const prev = c.state ?? "culled";
       let next: "near" | "lod" | "culled" = prev;
-
-      if (prev === "near") {
-        if (dist > nearThreshold + this.hysteresis) {
-          next = dist < lodThreshold ? "lod" : "culled";
-        }
+      if(c.alwaysVisible)next="near";
+      else if (prev === "near") {
+        if (!within(dist2,nearThreshold + this.hysteresis)) next = within(dist2,lodThreshold) ? "lod" : "culled";
       } else if (prev === "lod") {
-        if (dist < nearThreshold - this.hysteresis) {
-          next = "near";
-        } else if (dist > lodThreshold + this.hysteresis) {
-          next = "culled";
-        }
+        if (within(dist2,nearThreshold - this.hysteresis)) next = "near";
+        else if (!within(dist2,lodThreshold + this.hysteresis)) next = "culled";
       } else {
-        if (dist < nearThreshold) next = "near";
-        else if (dist < lodThreshold) next = "lod";
+        if (within(dist2,nearThreshold)) next = "near";
+        else if (within(dist2,lodThreshold)) next = "lod";
       }
-
       c.state = next;
-      if (next === "near") {
-        c.near.visible = true;
-        if (c.lod) c.lod.visible = false;
-        activeNear++;
-      } else if (next === "lod") {
-        c.near.visible = !c.lod; // if no separate LOD proxy, keep visible
-        if (c.lod) c.lod.visible = true;
-        activeLod++;
-      } else {
-        c.near.visible = false;
-        if (c.lod) c.lod.visible = false;
-        culled++;
-      }
+      const nearVisible=next==="near"||(next==="lod"&&!c.lod), lodVisible=next==="lod";
+      if(c.near.visible!==nearVisible)c.near.visible=nearVisible;
+      if(c.lod&&c.lod.visible!==lodVisible)c.lod.visible=lodVisible;
+      if(next==="near")activeNear++;
+      else if(next==="lod")activeLod++;
+      else culled++;
     }
+    candidates.sort((a,b)=>Number(b.near)-Number(a.near)||a.score-b.score);
+    this.candidates=candidates;
+    if(!candidates.length&&this.cancelLaunch){this.launchGeneration++;this.cancelLaunch();this.cancelLaunch=undefined;}
+    else this.scheduleHydration();
 
     const { zone, district } = this.getZone(px, py, pz);
     return {

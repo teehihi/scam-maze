@@ -1,3 +1,4 @@
+import { planWestSkyline } from "../world/binhTaySite";
 import { LTT_SOUTH_FRONTAGE, lttSouthCurbX, lttSouthWalkBackX, lttSouthWalkX } from "./lttSouthFrontage";
 import { placeStreetProps, type StreetPropPlacement } from "./streetPropsGlb";
 import { freeSignSpots, placeSidewalkSigns } from "./sidewalkSigns";
@@ -543,19 +544,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
         const z = start + 2.43 + k * 5.15;
         const roadGap = [-76, -96, -147].some((crossing) => Math.abs(z - crossing) < (side === 1 && (crossing === -76 || crossing === -147) ? 13.0 : 2.75));
         if (roadGap) continue;
-        // THE MARKET'S FRONTAGE IS THE STREET, NOT SOMETHING BEHIND IT.
-        //
-        // Chợ Lớn occupies x -25.78..-19.06, z -152..-104. Blocks 2, 3 and 4 have no authored
-        // `strips` entry, so their west side fell through to these generic houses — and those
-        // houses stood between the road and the market as a continuous 12 m wall. From the east
-        // kerb you saw shutters and balconies and nothing else; a probe found 14 028 street
-        // vertices at x -17 and the market's first vertex at -19.06, with only a 2 m gap between.
-        //
-        // A market is not something you walk behind a row of houses to find. Bình Tây fronts
-        // Tháp Mười for 108.6 m. So where the market stands, the houses go: the market becomes the
-        // block face for those 48 m, set back 3 m from its neighbours' line, which is the forecourt
-        // a market actually has. The authored survey strips (blocks 6-10) are untouched — this only
-        // removes generic infill that was never surveyed.
+        // The authored Bình Tây frontage replaces the generic west-side bays.
         if (side === -1 && z > -152 && z < -104) continue;
         house(block, side === 1 ? 5.53 + rng() * 0.46 : -16.04 - rng() * 0.48, z, (j + k * 2 + (side === 1 ? 0 : 3)) % shopNames.length, 4.96 + rng() * 0.12, side, 1 + Math.floor(rng() * 4),
           setbacks && side === 1 && z >= startZ && z <= endZ ? shopSetback : 0);
@@ -601,14 +590,11 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   }
 
   const dressing = new T.Group(); environment.add(dressing);
-  // Keep ONLY west-side background depth blocks well clear of west shophouses (x < -28);
-  // all East-side & North urban districts are cleanly authored in saigonDistricts.ts with zero overlaps!
-  for (let i = 0; i < 12; i++) {
-    const z = -175 + i * 19.5;
-    const x = -29 - (i % 3) * 6;
-    const w = 8 + (i % 3) * 2.5, h = 11 + (i % 4) * 3.5;
-    box(dressing, [x, h * 0.50, z], [w, h, 10], pales[i % pales.length]);
-    plane(dressing, [x + w * 0.5 + 0.04, h * 0.5, z], [10, h], skyline[i % 2], Math.PI / 2);
+  // Distant frontage must also use the authored reservations: these visual-only meshes
+  // have no colliders, so the collision/road audit cannot catch a block growing through a hall.
+  for (const [i, { x, z, width: w, height: h, depth }] of planWestSkyline().entries()) {
+    box(dressing, [x, h * 0.50, z], [w, h, depth], pales[i % pales.length]);
+    plane(dressing, [x + w * 0.5 + 0.04, h * 0.5, z], [depth, h], skyline[i % 2], Math.PI / 2);
   }
   for(let i=0;i<29;i++){
     const z=-159+i*8.2;

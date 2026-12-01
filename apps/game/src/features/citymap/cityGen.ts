@@ -15,7 +15,7 @@ import { retireLttRearFrontage } from "./cityLttRearFrontage";
 //  5. ĐO BẰNG RASTER. Diện tích đi được, số vùng liền mạch, độ phủ POI đều đếm trên lưới 1 m dựng
 //     từ chính hình học này — không cộng đại số các hình chữ nhật (lần đầu cộng ra 72% mái trên
 //     khung 47% đi được, vô nghĩa).
-import { planApartmentClearance, type CityApartmentClearance } from "./cityApartmentClearance";
+import { planApartmentClearance, surveyApartmentParcel, type CityApartmentClearance } from "./cityApartmentClearance";
 import { AUTHORED_LOT_RESERVATIONS } from "./cityAuthoredSiteBounds";
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
 import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M } from "./roadSpec.ts";
@@ -444,14 +444,22 @@ export interface CityGenOptions {
   reserveVinfastShowroom?: boolean;
   /** Use the shared clearance-aware plan for generated parcels in the expanded playable map. */
   urbanStandardization?: boolean;
-  /** Retire the duplicate frontage behind the native Lý Thái Tổ south row. */
+  /** Retire the one duplicate frontage behind the native Lý Thái Tổ south row. */
   lttSouthSetback?: boolean;
+  onPhase?: (label: string, elapsedMs: number) => void;
 }
 
 export function generateCity(seedOverride?: string, options: CityGenOptions = {}): City {
   const realWorldOn = options.realWorld !== false;
   const protectedSolidRects = options.protectedSolidRects ?? [];
+  let phaseStart = options.onPhase ? performance.now() : 0;
+  const phase = options.onPhase ? (label: string) => {
+    const now = performance.now();
+    options.onPhase?.(label, now - phaseStart);
+    phaseStart = now;
+  } : undefined;
   const strictRoads=options.urbanStandardization===true;
+  const authoredLots = strictRoads && realWorldOn ? AUTHORED_LOT_RESERVATIONS : [];
   const random = rng(seedOverride ?? PLAN.seed);
   const frame: CityRect = PLAN.frame;
   const compression = PLAN.compression;
@@ -528,7 +536,11 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   const roadCell = 1;
   const roadNX = Math.ceil((frame.x1 - frame.x0) / roadCell);
   const roadNZ = Math.ceil((frame.z1 - frame.z0) / roadCell);
-  const road = new Uint8Array(roadNX * roadNZ);
+  // A nonzero palette entry is both the occupancy bit and the diagnostic road owner.
+  // Repainting the same cells no longer allocates strings or updates a hash table per sample.
+  const road = new Uint32Array(roadNX * roadNZ);
+  const roadLabels = [""];
+  const labelIds = new Map<string, number>();
   const paintRoad = (st: CityStreet) => {
     const [ax, az] = st.points[0];
     const [bx, bz] = st.points[st.points.length - 1];
@@ -537,6 +549,9 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     const ux = (bx - ax) / len;
     const uz = (bz - az) / len;
     const half = Math.max(0.6, st.widthM / 2 - 0.15);
+    const label = `${st.name}/${st.klass}/w${st.widthM.toFixed(0)}`;
+    const owner = labelIds.get(label) ?? roadLabels.length;
+    if (owner === roadLabels.length) { roadLabels.push(label); labelIds.set(label,owner); }
     const steps = Math.ceil(len / (roadCell * 0.5));
     for (let i = 0; i <= steps; i += 1) {
       const t = (i / steps) * len;
@@ -554,14 +569,12 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
           const perp = Math.abs((px - ax) * -uz + (pz - az) * ux);
           const along = (px - ax) * ux + (pz - az) * uz;
           if (perp <= half && along >= -half && along <= len + half) {
-            road[jj * roadNX + ii] = 1;
-            roadOwner.set(jj * roadNX + ii, `${st.name}/${st.klass}/w${st.widthM.toFixed(0)}`);
+            road[jj * roadNX + ii] = owner;
           }
         }
       }
     }
   };
-  const roadOwner = new Map<number, string>();
   const onRoad = (r: CityRect, ownerOut?: string[]) => {
     const i0 = Math.max(0, Math.floor((r.x0 - frame.x0) / roadCell));
     const i1 = Math.min(roadNX - 1, Math.floor((r.x1 - frame.x0) / roadCell));
@@ -570,9 +583,11 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     let hit = false;
     for (let ii = i0; ii <= i1; ii += 1) {
       for (let jj = j0; jj <= j1; jj += 1) {
-        if (!road[jj * roadNX + ii]) continue;
+        const owner = road[jj * roadNX + ii];
+        if (!owner) continue;
+        if (!ownerOut) return true;
         hit = true;
-        if (ownerOut) ownerOut.push(roadOwner.get(jj * roadNX + ii) ?? "?");
+        ownerOut.push(roadLabels[owner]);
       }
     }
     return hit;
@@ -893,6 +908,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   core.z0 = core.z + coreFoot.fz0;
   core.z1 = core.z + coreFoot.fz1;
 
+  phase?.("Planned street geometry");
   // --- 3. Khối, hẻm, và mặt phố rải TỪ ĐƯỜNG RA -----------------------------------------------
   // Đổi hướng: trước đây nhà được rải từ chu vi khối vào, nên chỗ nào lưới khối không phủ tới là
   // một dải chết (đo được 48% mặt tiền trống, có đoạn 1,1 km không nhà). Giờ thứ tự ngược lại:
@@ -955,7 +971,8 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   /** Số lô bị bỏ vì rơi vào đất của map thật (đất đó đã có phố thật dựng sẵn). */
   let rejectedRealWorld = 0;
   let urbanRoadPlan:UrbanStreetPlan|undefined;
-  const parcelClear=(r:CityRect)=>!urbanRoadPlan?.clearance(r)&&(!strictRoads||!AUTHORED_LOT_RESERVATIONS.some(site=>overlaps(r,site)));
+  const hitsAuthoredLot = (r:CityRect) => authoredLots.some(site=>overlaps(r,site));
+  const parcelClear=(r:CityRect)=>!urbanRoadPlan?.clearance(r)&&!hitsAuthoredLot(r);
   const fitPlannedFootprint=(b:Omit<CityBuilding,"id">):CityRect|null=>{
     if(!urbanRoadPlan || b.anchor || b.walkable || b.kind==="bridge")return b;
     if(parcelClear(b))return b;
@@ -986,6 +1003,16 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     // sông được phép (mặt cầu là hình học riêng, không phải toà).
     if (realWorldOn && b.kind !== "bridge" && rectHitsRealWorld(b, REAL_WORLD_BUILD_MARGIN_M)) {
       rejectedRealWorld += 1;
+      return null;
+    }
+    // Venues and parks do not use the ordinary frontage fitter. Reject elevated
+    // venue footprints on public paving and keep even walkable turf out of an
+    // authored lot. The surface compositor clips public paving off park edges.
+    // The room is a protected spawn anchor; its surveyed route owns the seam
+    // there, so keep its exact asphalt/core checks rather than moving spawn.
+    if ((b.anchor && b.anchor !== "room" && !b.walkable && !parcelClear(b)) ||
+        (b.walkable && hitsAuthoredLot(b))) {
+      rejectedRoad += 1;
       return null;
     }
     const footprint=fitPlannedFootprint(b);
@@ -1277,7 +1304,11 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   // water or hand-built solids. The same canonical streets then drive asphalt, sidewalks, collision,
   // and the shared traffic graph.
   const authoringRoads=new Set([D32_EAST_LINK_ID,"st-x-0","st-x-120","st-x-267","st-z-9","st-z-163"]);
-  const roadBlockers=[...water,...protectedSolidRects,...(strictRoads&&realWorldOn?[...REAL_WORLD_RECTS,...AUTHORED_LOT_RESERVATIONS]:[])];
+  const apartmentSite = strictRoads && realWorldOn && options.apartmentClearance
+    ? surveyApartmentParcel(streets, [...water, ...protectedSolidRects, ...coreReservations], rectIntersectsStreetAsphalt)?.parcel
+    : undefined;
+  const roadBlockers=[...water,...protectedSolidRects,...(strictRoads&&realWorldOn?REAL_WORLD_RECTS:[]),
+    ...authoredLots,...(apartmentSite?[apartmentSite]:[])];
   const repairedRoadEnds=connectRoadNetwork(streets,roadBlockers,{
     frame,pinnedStarts:new Set([D32_EAST_LINK_ID]),strictClearance:strictRoads,pinnedStreets:strictRoads?authoringRoads:undefined,
   });
@@ -1285,6 +1316,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   const topologyOpts={frame,authored:realWorldOn?REAL_WORLD_RECTS:[]};
   if(strictRoads)urbanRoadPlan=buildUrbanStreetPlan(streets,topologyOpts);
 
+  phase?.("Blocks, alley and endpoint preparation");
   // (b) Mặt phố: rải lô từ từng bên của từng tuyến đường
   const mouthHit = (r: CityRect) => mouths.some((mm) => overlaps(mm.rect, r));
   const streetPhase: Record<string, { tried: number; placed: number; mouth: number; water: number }> = {};
@@ -1393,6 +1425,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   }
 
   const rejectedBeforeInterior = rejectedOverlap;
+  phase?.("Streetfront buildings");
   // (c) Ruột khối: hẻm xuyên, dãy nhà quay ra hẻm, sân chung có hẻm cụt dẫn vào
   for (const block of blocks) {
     const klass = districts.find((d) => d.id === block.district)?.klass ?? "residential";
@@ -1440,6 +1473,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
 
+  phase?.("Courtyard and block infill");
   // --- 4. Mốc thật: tháp, chợ, công viên, công trường --------------------------------------------
   const clearArea = (rect: CityRect, keepStreetWall = false) => {
     for (let i = buildings.length - 1; i >= 0; i -= 1) {
@@ -1476,7 +1510,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   /** Mốc thật đã dựng được toà; mốc nào không dựng được thì ghi tên (cổng kiểm toán đòi 9/9). */
   let anchorsPlaced = 0;
   const anchorsMissing: string[] = [];
-  const offRoad = (rect: CityRect): CityRect => {
+  const offRoad = (rect: CityRect, preserveSpawn = false): CityRect => {
     const w = rect.x1 - rect.x0;
     const d = rect.z1 - rect.z0;
     const cx0 = (rect.x0 + rect.x1) / 2;
@@ -1487,7 +1521,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
         const cand = { x0: cx0 + sx * r - w / 2, x1: cx0 + sx * r + w / 2, z0: cz0 + sz * r - d / 2, z1: cz0 + sz * r + d / 2 };
         const grown = inflate(cand, 0.8);
         if (grown.x0 < frame.x0 + 2 || grown.x1 > frame.x1 - 2 || grown.z0 < frame.z0 + 2 || grown.z1 > frame.z1 - 2) continue;
-        if (onRoad(grown)) continue;
+        if (onRoad(grown) || (!preserveSpawn && !parcelClear(cand))) continue;
         if (water.some((wt) => overlaps(grown, wt))) continue;
         if (coreReservations.some((reserved) => overlaps(grown, reserved))) continue;
         if (protectedSolidRects.some((solid) => overlaps(grown, solid))) continue;
@@ -1543,6 +1577,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
           ...buildings.filter((building) => Boolean(building.anchor) || building.on === "street"),
           ...coreReservations,
           ...protectedSolidRects,
+          ...authoredLots,
         ];
         let available = [piece];
         for (const obstacle of obstacles) {
@@ -1602,7 +1637,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
         const parts = blocks
           .map((k) => ({ x0: Math.max(src.x0, k.x0), x1: Math.min(src.x1, k.x1), z0: Math.max(src.z0, k.z0), z1: Math.min(src.z1, k.z1) }))
           .filter((q) => {
-            if (q.x1 - q.x0 <= 7 || q.z1 - q.z0 <= 7 || onRoad(inflate(q, 1))) return false;
+            if (q.x1 - q.x0 <= 7 || q.z1 - q.z0 <= 7 || onRoad(inflate(q, 1)) || !parcelClear(q)) return false;
             const clearance = inflate(q, 1.6);
             return !coreReservations.some((reserved) => overlaps(clearance, reserved)) &&
               !protectedSolidRects.some((solid) => overlaps(clearance, solid));
@@ -1641,7 +1676,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     let footprint: CityRect = { x0: anchor.x - half, x1: anchor.x + half, z0: anchor.z - half, z1: anchor.z + half };
     clearArea(inflate(footprint, 2.2));
     if (anchor.kind === "home" || anchor.id === "room") {
-      footprint = offRoad(footprint);
+      footprint = offRoad(footprint, anchor.id === "room");
       clearArea(inflate(footprint, 1.0));
       roomCenter = { x: (footprint.x0 + footprint.x1) / 2, z: (footprint.z0 + footprint.z1) / 2 };
     }
@@ -1649,7 +1684,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     // Toà mốc không bao giờ được lặng lẽ biến mất: nếu lô vẫn đè lòng đường thì thu nhỏ dần, chứ
     // không bỏ. Sáu trong chín mốc (Bitexco, Bến Thành, Bình Tây, An Đông, hai ga metro) từng
     // không có toà nào trên bản đồ mà không cổng nào bắt được.
-    let placedRect = offRoad(footprint);
+    let placedRect = offRoad(footprint, anchor.id === "room");
     let towerOk = false;
     for (let shrink = 0; shrink < 5 && !towerOk; shrink += 1) {
       const cxr = (placedRect.x0 + placedRect.x1) / 2;
@@ -1661,7 +1696,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
         z0: czr - ((placedRect.z1 - placedRect.z0) / 2) * k,
         z1: czr + ((placedRect.z1 - placedRect.z0) / 2) * k,
       };
-      const fitted = shrink === 0 ? placedRect : offRoad(tryRect);
+      const fitted = shrink === 0 ? placedRect : offRoad(tryRect, anchor.id === "room");
       clearArea(inflate(fitted, 1.2), true);
       if (addBuilding({ district: ward, ...fitted, floors, heightM: anchor.heightM || 12, kind: anchor.kind, facing: "n", on: "anchor", anchor: anchor.id })) {
         placedRect = fitted;
@@ -1684,6 +1719,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     });
   }
 
+  phase?.("Landmarks");
   // --- 5. Địa điểm có cốt truyện ----------------------------------------------------------------
   const walkableAt = (x: number, z: number) => {
     if (x < frame.x0 + 1 || x > frame.x1 - 1 || z < frame.z0 + 1 || z > frame.z1 - 1) return false;
@@ -1755,11 +1791,15 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   // đi được gần nhất, và GHI LẠI số lần phải đục để không giấu lỗi hình học.
   let connectionRepairs = 0;
 
+  // Reuse the work buffers across retries; only the newly rasterized occupancy changes.
+  let componentsBuffer: Int32Array | undefined;
+  let queueBuffer: Int32Array | undefined;
+  let parentBuffer: Int32Array | undefined;
   for (let pass = 0; pass < 4; pass += 1) {
     const grid = rasterize({ frame, water, buildings, decks });
     const { nx: gx, nz: gz, cells: gc } = grid;
-    const comp = new Int32Array(gx * gz).fill(-1);
-    const queue = new Int32Array(gx * gz);
+    const comp = (componentsBuffer ??= new Int32Array(gx * gz)).fill(-1);
+    const queue = (queueBuffer ??= new Int32Array(gx * gz));
     let mainId = -1;
     let mainSize = 0;
     let comps = 0;
@@ -1775,11 +1815,11 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
         const cur = queue[head++];
         size += 1;
         const i = cur % gx;
-        const j = (cur - i) / gx;
+        // Row range checks avoid division in the inner flood-fill loop.
         if (i > 0 && gc[cur - 1] === 0 && comp[cur - 1] < 0) { comp[cur - 1] = id; queue[tail++] = cur - 1; }
         if (i < gx - 1 && gc[cur + 1] === 0 && comp[cur + 1] < 0) { comp[cur + 1] = id; queue[tail++] = cur + 1; }
-        if (j > 0 && gc[cur - gx] === 0 && comp[cur - gx] < 0) { comp[cur - gx] = id; queue[tail++] = cur - gx; }
-        if (j < gz - 1 && gc[cur + gx] === 0 && comp[cur + gx] < 0) { comp[cur + gx] = id; queue[tail++] = cur + gx; }
+        if (cur >= gx && gc[cur - gx] === 0 && comp[cur - gx] < 0) { comp[cur - gx] = id; queue[tail++] = cur - gx; }
+        if (cur < gc.length - gx && gc[cur + gx] === 0 && comp[cur + gx] < 0) { comp[cur + gx] = id; queue[tail++] = cur + gx; }
       }
       if (size > mainSize) {
         mainSize = size;
@@ -1799,33 +1839,30 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
       const j1 = Math.min(gz - 1, Math.floor((b.z1 - frame.z0) / grid.step));
       for (let j = j0; j <= j1; j += 1) for (let i = i0; i <= i1; i += 1) wallOfStreet[j * gx + i] = 1;
     }
-    const runBfs = (avoidStreet: boolean) => {
-      const parent = new Int32Array(gx * gz).fill(-2);
-      let head = 0;
-      let tail = 0;
-      for (let k = 0; k < gc.length; k += 1) {
-        if (comp[k] === mainId) {
-          parent[k] = -1;
-          queue[tail++] = k;
-        }
-      }
-      const pockets: number[] = [];
-      while (head < tail) {
-        const cur = queue[head++];
-        const i = cur % gx;
-        const j = (cur - i) / gx;
-        for (const n of [i > 0 ? cur - 1 : -1, i < gx - 1 ? cur + 1 : -1, j > 0 ? cur - gx : -1, j < gz - 1 ? cur + gx : -1]) {
-          if (n < 0 || parent[n] !== -2) continue;
-          if (avoidStreet && gc[n] !== 0 && wallOfStreet[n]) continue;
-          parent[n] = cur;
-          if (comp[n] >= 0 && comp[n] !== mainId) pockets.push(n);
-          queue[tail++] = n;
-        }
-      }
-      return { parent, pockets };
+    const parent = (parentBuffer ??= new Int32Array(gx * gz)).fill(-2);
+    let head = 0;
+    let tail = 0;
+    for (let k = 0; k < gc.length; k += 1) {
+      if (comp[k] !== mainId) continue;
+      parent[k] = -1;
+      queue[tail++] = k;
+    }
+    const pocketCells: number[] = [];
+    // Keep the previous left/right/up/down tie-break order without allocating a neighbor array
+    // for each of the millions of visits. The later cut scoring still favors non-frontage walls.
+    const visit = (n:number, cur:number) => {
+      if (parent[n] !== -2) return;
+      parent[n] = cur;
+      if (comp[n] >= 0 && comp[n] !== mainId) pocketCells.push(n);
+      queue[tail++] = n;
     };
-    // Một lượt BFS; việc "tránh tường mặt phố" do bước chọn đoạn đục bên dưới lo (rẻ hơn 2×BFS).
-    let { parent, pockets: pocketCells } = runBfs(false);
+    while (head < tail) {
+      const cur = queue[head++], i = cur % gx;
+      if (i > 0) visit(cur-1,cur);
+      if (i < gx-1) visit(cur+1,cur);
+      if (cur >= gx) visit(cur-gx,cur);
+      if (cur < gc.length-gx) visit(cur+gx,cur);
+    }
     if (!pocketCells.length) break;
     // Đường BFS chạy XUYÊN vật thể nên nó có thể chạy dọc bên trong cả dãy nhà và xoá sạch dãy đó.
     // Chỉ đục đúng một đoạn tường mỏng nhất trên đường: tách path thành các đoạn đặc/trống, chọn
@@ -1860,10 +1897,17 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
         const x = frame.x0 + (i + 0.5) * grid.step;
         const z = frame.z0 + (j + 0.5) * grid.step;
         const probe: CityRect = { x0: x - 1.2, x1: x + 1.2, z0: z - 1.2, z1: z + 1.2 };
-        for (const b of buildings) {
-          if (!overlaps(b, probe) || b.anchor || b.walkable) continue;
-          doomed.add(b.id);
-          if (b.poi) doomed.add(b.poi);
+        for(let ix=Math.floor(probe.x0/occCell);ix<=Math.floor(probe.x1/occCell);ix++){
+          for(let iz=Math.floor(probe.z0/occCell);iz<=Math.floor(probe.z1/occCell);iz++){
+            const neighbors=occ.get(occKey(ix,iz));
+            if(!neighbors)continue;
+            for(const rect of neighbors){
+              const b=rect as Partial<CityBuilding> & CityRect;
+              if(!b.id || b.anchor || b.walkable || !overlaps(b,probe))continue;
+              doomed.add(b.id);
+              if(b.poi)doomed.add(b.poi);
+            }
+          }
         }
       }
     }
@@ -1962,6 +2006,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
 
+  phase?.("Point of interest and access repair");
   // --- 6. Vật thể vỉa hè + sân chung -----------------------------------------------------------
   let props: CityProp[] = [];
   const buildingGrid = buildRectIndex(buildings, 24);
@@ -2234,6 +2279,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
 
+  phase?.("Street props");
   const clearanceModel = { buildings, streets, pois, props, blocks };
   const apartmentClearance = realWorldOn && options.apartmentClearance
     ? planApartmentClearance(clearanceModel, [...protectedSolidRects, ...coreReservations, ...water], rectIntersectsStreetAsphalt)
@@ -2274,9 +2320,11 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     });
   }
 
+  phase?.("Site protections");
+  const lttSouthSetback=realWorldOn && options.lttSouthSetback === true;
+  if(lttSouthSetback) ({buildings,pois}=retireLttRearFrontage(buildings,pois));
+
   // --- 7. Đo bằng raster -----------------------------------------------------------------------
-  const lttSouthSetback = realWorldOn && options.lttSouthSetback === true;
-  if (lttSouthSetback) ({ buildings, pois } = retireLttRearFrontage(buildings, pois));
   const walk = rasterize({ frame, water, buildings, decks });
   // Bất biến cuối: điểm POI phải đứng được theo CẢ HAI cách đo — hình học chính xác (không nằm trong
   // hình chữ nhật toà nào) và lưới 0,5 m của engine. POI được nắn lúc đặt, nhưng lô mọc sau vẫn đè
@@ -2312,7 +2360,9 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
       }
     }
   }
+  phase?.("Raster and final POI placement");
   const stats = measure(walk, { frame, districts, buildings, streets, pois, blocks, water, anchors }, start);
+  phase?.("Walkability and frontage statistics");
   stats.rejectedOverlap = rejectedOverlap;
   stats.connectionRepairs = connectionRepairs;
   stats.rejectedStreetPhase = rejectedBeforeInterior;
@@ -2406,7 +2456,7 @@ function rasterize(city: { frame: CityRect; water: Array<CityRect>; buildings: C
     const i1 = Math.min(nx, Math.ceil((r.x1 - f.x0) / step - 0.5));
     const j0 = Math.max(0, Math.ceil((r.z0 - f.z0) / step - 0.5));
     const j1 = Math.min(nz, Math.ceil((r.z1 - f.z0) / step - 0.5));
-    for (let j = j0; j < j1; j += 1) for (let i = i0; i < i1; i += 1) cells[j * nx + i] = value;
+    if (i1 > i0) for (let j = j0; j < j1; j += 1) cells.fill(value, j * nx + i0, j * nx + i1);
   };
   for (const w of city.water) paint(w, 2);
   for (const b of city.buildings) if (!b.walkable) paint(b, 1);

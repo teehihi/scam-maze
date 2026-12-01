@@ -7,9 +7,10 @@ import {
 } from "../chapters/chapterSession";
 import { ACTIVE_SCENARIO } from "../narrative/activeScenario";
 import { createLocalStorageSaveSource, type SaveGameSource, type SavedGame } from "../saves/saveGame";
-import { fetchAssetBytes, isAbortError, type FetchLike } from "./assetFetcher";
+import { fetchAssetProbe, isAbortError, type FetchLike } from "./assetFetcher";
 import { verifyAsset } from "./assetVerification";
 import { probeWebGL2, type CapabilityResult } from "./deviceCapabilities";
+import { waitForLoadingPaint } from "./loadingTaskBoundary";
 import { AssetLoadError, createLoadingError, type LoadingError } from "./loadingErrors";
 
 /**
@@ -63,6 +64,9 @@ export interface ChapterLoaderDeps {
   fetchImpl: FetchLike;
   saveSource: SaveGameSource;
   probeDevice: () => CapabilityResult;
+  /** The actual room renderer handles initialization; do not allocate a second GPU context to probe it. */
+  probeRoomDevice?: () => CapabilityResult;
+  yieldToPaint?: (signal: AbortSignal) => Promise<void>;
   getChapter: (chapterId: string) => ChapterDefinition | undefined;
   /** Abort and report "stalled" if no bytes arrive for this long. */
   stallTimeoutMs: number;
@@ -75,6 +79,9 @@ export function createDefaultLoaderDeps(): ChapterLoaderDeps {
     fetchImpl: (url, init) => fetch(url, init),
     saveSource: createLocalStorageSaveSource(),
     probeDevice: probeWebGL2,
+    probeRoomDevice: () => typeof window !== "undefined" && window.WebGL2RenderingContext
+      ? { ok: true } : { ok: false, code: "unsupported-device", detail: "WebGL2RenderingContext is not available." },
+    yieldToPaint: waitForLoadingPaint,
     getChapter: defaultGetChapter,
     stallTimeoutMs: DEFAULT_STALL_TIMEOUT_MS,
   };
@@ -117,28 +124,22 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
   let snapshot: ChapterLoadSnapshot = INITIAL_SNAPSHOT;
   const listeners = new Set<() => void>();
   const abortController = new AbortController();
+  const assetRequests = new Set<AbortController>();
+  const watchdogCleanups = new Set<() => void>();
+  const abortAttempt = () => {
+    for (const clear of watchdogCleanups) clear();
+    watchdogCleanups.clear();
+    abortController.abort();
+    for (const request of assetRequests) request.abort(abortController.signal.reason);
+    assetRequests.clear();
+  };
   let started = false;
   let cancelled = false;
-  let stalled = false;
-  let stallTimer: ReturnType<typeof setTimeout> | null = null;
 
   const update = (patch: Partial<ChapterLoadSnapshot>) => {
     if (cancelled) return;
     snapshot = { ...snapshot, ...patch };
     listeners.forEach((listener) => listener());
-  };
-
-  const clearStallTimer = () => {
-    if (stallTimer !== null) clearTimeout(stallTimer);
-    stallTimer = null;
-  };
-
-  const armStallTimer = () => {
-    clearStallTimer();
-    stallTimer = setTimeout(() => {
-      stalled = true;
-      abortController.abort();
-    }, deps.stallTimeoutMs);
   };
 
   const fail = (error: LoadingError): never => {
@@ -177,48 +178,77 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
       });
     };
 
-    // Set as soon as a required asset fails (error or stall). After that, downloads still settling
-    // must not publish again, or they would overwrite the "error" stage with "loading-assets".
-    let failed = false;
+    const order = assets.map((_,i)=>i).sort((a,b)=>Number(assets[a].optional===true)-Number(assets[b].optional===true));
+    let failed = false, next = 0, lastPublish = 0;
+    const loadOne = async (index: number) => {
+      const asset = assets[index];
+      const request = new AbortController();
+      assetRequests.add(request);
+      const abort = () => request.abort(abortController.signal.reason);
+      abortController.signal.addEventListener("abort",abort,{once:true});
+      let lastActivity = Date.now();
+      let timer: ReturnType<typeof setTimeout>;
+      const watchdog = () => {
+        const remaining = deps.stallTimeoutMs - (Date.now()-lastActivity);
+        if (remaining > 0) timer = setTimeout(watchdog,remaining);
+        else request.abort(new AssetLoadError("stalled", `No data for ${asset.url} for ${deps.stallTimeoutMs/1000} s.`));
+      };
+      timer = setTimeout(watchdog,deps.stallTimeoutMs);
+      const clearWatchdog = () => clearTimeout(timer);
+      watchdogCleanups.add(clearWatchdog);
+      let release = () => {};
+      const cancelledRequest = new Promise<never>((_,reject)=>{
+        const rejectAbort = () => reject(request.signal.reason);
+        request.signal.addEventListener("abort",rejectAbort,{once:true});
+        release = () => request.signal.removeEventListener("abort",rejectAbort);
+      });
 
-    publish();
-    armStallTimer();
-
-    await Promise.all(
-      assets.map(async (asset, index) => {
-        const optional = asset.optional === true;
-        try {
-          const buffer = await fetchAssetBytes(asset.url, {
-            fetchImpl: deps.fetchImpl,
-            signal: abortController.signal,
-            onProgress: ({ loadedBytes, totalBytes }) => {
-              if (failed) return;
-              loaded[index] = loadedBytes;
-              totals[index] = totalBytes;
-              armStallTimer();
-              publish();
+      try {
+        const { prefix, byteLength } = await Promise.race([
+          cancelledRequest,
+          fetchAssetProbe(asset.url,asset.kind,{
+            fetchImpl:deps.fetchImpl,
+            signal:request.signal,
+            onProgress:({loadedBytes,totalBytes})=>{
+              if (failed || cancelled || request.signal.aborted) return;
+              const previousTotal=totals[index];
+              if (previousTotal===undefined || loadedBytes>loaded[index]) lastActivity=Date.now();
+              loaded[index]=loadedBytes;
+              totals[index]=totalBytes;
+              // Keep headers, first bytes and file completion responsive; coalesce streamed chunks.
+              if (previousTotal!==totalBytes || (loadedBytes>0 && (lastPublish===0 || Date.now()-lastPublish>=64))) {
+                if (loadedBytes>0) lastPublish=Date.now();
+                publish();
+              }
             },
-          });
-          const verification = verifyAsset(asset.kind, buffer);
-          if (!verification.ok) {
-            throw new AssetLoadError("asset-invalid", `${asset.url}: ${verification.reason}`);
-          }
-        } catch (error) {
-          if (!optional) {
-            failed = true;
-            throw error;
-          }
-          if (failed) return;
-          // Skip a failed optional asset silently (Req 9.12, 8.5): count only the bytes received,
-          // so the byte-based progress can still reach 1.
-          totals[index] = loaded[index];
+          }),
+        ]);
+        if (failed || cancelled) return;
+        const verification = verifyAsset(asset.kind,prefix,byteLength);
+        if (!verification.ok) throw new AssetLoadError("asset-invalid",`${asset.url}: ${verification.reason}`);
+      } catch (error) {
+        if (failed || cancelled) return;
+        if (!asset.optional) {
+          failed = true;
+          throw error;
         }
-        if (failed) return;
+        totals[index] = loaded[index];
+      } finally {
+        clearWatchdog();
+        watchdogCleanups.delete(clearWatchdog);
+        release();
+        abortController.signal.removeEventListener("abort",abort);
+      }
+      if (!failed && !cancelled) {
         done[index] = true;
         publish();
-      }),
-    );
-    clearStallTimer();
+      }
+    };
+
+    publish();
+    await Promise.all(Array.from({length:Math.min(3,assets.length)},async ()=>{
+      while (next < order.length && !failed && !cancelled) await loadOne(order[next++]);
+    }));
   };
 
   const run = async () => {
@@ -226,6 +256,8 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
       let chapter: ChapterDefinition;
       let save: SavedGame | null = null;
 
+      if (deps.yieldToPaint) await deps.yieldToPaint(abortController.signal);
+      if (cancelled) return;
       if (request.kind === "continue") {
         ({ chapter, save } = resolveSave());
       } else {
@@ -239,14 +271,17 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
       update({ chapter: summarize(chapter), filesTotal: roomEntry ? 0 : chapter.assets.length });
 
       update({ stage: "checking-device" });
-      const capability = deps.probeDevice();
+      const capability = roomEntry && deps.probeRoomDevice ? deps.probeRoomDevice() : deps.probeDevice();
       if (!capability.ok) fail(createLoadingError(capability.code, capability.detail));
 
       if (!roomEntry) await loadAssets(chapter);
+      if (cancelled) return;
 
       let session: ChapterSession;
       if (save) {
         update({ stage: "validating-save", currentAssetText: null, currentAssetId: null });
+        if (deps.yieldToPaint) await deps.yieldToPaint(abortController.signal);
+        if (cancelled) return;
         const restored = restoreChapterSession(chapter, save);
         if (!restored.ok) fail(createLoadingError("invalid-save", restored.reason));
         session = (restored as { ok: true; session: ChapterSession }).session;
@@ -262,15 +297,12 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
 
       update({ stage: "ready", session });
     } catch (error) {
-      clearStallTimer();
       if (cancelled) return;
       // Stop any downloads still running in parallel with the one that failed.
-      abortController.abort();
+      abortAttempt();
       let loadingError: LoadingError;
       if (error instanceof StageFailure) {
         loadingError = error.loadingError;
-      } else if (stalled) {
-        loadingError = createLoadingError("stalled", `No data received for ${deps.stallTimeoutMs / 1000} s.`);
       } else if (error instanceof AssetLoadError) {
         loadingError = createLoadingError(error.code, error.message);
       } else if (isAbortError(error)) {
@@ -296,8 +328,7 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
     cancel() {
       if (cancelled) return;
       cancelled = true;
-      clearStallTimer();
-      abortController.abort();
+      abortAttempt();
       listeners.clear();
     },
   };

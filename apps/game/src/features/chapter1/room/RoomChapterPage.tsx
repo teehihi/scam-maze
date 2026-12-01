@@ -74,7 +74,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const [entryError, setEntryError] = useState<LoadingError | null>(null);
   const [entryAttempt, setEntryAttempt] = useState(0);
   const { t: tLoading } = useTranslation("loading");
-  const [introFinished, setIntroFinished] = useState(false);
+  const resumingActiveCheckpoint = session.origin === "saved-game" && session.restored?.state.status === "playing";
+  const [introFinished, setIntroFinished] = useState(resumingActiveCheckpoint);
   const finishIntro = useCallback(() => setIntroFinished(true), []);
   const [roomUI, setRoomUI] = useState<RoomUI | null>(null);
   const [paused, setPaused] = useState(false);
@@ -160,6 +161,13 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   }, [entryCurtain, soundOn, engineReady]);
 
   const playing = !entryCurtain && readyToPlay && !!roomUI?.started && !roomUI.ended;
+  const resumedControls = useRef<RoomEngine | null>(null);
+  useEffect(() => {
+    if (!resumingActiveCheckpoint || !playing || !roomEngine || resumedControls.current === roomEngine) return;
+    resumedControls.current = roomEngine;
+    if (!bridge.overlayOpen()) roomEngine.resumeCheckpointControls();
+  }, [bridge, resumingActiveCheckpoint, playing, roomEngine]);
+
 
   useEffect(() => {
     if (!roomStarted || outsidePose || paused) return;

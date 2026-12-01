@@ -7,7 +7,8 @@ import { addCityWildlife } from "./cityWildlife";
 import { worldDogCollision } from "./dogStaticCollision";
 import { protectBitexcoJunction } from "./bitexcoJunction";
 import { installSaigonDaySky } from "./saigonDaySky";
-import { generateCity } from "./cityGen";
+import { buildSaigonLayout } from "./cityLayoutData";
+import { prepareSaigonLayout, type PreparedSaigonCity } from "./cityLayoutWorker";
 import { mountCityExtraLots } from "./cityExtraLots";
 import { mountCityResidence } from "./cityResidence";
 import { createResidenceStreaming, mountResidenceSkyline } from "./cityResidenceStreaming";
@@ -53,6 +54,22 @@ export interface SaigonCityOptions {
   deferAmbient?: boolean;
   wildlife?: boolean;
   onCoreError?: (error: unknown) => void;
+  preparedCity?: PreparedSaigonCity;
+}
+
+function captureAuthoredLayoutSolids(engine: OpenWorldEngine, physical = false) {
+  return [
+      ...engine.boardingHouse.solidsGround,
+      ...engine.boardingHouse.solidsUpper,
+      ...(physical ? engine.street.solids : engine.street.layoutSolids),
+      ...engine.districts.solids,
+    ]
+      .filter((solid) => solid.x1 - solid.x0 >= 3.5 && solid.z1 - solid.z0 >= 3.5)
+      .map(({ x0, x1, z0, z1 }) => ({ x0, x1, z0, z1 }));
+}
+
+export function prepareSaigonCityLayout(engine: OpenWorldEngine, signal?: AbortSignal) {
+  return prepareSaigonLayout(captureAuthoredLayoutSolids(engine), { signal });
 }
 
 /** Add the same expansion to the preview or to Chapter 1's existing external room engine.
@@ -104,6 +121,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   // Own this per WebGL context/mount. Never hold a staged GLB across route disposal.
   const geometryWarmup = createCityGeometryWarmup(engine.renderer);
   const assetReveal = createCityAssetReveal({
+    contextLost: () => engine.renderer.getContext().isContextLost(),
     texture: texture => engine.renderer.initTexture(texture),
     geometry: geometryWarmup.upload,
     programs: object => engine.warmStreamedPrograms(object),
@@ -158,18 +176,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     // The nine walkable bounds do not include every hand-built solid. Feed actual engine
     // colliders into generation as well as road rendering so no procedural building is placed
     // over an existing district façade, street solid, or the boarding house.
-    const stableRects = (streetRects: typeof engine.street.solids) => [
-      ...engine.boardingHouse.solidsGround,
-      ...engine.boardingHouse.solidsUpper,
-      ...streetRects,
-      ...engine.districts.solids,
-    ].filter((solid) => solid.x1 - solid.x0 >= 3.5 && solid.z1 - solid.z0 >= 3.5)
-      .map(({ x0, x1, z0, z1 }) => ({ x0, x1, z0, z1 }));
-    const city = generateCity(undefined, {
-      realWorld: true, protectedSolidRects: stableRects(engine.street.layoutSolids),
-      apartmentClearance: true, reserveVinfastShowroom: true, urbanStandardization: true, lttSouthSetback: true,
-    });
-    const mapSolidRects = stableRects(engine.street.solids);
+    const city = options.preparedCity?.city ?? buildSaigonLayout(captureAuthoredLayoutSolids(engine));
+    // Only generation uses the original reservations. Rendering/traffic use current physical façades.
+    const mapSolidRects = captureAuthoredLayoutSolids(engine, true);
     const coreEnabled = Boolean(city.core.streetId && options.attachCore !== false);
     // Share map colliders with road rendering too, plus the attached core houses from their
     // canonical lot plan. CityGen separately reserves the full core footprint for its anchor pass.
@@ -574,6 +583,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         }) ?? [];
       },
       startAmbientLife: () => ambientQueue?.start(),
+      getStreamingPerf: () => ({ gpu: assetReveal.gpuStats(), hydration: engine.streamer.hydrationStats() }),
       poolOpticsAt: poolAppearanceAt,
       prepareResidenceAt(x: number,z: number) { residenceStream?.prepare(x,z); },
       getResidenceStreamStats: () => ({

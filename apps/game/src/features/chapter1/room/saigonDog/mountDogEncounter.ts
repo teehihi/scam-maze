@@ -4,7 +4,7 @@ import { CITY_STRAY_ACTOR, setCityStrayBark, setCityStrayPose } from "../../../c
 import { worldDogCollision, type DogTraversal } from "../../../citymap/dogStaticCollision";
 import { DogEncounter, type DogEncounterHost } from "./dogEncounter";
 
-const SFX_PATH = "/assets/saigon/encounters/";
+const SFX_PATH = import.meta.env.BASE_URL + "assets/saigon/encounters/";
 
 function play(audio: HTMLAudioElement, muted: boolean) {
   if (muted) return;
@@ -24,9 +24,13 @@ export function routeOutsideDogInteraction(
 export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncounterHost) {
   const bark = new Audio(SFX_PATH + "stray-dog-bark.mp3");
   const cash = new Audio(SFX_PATH + "escape-cash.mp3");
-  bark.preload = cash.preload = "auto";
+  const bitten = new Audio(SFX_PATH + "stray-dog-bite-loss.mp3");
+  const effects = [bark, cash, bitten];
+  for (const audio of effects) audio.preload = "auto";
   bark.volume = .62;
   cash.volume = .54;
+  bitten.volume = .58;
+  const pauseEffects = () => { for (const audio of effects) audio.pause(); };
   let muted = false;
   let wasPaused = false;
   const isPaused = () => host.isPaused?.() === true;
@@ -44,6 +48,7 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
       play(bark, muted);
     },
     cash: () => play(cash, muted),
+    bitten: () => play(bitten, muted),
   });
   let wildlifeRoot: Object3D | undefined;
   let repeatFind = 0;
@@ -79,7 +84,7 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
     },
     update(dt: number, outdoors: boolean) {
       if (isPaused()) {
-        if (!wasPaused) { bark.pause(); cash.pause(); clearBarkPose(); }
+        if (!wasPaused) { pauseEffects(); clearBarkPose(); }
         wasPaused = true;
         return; // Keep the pursuit and marker where they were; this isn't an indoor exit.
       }
@@ -111,14 +116,14 @@ export function mountGameplayDogEncounter(world: OpenWorldEngine, host: DogEncou
     },
     setMuted(value: boolean) {
       muted = value;
-      if (value) { bark.pause(); cash.pause(); }
+      if (value) pauseEffects();
     },
     dispose() {
       if (controlled) setCityStrayPose(controlled, null);
       clearBarkPose();
       dogs.clear();
-      bark.pause(); cash.pause();
-      bark.removeAttribute("src"); cash.removeAttribute("src");
+      pauseEffects();
+      for (const audio of effects) audio.removeAttribute("src");
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { SaigonRoadGraph } from "./roadGraph";
+import { trafficStopLineInset, type SaigonRoadGraph } from "./roadGraph";
 import type { TrafficSignalController } from "./signalController";
 import type { PedestrianObstacle, TurnArc, VehicleAgent } from "./types";
 
@@ -23,7 +23,7 @@ export interface EntryDecision {
  *  - Conflict matrix enforcement (`accepted` active turns inside each junction box)
  *  - Physical Dilemma Zone decision on Amber (stopping distance vs road grip μ)
  *  - Don't-Block-The-Box check on destination edge
- *  - Saigon Motorbike Right-Turn-on-Red (RTOR) with mandatory yield
+ *  - Signal may change after the front bumper crosses: clear the box, yielding to live hazards
  *  - Automatic Deadlock Breaker so the network never stalls indefinitely
  */
 export class IntersectionManager {
@@ -94,18 +94,23 @@ export class IntersectionManager {
 
     const axisState = this.signals.getAxisState(turn.intersectionId, turn.axis);
     const p = v.personality;
+    const edge = this.graph.edges.get(turn.fromEdgeId);
+    const painted = v.category !== "bus" && !!edge && trafficStopLineInset(edge) > 0;
+    // A negative distance means the bumper has crossed the actual generated stop bar.
+    const clearing = painted && distToStop < 0;
 
     // 1. Already committed through this junction's dilemma zone -> finish clearing!
-    if (v.committedJunctionId === turn.intersectionId && distToStop < 12) {
+    if (v.committedJunctionId === turn.intersectionId && distToStop < 12 &&
+        (!painted || (axisState.lamp === "amber" && !clearing))) {
       return { allowed: true, committed: true, speedCap: turn.maxSpeed, reason: "ok" };
     }
 
     // 2. Check traffic signal phase + physical Dilemma Zone
     let isRtor = false;
-    if (axisState.lamp === "red") {
+    if (!clearing && axisState.lamp === "red") {
       // Saigon rule: motorbikes may creep right-turn-on-red if signed & clear!
       const canRtor =
-        turn.motoRtor &&
+        !painted && turn.motoRtor &&
         v.category === "moto" &&
         distToStop < 6.5 &&
         !this.hasActiveConflict(v.id, turn) &&
@@ -116,7 +121,7 @@ export class IntersectionManager {
         return { allowed: false, committed: false, speedCap: 0, reason: "red" };
       }
       isRtor = true;
-    } else if (axisState.lamp === "amber") {
+    } else if (!clearing && axisState.lamp === "amber") {
       // Physical stopping distance: d_stop = v * t_react + v^2 / (2 * b_comfort * mu)
       const effBrake = Math.max(1.8, p.comfortBrake * muRoad);
       const dStop = v.speed * p.reactionTime + (v.speed * v.speed) / (2 * effBrake);
@@ -148,15 +153,15 @@ export class IntersectionManager {
     }
 
     // 6. Don't-Block-The-Box: verify destination edge entrance has room for this vehicle
-    if (distToStop < 5.5 && v.waitTime < 6.0 && !this.hasDestinationRoom(v, turn, allVehicles)) {
+    const mustWaitForExit = painted ? !clearing : v.waitTime < 6.0;
+    if (distToStop < 5.5 && mustWaitForExit && !this.hasDestinationRoom(v, turn, allVehicles, painted)) {
       return { allowed: false, committed: false, speedCap: 0, reason: "box_full" };
     }
 
     if (isRtor) {
       return { allowed: true, committed: false, speedCap: Math.min(3.2, turn.maxSpeed), reason: "rtor_creep" };
     }
-
-    return { allowed: true, committed: false, speedCap: turn.maxSpeed, reason: "ok" };
+    return { allowed: true, committed: clearing, speedCap: turn.maxSpeed, reason: "ok" };
   }
 
   private hasActiveConflict(vehicleId: string, turn: TurnArc): boolean {
@@ -205,14 +210,19 @@ export class IntersectionManager {
     v: VehicleAgent,
     turn: TurnArc,
     allVehicles: readonly VehicleAgent[],
+    useDestinationLane: boolean,
   ): boolean {
     const needed = v.halfLength * 2 + 1.8;
+    const dest = useDestinationLane ? this.graph.edges.get(turn.toEdgeId) : undefined;
+    const targetLat = !dest ? v.latOffset
+      : v.category === "moto" ? Math.max(dest.motoLatRange[0], Math.min(dest.motoLatRange[1], v.latOffset))
+      : dest.carLaneOffsets[v.laneIndex] ?? dest.carLaneOffsets[0] ?? v.latOffset;
     for (const other of allVehicles) {
       if (other.id === v.id || other.onTurn) continue;
       if (other.edgeId !== turn.toEdgeId) continue;
       // Only consider vehicles stopped/slow near the entrance of the target edge in the same lateral band
       if (other.s - other.halfLength < needed && other.speed < 1.2) {
-        const latDiff = Math.abs(other.latOffset - v.latOffset);
+        const latDiff = Math.abs(other.latOffset - targetLat);
         if (latDiff < v.halfWidth + other.halfWidth + 0.35) {
           return false;
         }

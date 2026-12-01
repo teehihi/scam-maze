@@ -1,4 +1,5 @@
 import hud from "./hud";
+import radio from "./radio";
 import phone from "./phone";
 import story from "./story";
 import outcome from "./outcome";
@@ -14,6 +15,7 @@ import finance from "./finance";
 /** The `chapter1` namespace, composed from area files with disjoint top-level key groups. */
 const chapter1 = {
   ...hud,
+  ...radio,
   ...phone,
   ...story,
   ...outcome,

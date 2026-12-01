@@ -25,6 +25,9 @@ vi.mock("../../roomv2/game/engine", () => ({
     }
   },
 }));
+// Paint scheduling itself is covered by the loading-flow tests. These ownership tests inject
+// a completed paint so they do not depend on jsdom's artificial rAF cadence.
+vi.mock("../../../game/loading/loadingTaskBoundary", () => ({ waitForLoadingPaint: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("./RoomChapterPage", () => ({}));
 vi.mock("../../roomv2", () => ({}));
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
-export type ContinueProgressPhase = "save" | "room" | "street";
+export type ContinueProgressPhase = "save" | "room" | "first-frame" | "street";
 
 const bounds = {
   save: [.03, .18],
-  room: [.22, .57],
-  street: [.59, .95],
+  room: [.22, .47],
+  "first-frame": [.50, .66],
+  street: [.69, .95],
 } as const;
 
 export function nextContinueProgress(previous: number, phase: ContinueProgressPhase): number {

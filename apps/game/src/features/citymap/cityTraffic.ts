@@ -14,7 +14,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { City, CityStreet } from './cityGen';
 import { cloneCityScooter, loadCityScooters, selectCityScooter } from './cityScooters';
 import { isCityMtpScooterSlot } from './cityMtpScooterRider';
-import { sampleCityTurnaround, type SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
+import { sampleCityTurnaround, trafficStopLineInset, type SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
 import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X, CITY_MEDIAN_END_CLEARANCE_M, sidewalkWidthOf, urbanRoadProfile } from './roadSpec';
@@ -808,8 +808,9 @@ export function addCityCrosswalkVisuals(
     }
   }
   for (const edge of stopEdges) {
-    const cx = edge.end.x - edge.tx * 0.25;
-    const cz = edge.end.z - edge.tz * 0.25;
+    const inset=trafficStopLineInset(edge);
+    const cx = edge.end.x - edge.tx * inset;
+    const cz = edge.end.z - edge.tz * inset;
     const half = Math.max(0.8, edge.width / 2 - 0.21);
     if (hasAsphalt && ![-half,0,half].every((d)=>hasAsphalt(cx+edge.rx*d,cz+edge.rz*d))) continue;
     rotation.setFromAxisAngle(new THREE.Vector3(0,1,0), -Math.atan2(edge.tz,edge.tx) - Math.PI/2);

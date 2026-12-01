@@ -9,3 +9,6 @@ Poly Haven, CC0 1.0:
 
 Pexels, Pixabay contributor, legacy image page marks it free to use (CC0):
 - [Gray Metal Bar With Holes](https://www.pexels.com/photo/gray-metal-bar-with-holes-355842/) — photographic crop of perforated grille, tinted bronze in the game.
+
+- `elevator-satin.webp` reuses the project's existing photographic Painted Plaster Wall albedo
+  (documented in the city texture pack), reduced to 512 px and graded to a low-contrast warm satin.

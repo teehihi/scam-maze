@@ -373,6 +373,7 @@ export function buildBus(scene: T.Scene, route: BusRouteController, interiorFill
     const drl = rounded(fixed, [s * 0.943, 1.004, -5.605], [0.383, 0.036, 0.034], 0.015, headlight); drl.rotation.z = -s * 0.36;
     for (let i = 0; i < 2; i++) orb(fixed, [s * (0.86 + i * 0.139), 0.909 + i * 0.026, -5.61 + i * 0.010], [0.041, 0.041, 0.021], headlight);
     orb(fixed, [s * 1.024, 0.479, -5.578], [0.042, 0.043, 0.020], headlight);
+    rounded(fixed,[s*1.066,.749,-5.607],[.137,.043,.025],.011,s>0?marker:leftMarker);
     rod(fixed, [s * 0.095, 1.071, -5.585], [0, 0.977, -5.594], 0.014, silver, 0.013);
   }
   plane(fixed, [0, 0.580, -5.621], [0.38, 0.125], textLabel('50H-317.26', '#d4b34b', '#292b1e', 400, 124, 70), Math.PI);
@@ -410,7 +411,8 @@ export function buildBus(scene: T.Scene, route: BusRouteController, interiorFill
     for (const id of DOOR_IDS) doors[id](route.doors[id].amount);
     for (const wheel of wheels) wheel.rotation.x -= route.speed / 0.47 * dt;
     elapsed+=dt;const blink=Math.sin(elapsed*8)>0?3.4:.2;
-    marker.emissiveIntensity=route.phase==='approaching'?blink:.18;leftMarker.emissiveIntensity=route.phase==='departing'||route.phase==='driving'&&route.progress<.03?blink:.18;
+    const indicator=route.indicator;
+    marker.emissiveIntensity=indicator===1?blink:.18;leftMarker.emissiveIntensity=indicator===-1?blink:.18;
     const acceleration=T.MathUtils.clamp((route.speed-lastSpeed)/Math.max(.005,dt),-4,4);lastSpeed=route.speed;plume.update(dt,root,route.speed,acceleration);
     tiltV+=(-32*tilt-9*tiltV+acceleration*.085)*dt;tilt+=tiltV*dt;root.rotation.x=tilt;
     steering.rotation.z=route.steer*2.4+.024*Math.sin(elapsed*.7);

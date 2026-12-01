@@ -1,3 +1,4 @@
+import type { RadioStation } from "./radioTracks";
 import type { SavedPlayerPose } from "../../../game/saves/saveGame";
 import type { LaptopFrame, PhoneMode } from './screens';
 import type { ScreenCornersPx, ScreenDeviceId, TaskMarkerPlacement } from './screenProjection';
@@ -53,6 +54,7 @@ export interface RoomStoryCommands {
   duckForVoice?(on: boolean): void;
   /** Chapter soundtrack, independent of the voice and sound-effect sliders. */
   setBackgroundMusicVolume?(volume: number): void;
+  setBackgroundMusicStation?(station: RadioStation): void;
   /** Leaves the inspect pose even when `canLeaveInspect` says no. */
   closeInspect(): void;
   /** Shows (true) or hides (false) the cursor while a host overlay is open. `Engine` already has it. */

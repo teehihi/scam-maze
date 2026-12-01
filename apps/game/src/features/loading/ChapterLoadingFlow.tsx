@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import {
   discardRoomPreload,
   getRoomPreloadError,
+  getRoomPreloadMilestone,
   getRoomPreloadStatus,
   peekReadyRoom,
   startRoomPreload,
@@ -75,6 +76,8 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const loadRequest = useMemo<ChapterLoadRequest>(() => roomEntry ? { ...request, entryScene: "room" } : request, [request, roomEntry]);
   const { snapshot, retry, cancel } = useChapterLoader(loadRequest, deps);
   const preloadStatus = useSyncExternalStore(subscribeRoomPreload, getRoomPreloadStatus, getRoomPreloadStatus);
+  const preloadMilestone = useSyncExternalStore(subscribeRoomPreload, getRoomPreloadMilestone, getRoomPreloadMilestone);
+  const leaveRequested = useRef(false);
   const [leavingToMenu, setLeavingToMenu] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const handedToChapter = useRef(false);
@@ -105,9 +108,10 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   });
 
   const showContinueEstimate = request.kind === "continue" && roomEntry && onStageResume !== undefined;
+  const preparingFirstFrame = needsRoom && (roomStaged || preloadMilestone === "first-frame" || preloadMilestone === "ready");
   const estimate = useContinueProgress(
     showContinueEstimate && !ready && !error && !leavingToMenu
-      ? resumeStatus?.phase === "street" ? "street" : needsRoom ? "room" : "save"
+      ? resumeStatus?.phase === "street" ? "street" : preparingFirstFrame ? "first-frame" : needsRoom ? "room" : "save"
       : null,
     attempt,
   );
@@ -135,6 +139,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   }, [roomEntry]);
 
   const handleRetry = useCallback(() => {
+    if (leaveRequested.current || handedToChapter.current) return;
     if (roomEntry) discardRoomPreload();
     onStageResume?.(null);
     setStagedSession(null);
@@ -144,6 +149,8 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
 
   // Leaving (Cancel, Escape, Return to menu) skips the hold.
   const handleBack = useCallback(() => {
+    if (leaveRequested.current || handedToChapter.current) return;
+    leaveRequested.current = true;
     cancel();
     if (roomEntry) discardRoomPreload();
     // A cancelled Continue should fade back to the menu scene, not reveal the unfinished save.
@@ -152,12 +159,15 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   }, [cancel, onStageResume, roomEntry]);
 
   const handleHidden = useCallback(() => {
-    if (leavingToMenu) onBackToMenu();
-    else if (session) {
+    if (handedToChapter.current) return;
+    if (leavingToMenu) {
+      handedToChapter.current = true;
+      onBackToMenu();
+    } else if (session && ready) {
       handedToChapter.current = true;
       onEnterChapter(session);
     }
-  }, [leavingToMenu, session, onBackToMenu, onEnterChapter]);
+  }, [leavingToMenu, session, ready, onBackToMenu, onEnterChapter]);
 
   // The loading screen never names the chapter (no number, title or subtitle), so the player is
   // not told in advance what the story is about. Chapter data is still used for asset text.
@@ -184,11 +194,18 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
       : hold === null || error
         ? filesProgress
         : (filesProgress ?? 0) * FILES_SHARE + Math.min(1, Math.max(0, hold.progress)) * (1 - FILES_SHARE);
+  const roomStageText = preparingFirstFrame
+    ? t("loading:resumeScene.firstFrame")
+    : preloadMilestone === "modules"
+      ? t("loading:resumeScene.roomFiles")
+      : t("loading:prologueHome.stage.build");
   const stageText = showContinueEstimate
-    ? t(ready ? "loading:resumeScene.ready" : resumeStatus?.phase === "street" ? "loading:resumeScene.street" : "loading:resumeScene.prepare")
+    ? (ready ? t("loading:resumeScene.ready")
+      : resumeStatus?.phase === "street" ? t("loading:resumeScene.street")
+      : needsRoom ? roomStageText : filesStageText)
     : needsRoom && (!roomPrepared || !entryReady)
-    ? t("loading:prologueHome.stage.build")
-    : hold !== null && session !== null && !hold.done ? hold.stage : filesStageText;
+      ? roomStageText
+      : hold !== null && session !== null && !hold.done ? hold.stage : filesStageText;
 
   return (
     <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50"

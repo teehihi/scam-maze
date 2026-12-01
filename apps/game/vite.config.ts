@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import { gameAssetCache } from "./scripts/gameAssetCache.ts";
+import { localResidenceAsset } from "./scripts/localResidenceAsset.ts";
 
 /** Hosts a development preview may be served under. See `server.allowedHosts` above. */
 function allowedHosts(): { allowedHosts?: string[] } {
@@ -13,7 +14,7 @@ function allowedHosts(): { allowedHosts?: string[] } {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), gameAssetCache()],
+  plugins: [react(), tailwindcss(), gameAssetCache(), localResidenceAsset()],
   resolve: {
     alias: {
       "@scammaze/shared-types": path.resolve(import.meta.dirname, "../../packages/shared-types/src"),

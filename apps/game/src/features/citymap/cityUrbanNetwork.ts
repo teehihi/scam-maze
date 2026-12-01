@@ -1,5 +1,5 @@
 import type { CityRect, CityStreet } from "./cityGen";
-import { urbanRoadProfile } from "./roadSpec";
+import { CITY_STREET_SURFACE_CAP_M, urbanRoadProfile } from "./roadSpec";
 
 type V=readonly [x:number,z:number];
 export type StreetEndKind="junction"|"map-edge"|"authored-handoff"|"planned-terminus"|"unresolved";
@@ -42,7 +42,7 @@ function makeIndex<E extends {bounds:CityRect}>(items:readonly E[],size=32){
 function stripHits(r:CityRect,s:Segment,half:number){
   const cx=(r.x0+r.x1)/2,cz=(r.z0+r.z1)/2,rx=(r.x1-r.x0)/2,rz=(r.z1-r.z0)/2;
   const mx=(s.a[0]+s.b[0])/2,mz=(s.a[1]+s.b[1])/2;
-  const x=cx-mx,z=cz-mz,L=s.length/2+.065;
+  const x=cx-mx,z=cz-mz,L=s.length/2+CITY_STREET_SURFACE_CAP_M;
   const dx=Math.abs(s.tx),dz=Math.abs(s.tz);
   return Math.abs(x)<rx+L*dx+half*dz-EPS && Math.abs(z)<rz+L*dz+half*dx-EPS
     && Math.abs(x*s.tx+z*s.tz)<L+rx*dx+rz*dz-EPS

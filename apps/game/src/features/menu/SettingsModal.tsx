@@ -195,32 +195,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
 
-            {settings.soundEnabled && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-zinc-400">
-                  <span>{t("sound.masterVolume")}</span>
-                  <span className="font-menu text-sm font-bold tabular-nums text-[#f3efe4]">
-                    {formatPercent(locale, settings.musicVolume)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={settings.musicVolume}
-                  aria-label={t("sound.masterVolume")}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      musicVolume: Number(e.target.value),
-                      sfxVolume: Number(e.target.value),
-                    })
-                  }
-                  className={RANGE_CLASSES}
-                  style={rangeFill(settings.musicVolume, 0, 1)}
-                />
+            <div className={`space-y-2 ${settings.soundEnabled ? "" : "opacity-50"}`}>
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span>{t("sound.masterVolume")}</span>
+                <span className="font-menu text-sm font-bold tabular-nums text-[#f3efe4]">
+                  {formatPercent(locale, settings.musicVolume)}
+                </span>
               </div>
-            )}
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={settings.musicVolume}
+                disabled={!settings.soundEnabled}
+                aria-label={t("sound.masterVolume")}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    musicVolume: Number(e.target.value),
+                    sfxVolume: Number(e.target.value),
+                  })
+                }
+                className={`${RANGE_CLASSES} disabled:cursor-not-allowed`}
+                style={rangeFill(settings.musicVolume, 0, 1)}
+              />
+            </div>
           </div>
 
           {/* Voice and comfort */}
@@ -230,27 +229,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {t("voice.heading")}
             </span>
 
-            {settings.soundEnabled && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-zinc-400">
-                  <label htmlFor="settings-voice-volume">{t("voice.volume")}</label>
-                  <span className="font-menu text-sm font-bold tabular-nums text-[#f3efe4]">
-                    {formatPercent(locale, settings.voiceVolume)}
-                  </span>
-                </div>
-                <input
-                  id="settings-voice-volume"
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={settings.voiceVolume}
-                  onChange={(e) => onUpdateSettings({ voiceVolume: Number(e.target.value) })}
-                  className={RANGE_CLASSES}
-                  style={rangeFill(settings.voiceVolume, 0, 1)}
-                />
+            <div className={`space-y-2 ${settings.soundEnabled ? "" : "opacity-50"}`}>
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <label htmlFor="settings-voice-volume">{t("voice.volume")}</label>
+                <span className="font-menu text-sm font-bold tabular-nums text-[#f3efe4]">
+                  {formatPercent(locale, settings.voiceVolume)}
+                </span>
               </div>
-            )}
+              <input
+                id="settings-voice-volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={settings.voiceVolume}
+                disabled={!settings.soundEnabled}
+                onChange={(e) => onUpdateSettings({ voiceVolume: Number(e.target.value) })}
+                className={`${RANGE_CLASSES} disabled:cursor-not-allowed`}
+                style={rangeFill(settings.voiceVolume, 0, 1)}
+              />
+            </div>
 
             <SettingsToggle
               id="settings-captions"

@@ -5,7 +5,7 @@ import { residenceGateApron } from "./cityResidenceAmenitiesPlan";
 import { REAL_WORLD_RECTS } from "./realWorldFootprint";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 import { DISTRICT_START } from "../testbus/openworld/simulation/q10-plan";
-import { D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M, sidewalkWidthOf } from "./roadSpec";
+import { CITY_STREET_SURFACE_CAP_M, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M, sidewalkWidthOf } from "./roadSpec";
 
 // The walkable boundary ends at z=48, but the authored survey asphalt continues to z=99
 // (STREET_MAX in simulation/street.ts). Protect the physical surface rather than drawing over it.
@@ -109,7 +109,8 @@ interface Segment { street: CityStreet; a: SurfacePoint; b: SurfacePoint; ux: nu
 const at = (s: Segment, along: number, across: number) =>
   point(s.a[0] + s.ux * along - s.uz * across, s.a[1] + s.uz * along + s.ux * across);
 const strip = (s: Segment, lo: number, hi: number): Polygon =>
-  [at(s, -0.075, lo), at(s, s.length + 0.075, lo), at(s, s.length + 0.075, hi), at(s, -0.075, hi)];
+  [at(s, -CITY_STREET_SURFACE_CAP_M, lo), at(s, s.length + CITY_STREET_SURFACE_CAP_M, lo),
+    at(s, s.length + CITY_STREET_SURFACE_CAP_M, hi), at(s, -CITY_STREET_SURFACE_CAP_M, hi)];
 
 export function buildCitySurface(
   city: Pick<City, "streets" | "water" | "core" | "apartmentClearance" | "urbanRoadPlan" | "lttSouthSetback">,

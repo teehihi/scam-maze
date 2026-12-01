@@ -46,6 +46,31 @@ function roadStreetsConnect(a: CityStreet, b: CityStreet) {
   return false;
 }
 
+/** Reused in the iterative repair pass, which only needs endpoints, not every street pair. */
+function findUnconnectedRoadEnds(streets: readonly CityStreet[]): RoadNetworkAnalysis["isolatedEndpoints"] {
+  const cellMeters = 32;
+  const tolerance = .75;
+  const bins = new Map<string, Array<{ street: CityStreet; a:[number,number]; b:[number,number] }>>();
+  const key = (x:number,z:number) => `${Math.floor(x/cellMeters)}:${Math.floor(z/cellMeters)}`;
+  for (const street of streets) {
+    for (let i=1;i<street.points.length;i++) {
+      const a=street.points[i-1], b=street.points[i], entry={street,a,b};
+      for(let x=Math.floor((Math.min(a[0],b[0])-tolerance)/cellMeters);x<=Math.floor((Math.max(a[0],b[0])+tolerance)/cellMeters);x++){
+        for(let z=Math.floor((Math.min(a[1],b[1])-tolerance)/cellMeters);z<=Math.floor((Math.max(a[1],b[1])+tolerance)/cellMeters);z++){
+          const k=`${x}:${z}`, bin=bins.get(k);
+          if(bin)bin.push(entry);else bins.set(k,[entry]);
+        }
+      }
+    }
+  }
+  return streets.flatMap(street=>(["start","end"] as const).flatMap(end=>{
+    const p=end==="start"?street.points[0]:street.points.at(-1)!;
+    const [x,z]=p;
+    const connected=bins.get(key(x,z))?.some(e=>e.street!==street&&pointSegmentDistance(x,z,e.a,e.b).distance<=tolerance);
+    return connected?[]:[{streetId:street.id,end,x,z}];
+  }));
+}
+
 export function analyzeRoadNetwork(streets: readonly CityStreet[]): RoadNetworkAnalysis {
   const parent = streets.map((_, index) => index);
   const find = (index: number): number => parent[index] === index ? index : (parent[index] = find(parent[index]));
@@ -66,20 +91,7 @@ export function analyzeRoadNetwork(streets: readonly CityStreet[]): RoadNetworkA
     else groups.set(root, [street.id]);
   });
 
-  const isolatedEndpoints: RoadNetworkAnalysis["isolatedEndpoints"] = [];
-  streets.forEach((street) => {
-    const endpoints = [
-      { end: "start" as const, point: street.points[0] },
-      { end: "end" as const, point: street.points.at(-1)! },
-    ];
-    for (const { end, point } of endpoints) {
-      const connected = streets.some((other) => other !== street && other.points.slice(1).some((p, index) =>
-        pointSegmentDistance(point[0], point[1], other.points[index], p).distance <= 0.75,
-      ));
-      if (!connected) isolatedEndpoints.push({ streetId: street.id, end, x: point[0], z: point[1] });
-    }
-  });
-
+  const isolatedEndpoints = findUnconnectedRoadEnds(streets);
   return { componentCount: groups.size, components: [...groups.values()], connectedPairs, isolatedEndpoints };
 }
 
@@ -118,11 +130,11 @@ export function connectRoadNetwork(
   const extended: CityStreet[] = [];
 
   while (extended.length < maxConnections) {
-    const analysis = analyzeRoadNetwork(streets);
-    if (!analysis.isolatedEndpoints.length) break;
+    const endpoints = findUnconnectedRoadEnds(streets);
+    if (!endpoints.length) break;
     let best: { street: CityStreet; end: "start" | "end"; point: [number, number]; score: number } | null = null;
 
-    for (const endpoint of analysis.isolatedEndpoints) {
+    for (const endpoint of endpoints) {
       if (options.pinnedStreets?.has(endpoint.streetId) || endpoint.end === "start" && options.pinnedStarts?.has(endpoint.streetId)) continue;
       const fromStreet = streets.find((street) => street.id === endpoint.streetId);
       if (!fromStreet || fromStreet.points.length !== 2) continue;

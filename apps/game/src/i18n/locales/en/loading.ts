@@ -28,6 +28,8 @@ const loading = {
   continueSubtitle: "Picking up where you left off.",
   resumeScene: {
     prepare: "Preparing your checkpoint",
+    roomFiles: "Loading the room",
+    firstFrame: "Preparing the first frame",
     street: "Restoring the street around you",
     ready: "Back where you left off",
   },

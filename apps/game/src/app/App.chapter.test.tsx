@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createInitialState } from "../game/narrative/reducer";
 import type { ChapterSession } from "../game/chapters/chapterSession";
 import type { ChapterLoadRequest } from "../game/loading/chapterLoader";
 import {
@@ -30,15 +31,18 @@ const harness = vi.hoisted(() => ({
   layerProps: null as null | { session: ChapterSession; bridge: unknown; engineReady?: boolean; modelAllowed?: boolean },
   /** True: a built room is waiting (the background preloader finished). False: preloading is not available. */
   preloadedRoomReady: false as boolean,
+  resumeCheckpointControls: vi.fn(),
 }));
 
 // The engines cannot run in jsdom: a stub page renders the overlay it is given and reports a fake
 // engine through `onReady`, as the real page does once the room is built.
 vi.mock("../features/roomv2", () => ({
-  RoomV2Page: (props: { story?: unknown; embedded?: boolean; options?: unknown; overlay?: React.ReactNode; onReady?: (engine: unknown) => void }) => {
+  RoomV2Page: (props: { story?: unknown; embedded?: boolean; options?: unknown; overlay?: React.ReactNode; onReady?: (engine: unknown) => void; onUI?: (ui: unknown) => void }) => {
     harness.roomProps = { story: props.story, embedded: props.embedded, options: props.options, hasOverlay: props.overlay !== undefined };
     React.useEffect(() => {
-      props.onReady?.({ audio: { setMuted: () => undefined }, setCursorMode: () => undefined, lock: () => undefined });
+      props.onReady?.({ audio: { setMuted: () => undefined }, setCursorMode: () => undefined, lock: () => undefined,
+        resumeCheckpointControls: harness.resumeCheckpointControls });
+      props.onUI?.({ started: true, ended: null, locked: false, cursorMode: false });
     }, []);
     return (
       <div data-testid="room-v2-stub">
@@ -107,6 +111,7 @@ vi.mock("../features/loading/ChapterLoadingFlow", () => ({
       chapterNumber: 1,
       sceneId: "street",
       origin: harness.sessionOrigin,
+      ...(harness.sessionOrigin === "saved-game" ? { restored: { state: { ...createInitialState(), status: "playing" as const }, pose: null } } : {}),
     };
     return (
       <div data-testid="chapter-loading">
@@ -163,6 +168,7 @@ function startNewGameAndEnterChapter() {
 
 beforeEach(() => {
   window.localStorage.clear();
+  harness.resumeCheckpointControls.mockClear();
   // These tests cover the street chapter itself; the prologue has its own test below.
   window.history.replaceState(null, "", "/?skip-prologue");
   harness.sessionChapterId = "chapter-1";
@@ -178,10 +184,10 @@ afterEach(() => {
 });
 
 describe("App chapter routing", () => {
-  it("renders the main menu with Continue disabled when nothing is saved", () => {
+  it("renders the main menu with Continue disabled when nothing is saved", async () => {
     render(<App />);
     expect(screen.getByRole("navigation", { name: "Game Main Menu" })).toBeTruthy();
-    expect(screen.getByTestId("menu-canvas")).toBeTruthy();
+    expect(await screen.findByTestId("menu-canvas")).toBeTruthy();
     expect(continueButton().disabled).toBe(true);
   });
 
@@ -231,12 +237,14 @@ describe("App chapter routing", () => {
     const layer = screen.getByTestId("chapter-layer-stub");
     expect(layer.getAttribute("data-engine-ready")).toBe("false");
     expect(screen.getByTestId("chapter-loading")).toBeTruthy();
+    expect(harness.resumeCheckpointControls).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Stub enter chapter" }));
     expect(screen.queryByTestId("chapter-loading")).toBeNull();
     expect(screen.getByTestId("room-v2-stub")).toBe(room);
     expect(screen.getByTestId("chapter-layer-stub")).toBe(layer);
     expect(layer.getAttribute("data-engine-ready")).toBe("true");
+    expect(harness.resumeCheckpointControls).toHaveBeenCalledOnce();
   });
 
   it("serves /saigon on the integrated engine by default", async () => {

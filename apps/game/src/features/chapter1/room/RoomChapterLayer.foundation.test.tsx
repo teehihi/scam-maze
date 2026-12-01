@@ -115,8 +115,13 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(rig.bridge.dogEncounterHost.available()).toBe(true);
     act(() => {
       expect(rig.bridge.dogEncounterHost.settle("bitten", 338_000)).toBe(-338_000);
+    });
+    expect(screen.getByTestId("resource-cash").getAttribute("data-change")).toBe("loss");
+    expect(screen.getByTestId("chapter-cash-loss").textContent?.replace(/[^−0-9]/g, "")).toBe("−338000");
+    act(() => {
       expect(rig.bridge.dogEncounterHost.settle("escaped", 110_000)).toBe(110_000);
     });
+    expect(screen.getByTestId("resource-cash").getAttribute("data-change")).toBe("gain");
     const replayed = rig.store().getState();
     expect(replayed.resources.cash).toBe(before.resources.cash + 180_000 - 338_000 + 110_000);
     expect(replayed.objectives).toEqual(before.objectives);

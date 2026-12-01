@@ -1,5 +1,5 @@
 // Bus 06 on its loop around the whole map: the circuit comes from the road graph, the bus completes laps through
-// traffic and signals without locking up, and it drives like a Saigon city bus (honks, squeezes riders, grabs lanes).
+// traffic and signals without locking up, with existing horn and rider-yield behavior.
 import { describe, expect, it, vi } from "vitest";
 import { BusRouteController, ROUTE, type TransitEvent } from "../../simulation/transit";
 import { SaigonTrafficManager } from "../index";
@@ -42,8 +42,8 @@ function tick(mgr: SaigonTrafficManager, route: BusRouteController, hold = false
   const staged = route.phase === "waiting" && route.staged;
   if (staged && mgr.bus06Registered) mgr.unregisterBus06();
   else if (!staged && !mgr.bus06Registered) mgr.registerBus06(route.x, route.z, Math.PI + route.yaw);
-  const plan = mgr.planBus06(route.x, route.z, 12, { yaw: Math.PI + route.yaw, aggressive: route.phase === "driving" });
-  route.update(DT, NONE, false, plan.speed, { lat: plan.lat, hold });
+  const plan = mgr.planBus06(route.x, route.z, 12, { yaw: Math.PI + route.yaw, aggressive: route.phase === "driving", lane: route.laneIntent });
+  route.update(DT, NONE, false, plan.speed, { lat: plan.lat, laneClear:plan.laneClear, hold });
   if (mgr.bus06Registered) mgr.syncBus06(route.x, route.z, Math.PI + route.yaw, route.speed, route.accel);
   return plan;
 }
@@ -84,6 +84,7 @@ describe("Bus 06 circuit", () => {
       let redRuns = 0;
       let prevFront: number | null = null;
       let worstOverlap = 0;
+      let worstAt:unknown;
       let laps = 0;
       let wasDriving = false;
       let ghostNearPlayer = 0;
@@ -116,6 +117,7 @@ describe("Bus 06 circuit", () => {
               const sat = testOBBvsOBB(ob, vehicleToOBB(v));
               if (sat.hit && sat.depth > worstOverlap) {
                 worstOverlap = sat.depth;
+                worstAt = {t,bus:{edge:bus.edgeId,s:bus.s,lat:bus.latOffset,turn:bus.turnId,spd:bus.speed},other:{edge:v.edgeId,s:v.s,lat:v.latOffset,turn:v.turnId,spd:v.speed,category:v.category},intent:route.laneIntent};
               }
             }
           }
@@ -131,7 +133,7 @@ describe("Bus 06 circuit", () => {
       expect(visited.size, label).toBe(mgr.busCircuit.segments.length);
       expect(redRuns, label).toBe(0);
       expect(longestStill, label).toBeLessThan(40);
-      expect(worstOverlap, label).toBeLessThan(0.35);
+      expect(worstOverlap, label+" "+JSON.stringify(worstAt)).toBeLessThan(0.35);
       expect(events.filter((e) => e.type === "left-empty").length, label).toBeGreaterThanOrEqual(2);
       // The traffic sim can jam a junction on its own at this density (it does so on the base commit without Bus 06);
       // the bus then passes the jam detached from the traffic, but only out of the player's sight
@@ -259,5 +261,77 @@ describe("Bus 06 halted at a red light is not a bus at its stop", () => {
     mgr.syncBus06(-2.3, -61.05, Math.PI, 0, 0);
     expect(bus.edgeId).toBe("LTT_S_NB");
     expect(halted(bus)).toBe(false);
+  });
+});
+
+describe("Bus 06 stop lane priority", () => {
+  it("honks while stationary, makes a moving follower fall back, and takes the gap without touching it", () => {
+    const { mgr, route } = makeWorld(1, false);
+    const horn = vi.spyOn(mgr.audio, "playHorn");
+    route.callBus(8);
+    for (let i = 0; i < 200 && route.phase !== "boarding"; i++) tick(mgr, route, true);
+    expect(route.seated(true)).toBe(true);
+    const edge = mgr.busCircuit.segmentAt(route.d).edge!;
+    const follower = mgr.spawnVehicle({
+      id: "car-follower", category: "car", edgeId: edge.id, laneIndex: 0,
+      s: mgr.busCircuit.poseAt(route.d).s - 15, latOffset: edge.carLaneOffsets[0],
+      halfWidth: .92, halfLength: 2.24, speed: 5,
+    });
+    const bus = mgr.vehicles.find((v) => v.id === "BUS_06")!;
+    expect(tick(mgr, route).laneClear).toBe(false);
+    tick(mgr, route);
+    expect(route.speed).toBe(0);
+    expect(horn).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), 20, -20, 0, "bus", true);
+    for (let i = 0; i < 220; i++) {
+      tick(mgr, route);
+      expect(testOBBvsOBB(vehicleToOBB(bus), vehicleToOBB(follower)).hit).toBe(false);
+      if (route.phase === "driving" && route.indicator === 0) break;
+    }
+    expect(route.phase).toBe("driving");
+    expect(route.indicator).toBe(0);
+    expect(mgr.bus06Honks).toBe(1);
+  });
+
+  it("blocks the lateral move for a pedestrian standing alongside in the destination lane", () => {
+    const { mgr, route } = makeWorld(1, false);
+    route.callBus(8);
+    for (let i = 0; i < 200 && route.laneIntent.maneuver !== "dock"; i++) tick(mgr, route, true);
+    expect(route.laneIntent.maneuver).toBe("dock");
+    const pedestrian = mgr.busCircuit.poseAt(route.d, route.laneIntent.lat);
+    mgr.step({ ...input, playerX: pedestrian.x, playerY: 0, playerZ: pedestrian.z });
+    const plan = mgr.planBus06(route.x, route.z, 12, {
+      yaw: Math.PI + route.yaw, aggressive: false, lane: route.laneIntent,
+    });
+    expect(plan.laneClear).toBe(false);
+    expect(plan.lat).toBeCloseTo(route.lat, 5);
+    mgr.step(input);
+    expect(mgr.bus06Honks).toBe(0);
+  });
+
+  it("does not cut through a stationary obstruction while pulling into the bay", () => {
+    const { mgr, route } = makeWorld(1, false);
+    route.callBus(8);
+    for (let i = 0; i < 200 && route.laneIntent.maneuver !== "dock"; i++) tick(mgr, route, true);
+    const segment = mgr.busCircuit.segmentAt(route.d);
+    const planPose = mgr.busCircuit.poseAt(route.d, route.laneIntent.lat);
+    const parked = mgr.spawnVehicle({
+      id: "parked", category: "car", edgeId: segment.edge!.id, laneIndex: 1, s: planPose.s,
+      latOffset: route.laneIntent.lat, halfWidth: .92, halfLength: 2.24, speed: 0,
+    });
+    parked.externalControl = true;
+    const before = route.lat;
+    const bus = mgr.vehicles.find((v) => v.id === "BUS_06")!;
+    for (let i = 0; i < 25; i++) {
+      tick(mgr, route, true);
+      expect(testOBBvsOBB(vehicleToOBB(bus), vehicleToOBB(parked)).hit).toBe(false);
+    }
+    expect(route.lat).toBeCloseTo(before, 5);
+    expect(mgr.bus06Honks).toBeGreaterThan(0);
+    expect(mgr.bus06Ghosted).toBe(false);
+    const clearPose = mgr.busCircuit.poseAt(route.d + 65, parked.latOffset);
+    Object.assign(parked, { x: clearPose.x, z: clearPose.z, s: clearPose.s, edgeId: clearPose.segment.edge!.id });
+    for (let i = 0; i < 200 && route.phase !== "boarding"; i++) tick(mgr, route, true);
+    expect(route.phase).toBe("boarding");
+    expect(route.x).toBeCloseTo(ROUTE.curbX, 4);
   });
 });

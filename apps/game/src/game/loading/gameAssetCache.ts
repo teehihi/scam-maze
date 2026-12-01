@@ -7,6 +7,8 @@ const STREET_STARTER = [
   "/assets/testbus/ow/images/survey/rough.webp",
 ] as const;
 
+const fulfilledStreetStarter = new Set<string>();
+
 export function registerGameAssetCache(): void {
   if (!import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) return;
   void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}game-asset-worker.js`).catch(() => undefined);
@@ -19,13 +21,20 @@ export async function prefetchStreetStarter(signal: AbortSignal): Promise<void> 
   const init: RequestInit & { priority: "low" } = { signal, priority: "low" };
   for (const url of STREET_STARTER) {
     if (signal.aborted || document.hidden) return;
+    if (fulfilledStreetStarter.has(url)) continue;
     try {
       const response = await fetch(url, init);
-      // Drain, don't keep a second copy of a GLB in JS memory.
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        continue;
+      }
+      // Drain, don't keep a second copy of the data in JS memory.
       const reader = response.body?.getReader();
       if (!reader) continue;
-      try { while (!(await reader.read()).done) { /* only cache the response */ } }
-      finally { reader.releaseLock(); }
+      try {
+        while (!(await reader.read()).done) { /* only cache the response */ }
+        if (!signal.aborted) fulfilledStreetStarter.add(url);
+      } finally { reader.releaseLock(); }
     } catch { if (signal.aborted) return; }
   }
 }

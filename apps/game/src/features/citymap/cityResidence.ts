@@ -9,8 +9,9 @@ import * as T from "three";
 import { i18n } from "../../i18n";
 import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
 import type { CityRect } from "./cityGen";
-import { GATE, LOCAL_CABIN, LIFT_COP, RESIDENCE_LEVELS, RESIDENCE_TOWERS, RESIDENCE_UNITS, STOREFRONTS, UNIT_LAMP, LOGGIA_DOOR, easeLoggiaSlide, loggiaThreshold, stepLoggiaSlide, ResidenceLift, canStandInTower, isIn, levelAt, unitAt, type Level, type ResidenceUnitId } from "./cityResidencePlan";
+import { GATE, BATHROOM_DOOR, bathroomDoorBlocks, LOCAL_CABIN, LIFT_COP, AUTHORED_LIFT_COP, RESIDENCE_LEVELS, RESIDENCE_TOWERS, RESIDENCE_UNITS, STOREFRONTS, UNIT_LAMP, LOGGIA_DOOR, easeLoggiaSlide, loggiaThreshold, stepLoggiaSlide, ResidenceLift, canStandInTower, isIn, levelAt, unitAt, type Level, type ResidenceUnitId } from "./cityResidencePlan";
 import { mountTower, mountResidenceGround, residenceMaterials } from "./cityResidenceVisual";
+import { createResidenceFixtureAssets } from "./cityResidenceFixtureAssets";
 import { mountResidencePark } from "./cityResidencePark";
 import { residencePlazaSeatAt } from "./cityResidencePlazaBenches";
 import { mountResidenceGate, RESIDENCE_GUARD_POINT, RESIDENCE_GATE_BOOTH } from "./cityResidenceGate";
@@ -18,7 +19,7 @@ import { mountResidenceGate, RESIDENCE_GUARD_POINT, RESIDENCE_GATE_BOOTH } from 
 const copy = (vi:string,en:string) => i18n.language === "vi" ? vi : en;
 const LEVEL_LABEL = (id:number) => id===1 ? copy("Tầng trệt","Ground floor") : id===25 ? copy("Sân thượng","Roof terrace") : copy(`Tầng ${id}`,`Level ${id}`);
 
-interface ApartmentState { door:boolean; lamp:boolean; balcony:boolean; balconySlide:number }
+interface ApartmentState { door:boolean; lamp:boolean; balcony:boolean; balconySlide:number; bathOpen:boolean; bathAngle:number }
 interface Target {x:number;y:number;z:number;text:string;run:()=>void}
 
 function closestFacing(targets:Target[],feet:T.Vector3,yaw:number,pitch:number) {
@@ -43,11 +44,12 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
   const plants=createResidencePlants(root,stage);
   const lobby=createResidenceLobby(root,stage);
   const suiteAssets=createResidenceSuiteAssets(root,stage);
+  const fixtures=createResidenceFixtureAssets(root,stage);
   const towers=RESIDENCE_TOWERS.map(spec=>({
-    spec, view:mountTower(root,spec,m,software,plants.place,lobby.register,suiteAssets.populate),
+    spec, view:mountTower(root,spec,m,software,plants.place,lobby.register,suiteAssets.populate,fixtures),
     lift:new ResidenceLift(),
     apartments: new Map([12,24].map(level=>[level,Object.fromEntries(RESIDENCE_UNITS.map(u=>
-      [u.id,{door:false,lamp:true,balcony:false,balconySlide:0}])) as Record<ResidenceUnitId,ApartmentState>])) ,
+      [u.id,{door:false,lamp:true,balcony:false,balconySlide:0,bathOpen:false,bathAngle:0}])) as Record<ResidenceUnitId,ApartmentState>])) ,
     shops:{} as Record<string,boolean>,
     lastDisplay:"",
   }));
@@ -91,6 +93,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     return canStandInTower(level,x,z,{
       flatDoors:a ? Object.fromEntries(RESIDENCE_UNITS.map(u=>[u.id,a[u.id].door])) : undefined,
       balconySlides:a ? Object.fromEntries(RESIDENCE_UNITS.map(u=>[u.id,easeLoggiaSlide(a[u.id].balconySlide)])) : undefined,
+      bathroomDoorAngles:a ? Object.fromEntries(RESIDENCE_UNITS.map(u=>[u.id,a[u.id].bathAngle])) : undefined,
       liftOpen:Math.abs(level.y-t.lift.y)<.035 && t.lift.door>.895,
       insideLift:cab && Math.abs(level.y-t.lift.y)<.035,
       shopOpen:t.shops,
@@ -114,7 +117,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     const target=(a:number,b:number,c:number,text:string,run:()=>void)=>res.push({x:t.spec.x+a,y:y+b,z:t.spec.z+c,text,run});
     if (t.lift.rider && (t.lift.mode==="travel"||t.lift.mode==="closing")) return res;
     if(cabinAt(x,z)&&Math.abs(t.lift.y-y)<.035) {
-      if(t.lift.mode==="open") LIFT_COP.forEach(c=>{
+      if(t.lift.mode==="open") (t.view.hasAuthoredLift()?AUTHORED_LIFT_COP:LIFT_COP).forEach(c=>{
         const f=RESIDENCE_LEVELS.find(f=>f.id===c.id)!;
         target(c.x,c.y,c.z,`[E] ${LEVEL_LABEL(f.id)}`,()=>t.lift.request(f,true));
       });
@@ -140,6 +143,14 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
       target(8.43*u.side,1.22,4.78*u.bank,s.door?copy(`[E] Đóng cửa căn ${level.id}${u.id}`,`[E] Close apartment ${level.id}${u.id}`):
         copy(`[E] Mở cửa căn ${level.id}${u.id}`,`[E] Open apartment ${level.id}${u.id}`),
         ()=>{if(!s.door||ux<7.59||ux>9.31||Math.abs(uz-4.77)>.37) s.door=!s.door;});
+      if(ux>10.4&&ux<15.2&&uz>5.3&&uz<8.5){
+        const {x:bx,z:bz,width}=BATHROOM_DOOR;
+        const open=s.bathOpen;
+        const targetX=bx+Math.sin(s.bathAngle)*(width-.12);
+        const targetZ=bz+Math.cos(s.bathAngle)*(width-.12);
+        target(targetX*u.side,1.10,targetZ*u.bank,open?copy("[E] Đóng cửa phòng tắm","[E] Close bathroom door"):
+          copy("[E] Mở cửa phòng tắm","[E] Open bathroom door"),()=>{s.bathOpen=!s.bathOpen;});
+      }
       if(ux>5.56&&uz>4.85){
         target(UNIT_LAMP.x*u.side,1.24,UNIT_LAMP.z*u.bank,s.lamp?copy("[E] Tắt đèn","[E] Turn off lamp"):copy("[E] Bật đèn","[E] Turn on lamp"),()=>{s.lamp=!s.lamp;});
         target(LOGGIA_DOOR.center*u.side,1.16,LOGGIA_DOOR.z*u.bank,s.balcony?copy("[E] Đóng cửa ban công","[E] Close balcony door"):copy("[E] Mở cửa ban công","[E] Open balcony door"),
@@ -200,6 +211,12 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
           const state=apt[u.id], occupied=current===floor&&loggiaThreshold(x*u.side,z*u.bank);
           if(!state.balcony && state.balconySlide>0 && occupied) state.balcony=true;
           state.balconySlide=stepLoggiaSlide(state.balconySlide,state.balcony,d);
+          const want=state.bathOpen?BATHROOM_DOOR.maxAngle:0;
+          if(state.bathAngle!==want){
+            const next=T.MathUtils.damp(state.bathAngle,want,10,d);
+            if(current!==floor||!bathroomDoorBlocks(x*u.side,z*u.bank,next))
+              state.bathAngle=Math.abs(next-want)<.001?want:next;
+          }
         }
       }
     },
@@ -226,7 +243,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     },
   };
 
-  return { hooks, prefetchPool(camera:T.Vector3){park.prefetch(camera);amenities.prefetchPool(camera);}, dispose(){park.dispose();amenities.dispose();suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
+  return { hooks, prefetchPool(camera:T.Vector3){park.prefetch(camera);amenities.prefetchPool(camera);}, dispose(){park.dispose();amenities.dispose();suiteAssets.dispose();fixtures.dispose();m.cabWall.map?.dispose();m.cabWall.dispose();m.cabFloor.map?.dispose();m.cabFloor.normalMap?.dispose();m.cabFloor.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     park.update(night,camera,sun?.y);
     amenities.update(dt,night,camera,sun,cloud);
     pathLights.update(night);
@@ -276,8 +293,10 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
         if(t.lift.destination.id===12||t.lift.destination.id===24) suiteAssets.prefetch();
       }
       t.view.car.visible=insideThisCab || a<visibleThreshold && Math.abs(camera.y-1.62-cabinY)<4;
+      // Avoid requesting the cab while it is merely in ground-level distance bands outside.
+      if(t.view.car.visible&&(insideThisCab || a<15))t.view.prepareElevatorAppearance();
       t.view.car.position.y=cabinY;
-      t.view.carLeft.position.x=-t.lift.door*1.30;t.view.carRight.position.x=t.lift.door*1.30;
+      t.view.setCarDoor(t.lift.door);
       const actual=t.lift.mode==="travel"?`${Math.max(1,Math.min(24,1+Math.round(cabinY/3.10)))}`:t.lift.floor.label;
       if(actual!==t.lastDisplay) {t.lastDisplay=actual;t.view.elevatorText(actual);}
       for (const f of RESIDENCE_LEVELS) {
@@ -286,14 +305,14 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
           : a<visibleThreshold && Math.abs(camera.y-1.62-f.y)<2.88);
         const v=t.view.interior.get(f.id)??(shouldDraw?t.view.ensureLevel(f.id):undefined);
         if(!v)continue;
-        const floor=v.landingLeft.parent!;
+        const floor=v.floor;
         floor.visible=shouldDraw;
         if(shouldDraw&&f.id===1&&!lobbyResidents.has(t)){
           lobbyResidents.add(t);lobbyPeople.register(floor,t.spec.id==="A"?0:1);
         }
         if(!shouldDraw)continue;
         const doorAmount=Math.abs(cabinY-f.y)<.03?t.lift.door:0;
-        v.landingLeft.position.x=-doorAmount*1.30;v.landingRight.position.x=doorAmount*1.30;
+        v.setDoor(doorAmount);
         if(v.shops) for(const store of STOREFRONTS) {
           const door=v.shops.get(store.id);
           if(door) door.position.x=T.MathUtils.damp(door.position.x,
@@ -311,14 +330,23 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
           const facingPortal=Math.hypot(localX-8.44*u.side,localZ-4.78*u.bank)<(software?8.5:13);
           const visibleFromOutside=Math.abs(localZ)>=16.92 && Math.sign(localZ)===u.bank && Math.sign(localX)===u.side;
           view.group.visible=floor.visible&&(inRoom||(state.door&&facingPortal)||visibleFromOutside);
+          view.entry.visible=floor.visible&&(facingPortal||inRoom);
+          if(view.entry.visible&&Math.hypot(localX-8.47*u.side,localZ-4.8*u.bank)<5.5)view.prepareEntryAppearance();
           if(view.group.visible)view.furnish();
+          const ux=localX*u.side, uz=localZ*u.bank;
+          const nearBathroom=view.group.visible&&Math.abs(camera.y-f.y-1.62)<2.1&&ux>10.4&&ux<15.2&&uz>4.8&&uz<9.05;
+          if(nearBathroom)view.prepareBathroom();
+          view.bathDoor.rotation.y=state.bathAngle;
           view.door.rotation.y=T.MathUtils.damp(view.door.rotation.y,state.door?-1.63:0,9,dt);
           view.balcony.position.x=LOGGIA_DOOR.center+LOGGIA_DOOR.travel*easeLoggiaSlide(state.balconySlide);
           const close=Boolean(view.group.visible&&Math.abs(camera.y-f.y)<4&&
             (camera.x-t.spec.x)*u.side>5.56 && (camera.z-t.spec.z)*u.bank>4.86);
           if(state.lamp&&close) {
-            light.position.set(UNIT_LAMP.x*u.side,1.41,UNIT_LAMP.z*u.bank);
-            light.intensity=software?6.1:9.1;light.visible=true;
+            // Reuse the shared proximity light; the closed WC is physically separated from the living space.
+            const inBath=ux>12.57&&uz>4.9&&uz<8.09;
+            if(inBath) light.position.set(13.85*u.side,2.48,6.54*u.bank);
+            else light.position.set(UNIT_LAMP.x*u.side,1.41,UNIT_LAMP.z*u.bank);
+            light.intensity=inBath?12:software?6.1:9.1;light.visible=true;
           }
           view.lampShade.emissiveIntensity=state.lamp?1.65:.07;
         }

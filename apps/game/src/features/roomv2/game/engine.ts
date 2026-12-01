@@ -11,6 +11,7 @@ import { buildApartment, ROOM, WIN, type Apartment } from './apartment';
 import { buildCity } from './city';
 import { createRainGlass } from './glass';
 import { AudioEngine } from './audio';
+import type { RadioStation } from './radioTracks';
 import { clock, type LaptopFrame, type PhoneMode } from './screens';
 import { tr, trLines } from './strings';
 import { CharacterArmsViewmodel, TYPING_POSE, type KeyboardAnchor } from '../../player/runtime/CharacterArmsViewmodel';
@@ -252,6 +253,7 @@ export class Engine implements RoomStoryCommands {
   private checkpointPose: SavedPlayerPose | null = null;
   private checkpointRestorePending = false;
   private entryCovered = false;
+  private checkpointPointerPending = false;
   private readonly checkpointFrameWaiters = new Set<() => void>();
 
   // state
@@ -512,6 +514,7 @@ export class Engine implements RoomStoryCommands {
     cancelAnimationFrame(this.raf);
     this.keys.clear();
     this.audio.suspend();
+    this.checkpointPointerPending = false;
     this.ui.started = false; this.ui.locked = false; this.ui.prompt = null; this.ui.anchor = null; this.ui.focus = false;
     this.emit();
   }
@@ -909,6 +912,8 @@ export class Engine implements RoomStoryCommands {
     }
     this.keys.add(e.code);
     if (!this.ui.started) return;
+    if (this.checkpointPointerPending && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        /^(Key[WASD]|Arrow(?:Up|Down|Left|Right))$/.test(e.code)) this.lock();
     if (this.outdoors) {
       // Outside: E works the room door when it is aimed at, otherwise the street (bus, ...).
       if (e.code === 'KeyE' && !e.repeat) { if (this.hovered === 'door') this.interact(); else this.outside?.interact(); }
@@ -925,7 +930,10 @@ export class Engine implements RoomStoryCommands {
   onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   onMouseDown = (e: MouseEvent) => {
     if (this.entryCovered || !this.ui.started) return;
-    if (!this.ui.locked && !this.ui.cursorMode) { this.lock(); return; }
+    if (!this.ui.locked && (!this.ui.cursorMode || (this.checkpointPointerPending && e.button === 0))) {
+      this.lock();
+      return;
+    }
     if (this.outdoors) { if (e.button === 0) { if (this.hovered === 'door') this.interact(); else this.outside?.interact(); } return; }
     if (e.button === 0) { if (this.inspect && this.inspect.dir === 1) { /* click = primary action if any */ if (!this.inspectAction('F')) this.endInspect(); } else this.interact(); }
     if (e.button === 2) { if (this.inspect) this.endInspect(); else if (this.seat === 'seated') this.standUp(); }
@@ -933,7 +941,10 @@ export class Engine implements RoomStoryCommands {
   onLockChange = () => {
     if (!this.live) return;
     this.ui.locked = document.pointerLockElement === this.renderer.domElement;
-    if (this.ui.locked) this.ui.cursorMode = false;
+    if (this.ui.locked) {
+      this.checkpointPointerPending = false;
+      this.ui.cursorMode = false;
+    }
     this.emit();
   };
   onResize = () => {
@@ -958,6 +969,7 @@ export class Engine implements RoomStoryCommands {
 
   /** Shows (true) or hides (false) the cursor. While shown the camera does not turn; moving and interacting still work. */
   setCursorMode(on: boolean) {
+    this.checkpointPointerPending = false;
     this.ui.cursorMode = on;
     if (on) { if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock(); }
     else this.lock();
@@ -966,6 +978,18 @@ export class Engine implements RoomStoryCommands {
   lock() {
     if (this.entryCovered) return;
     try { (this.renderer.domElement.requestPointerLock() as unknown as Promise<void>)?.catch?.(() => {}); } catch { /* ignore */ }
+  }
+
+  /** The loading curtain is gone. Don't gate movement on the browser granting pointer lock.
+   * A slow restore can outlast the menu click's transient activation. The first movement
+   * key or scene click can capture the mouse, without another story screen.
+   */
+  resumeCheckpointControls() {
+    if (this.entryCovered || !this.ui.started || this.ui.ended || this.ui.locked) return;
+    this.checkpointPointerPending = true;
+    this.ui.cursorMode = true;
+    this.emit();
+    if (navigator.userActivation?.isActive !== false) this.lock();
   }
 
   /* =================== FLOW =================== */
@@ -1249,6 +1273,7 @@ export class Engine implements RoomStoryCommands {
     this.audio.duckForVoice(on);
     this.outside?.setDucked?.(on);
   }
+  setBackgroundMusicStation(station: RadioStation) { this.audio.setBackgroundMusicStation(station); }
   setBackgroundMusicVolume(volume: number) { this.audio.setBackgroundMusicVolume(volume); }
   /** Leaves the inspect pose even when the host would keep the player there. */
   closeInspect() { this.endInspect(true); }
