@@ -59,20 +59,36 @@ function steelLadder(root:T.Object3D,x:number,z:number,m:T.Material,yaw=0){
   if(merged)group.add(new T.Mesh(merged,m));
 }
 
-function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register:(r:CityRect)=>void,stage?:StageCityAsset){
+function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false){
   const root=new T.Group();root.name="residence-malibu-ground-pools";parent.add(root);
   const {deck,main,kids}=P;
+  const cheaperPool = software || lowPoolDetail;
   const shell=m.lobbyWalk.clone();shell.color.set("#f0e9da");
   shell.envMapIntensity=.29;shell.roughness=.71;shell.clearcoat=.07;
-  const paver=m.mortar.clone();paver.color.set("#cfcebe");paver.roughness=.84;
-  const updatePoolPosts=mountPoolApproachLights(root,paver,software,register);
+  const paver=m.mortar.clone();paver.color.set("#dedad0");paver.roughness=.74;
+  const updatePoolPosts=mountPoolApproachLights(root,paver,cheaperPool,register);
   mountPoolWalk(root,paver,shell);
   const deckShape=poolOutlineShape({...deck,radius:0},[main]);
   const terrace=new T.Mesh(poolGroundGeometry(deckShape,5.7),paver);
   terrace.position.y=.19;terrace.name="residence-pool-limestone-deck";
   terrace.receiveShadow=!software;root.add(terrace);
   const fascia=m.lobbyDarkMarble.clone();fascia.color.set("#91ada6");fascia.roughness=.59;fascia.clearcoat=.08;
-  const updateWater=mountResidencePoolWater(root,[main,kids],software);
+  // Local spill on the submerged ceramic only; exterior limestone/walks keep their own material.
+  const poolWallBounce={value:0};
+  fascia.customProgramCacheKey=()=>"residence-pool-inner-wall-bounce-v1";
+  fascia.onBeforeCompile=shader=>{
+    shader.uniforms.sxWaterWallBounce=poolWallBounce;
+    shader.vertexShader=shader.vertexShader
+      .replace("#include <common>","#include <common>\nvarying float sxPoolWallY;")
+      .replace("#include <project_vertex>","#include <project_vertex>\nsxPoolWallY=(modelMatrix*vec4(transformed,1.0)).y;");
+    shader.fragmentShader=shader.fragmentShader
+      .replace("#include <common>","#include <common>\nvarying float sxPoolWallY; uniform float sxWaterWallBounce;")
+      .replace("#include <opaque_fragment>",`
+        float sxWaterEdge=smoothstep(.17,.31,sxPoolWallY)*(1.0-smoothstep(.345,.432,sxPoolWallY));
+        outgoingLight+=diffuseColor.rgb*vec3(.27,.79,1.0)*sxWaterEdge*sxWaterWallBounce;
+        #include <opaque_fragment>`);
+  };
+  const updateWater=mountResidencePoolWater(root,[main,kids],cheaperPool);
   const ladderSteel=new T.MeshStandardMaterial({color:"#c5cdd0",metalness:.68,roughness:.28,envMapIntensity:.85});
   const ring=(r:typeof main,outer:number,inner:number,h:number,y:number,bevel=0)=>{
     const o=growPoolOutline(r,outer),i=growPoolOutline(r,inner);
@@ -111,11 +127,11 @@ function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register
   steelLadder(root,242.68,61.87,ladderSteel,-Math.PI/2);
   mountPoolIslands(root,shell,software);
   const updateSplash=mountPoolSplash(root,software);
-  const updateFurnishing=mountResidencePoolFurnishing(root,register,software,stage);
+  const updateFurnishing=mountResidencePoolFurnishing(root,register,software,stage,cheaperPool);
   sign(root,"HỒ BƠI  ·  SÔNG XANH",237.1,1.30,40.6,4.35,.50,0);
   batch(root,"residence-pool-plinth",shell,[[237.1,.66,40.87,4.66,1.32,.33]]);
   for(const s of RESIDENCE_POOL_SOLIDS)register(s);
-  return {root,prefetch:updateFurnishing,update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);updatePoolPosts(dark);updateSplash(t,dark,distance);}};
+  return {root,prefetch:updateFurnishing,update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);poolWallBounce.value=.072*(1-dark)+.023;updatePoolPosts(dark,sun?.y,cloud);updateSplash(t,dark,distance);}};
 }
 
 function mountGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:StageCityAsset){
@@ -339,8 +355,8 @@ function mountResidenceDriveMarkings(parent:T.Object3D){
   batch(group,"residence-driveway-crosswalk-safety",mark("#d9d8cc"),crossing);
 }
 
-export function mountResidenceAmenities(parent:T.Object3D,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset) {
-  const pool=mountGroundPool(parent,m,software,register,stage);
+export function mountResidenceAmenities(parent:T.Object3D,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false) {
+  const pool=mountGroundPool(parent,m,software,register,stage,lowPoolDetail);
   const garage=mountGarage(parent,m,software,stage);
   mountResidenceDriveMarkings(parent);
   let elapsed=0;

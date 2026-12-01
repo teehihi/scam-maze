@@ -64,6 +64,8 @@ export interface OutsideView {
   rainAmount?(): number;
   /** 0..1: how bright the sky is outside. Drives the light through the window. */
   daylight?(): number;
+  /** 0..1: suppress film lens effects at a deliberately neutral exterior scene. */
+  neutralOptics?(): number;
 }
 /** Engine.activate options. entrance: play the scripted entrance shot (outside the door, the door opens, walk in) instead of appearing at the spawn. */
 export interface ActivateOptions {
@@ -851,10 +853,10 @@ export class Engine implements RoomStoryCommands {
     c.addPass(this.bloom);
     c.addPass(new OutputPass());
     this.finalPass = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.9 }, uCA: { value: 0.0018 }, uFade: { value: 1 }, uDesat: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.9 }, uCA: { value: 0.0018 }, uGrain: { value: 0.035 }, uFade: { value: 1 }, uDesat: { value: 0 } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader: `
-        uniform sampler2D tDiffuse; uniform float uTime, uVig, uCA, uFade, uDesat; varying vec2 vUv;
+        uniform sampler2D tDiffuse; uniform float uTime, uVig, uCA, uGrain, uFade, uDesat; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + uTime*43.0)*43758.5453); }
         void main(){
           vec2 d = vUv - 0.5;
@@ -869,7 +871,7 @@ export class Engine implements RoomStoryCommands {
           // gentle split-tone: cool shadows, warm highs
           col += vec3(-0.006, 0.0, 0.014) * (1.0 - smoothstep(0.0, 0.35, l));
           col *= 1.0 - uVig * smoothstep(0.18, 0.75, r2*1.6);
-          col += (h(vUv*vec2(1920.,1080.)) - 0.5) * 0.035;
+          col += (h(vUv*vec2(1920.,1080.)) - 0.5) * uGrain;
           col *= uFade;
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -1980,7 +1982,10 @@ export class Engine implements RoomStoryCommands {
     }
     fu.uTime.value = this.t % 100;
     const tension = this.story === 'ringing' || this.story === 'call' || this.extMood === 'tense' ? 1 : 0;
-    fu.uVig.value += ((0.85 + tension * 0.35) - fu.uVig.value) * dt * 0.8;
+    const neutral = this.outdoors ? this.outside?.neutralOptics?.() ?? 0 : 0;
+    fu.uCA.value = THREE.MathUtils.damp(fu.uCA.value, THREE.MathUtils.lerp(.0018,.00012,neutral), 5, dt);
+    fu.uGrain.value = THREE.MathUtils.damp(fu.uGrain.value, THREE.MathUtils.lerp(.035,.012,neutral), 5, dt);
+    fu.uVig.value += ((0.85 + tension * 0.35 - neutral * .38) - fu.uVig.value) * dt * 0.8;
     fu.uDesat.value += ((tension * 0.18) - fu.uDesat.value) * dt * 0.6;
 
     const r = this.renderer;

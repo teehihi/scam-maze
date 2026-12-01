@@ -254,6 +254,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     exposure: () => 1.26 + 0.16 * world.atmosphere.state.nightFactor,
     rainAmount: () => world.atmosphere.state.rainIntensity,
     daylight: () => 1 - world.atmosphere.state.nightFactor,
+    neutralOptics: () => city?.poolOpticsAt(world.feet.x, world.feet.y, world.feet.z) ?? 0,
   });
   // Attach the original room/street bridge first. The city can load after the
   // room is interactive, and a slow/failed city asset never blocks the chapter.
@@ -267,6 +268,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           recoverAuthoredTraffic: true,
           skyPresentation: "chapter",
           deferAmbient: true,
+          ...(room.quality === "low" ? { lowPoolDetail: true } : {}),
           ...(feet ? { resumePosition: { x: feet[0], z: feet[2], ...(feet[1] > 12 ? { y: feet[1] + 1.62 } : {}) } } : {}),
         });
         if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady);

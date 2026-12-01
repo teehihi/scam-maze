@@ -1,3 +1,4 @@
+import { poolContactShadowFragment } from "./poolContactShadow";
 import * as T from "three";
 import type { CityRect } from "./cityGen";
 import { createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
@@ -98,8 +99,8 @@ function poolLampField(){
     let light=0;
     for(const [lx,lz] of POOL_POSTS){
       const inward=lx>240 ? lx-1.25 : lx<224 ? lx+1.22 : lx-.6;
-      const dist=((wx-inward)/3.3)**2+((wz-lz)/4.0)**2;
-      if(dist<5)light+=Math.exp(-dist*1.28)*.87;
+      const dist=((wx-inward)/2.85)**2+((wz-lz)/3.30)**2;
+      if(dist<4.8)light+=Math.exp(-dist*1.3)*.97;
     }
     data[z*w+x]=Math.round(Math.min(1,light)*255);
   }
@@ -110,21 +111,31 @@ function poolLampField(){
 }
 
 export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMaterial,software:boolean,register:(r:CityRect)=>void){
-  const field=poolLampField(), dark={value:0};
+  const field=poolLampField(), lamps={value:0}, skyBounce={value:0}, shadowSoftness={value:0};
   const disposeField=()=>{ground.removeEventListener("dispose",disposeField);field.dispose();};
   ground.addEventListener("dispose",disposeField);
-  ground.customProgramCacheKey=()=>"sx-pool-path-and-deck-light-v2";
+  ground.customProgramCacheKey=()=>software?"sx-pool-path-and-deck-light-v5":"sx-pool-path-and-deck-light-v5-contact";
   ground.onBeforeCompile=shader=>{
     shader.uniforms.poolWalkLightMap={value:field};
     shader.uniforms.poolWalkLightBounds={value:poolLightBounds};
-    shader.uniforms.poolWalkNight=dark;
+    shader.uniforms.poolWalkLamps=lamps;
+    shader.uniforms.poolSkyBounce=skyBounce;
+    if (!software) {
+      shader.uniforms.sxPoolShadowSoftness=shadowSoftness;
+      shader.fragmentShader=poolContactShadowFragment(shader.fragmentShader);
+    }
     shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nvarying vec2 vPoolWalkXZ;")
       .replace("#include <project_vertex>","#include <project_vertex>\nvPoolWalkXZ=(modelMatrix*vec4(transformed,1.0)).xz;");
     shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
           varying vec2 vPoolWalkXZ;
           uniform sampler2D poolWalkLightMap;
           uniform vec4 poolWalkLightBounds;
-          uniform float poolWalkNight;`)
+          uniform float poolWalkLamps, poolSkyBounce;
+          float sxPaverHash(vec2 p) {
+            vec3 v=fract(vec3(p.xyx)*.1031);
+            v+=dot(v,v.yzx+33.33);
+            return fract((v.x+v.y)*v.z);
+          }`)
       .replace("#include <map_fragment>",`#include <map_fragment>
           // Staggered limestone joints in meters, unchanged at a deck/path join.
           float sxCourse=floor(vPoolWalkXZ.y/.57);
@@ -134,11 +145,19 @@ export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMateri
           float sxAA=max(fwidth(sxSeam),.002);
           float sxBlock=.99+.035*fract(sin(dot(floor(vec2(vPoolWalkXZ.x/.84+mod(sxCourse,2.0)*.5,sxCourse)),vec2(15.27,31.93)))*19917.16);
           diffuseColor.rgb*=mix(.72,sxBlock,smoothstep(.003-sxAA,.007+sxAA,sxSeam));`)
+      .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
+          // Variation aligned to the metre-scale scan; do not introduce noisy specular glitter.
+          vec2 sxStoneCell=floor(vec2(vPoolWalkXZ.x/.84+mod(floor(vPoolWalkXZ.y/.57),2.0)*.5,vPoolWalkXZ.y/.57));
+          roughnessFactor=clamp(roughnessFactor*mix(.88,1.15,sxPaverHash(sxStoneCell)),.48,.98);`)
       .replace("#include <opaque_fragment>",`
           vec2 sxPoolUv=(vPoolWalkXZ-poolWalkLightBounds.xy)*poolWalkLightBounds.zw;
-          if(poolWalkNight>0.0&&all(greaterThanEqual(sxPoolUv,vec2(0.0)))&&all(lessThanEqual(sxPoolUv,vec2(1.0)))) {
+          if(all(greaterThanEqual(sxPoolUv,vec2(0.0)))&&all(lessThanEqual(sxPoolUv,vec2(1.0)))) {
             float sxPoolIrr=texture2D(poolWalkLightMap,sxPoolUv).r;
-            outgoingLight+=diffuseColor.rgb*vec3(1.0,.83,.62)*sxPoolIrr*poolWalkNight*.78;
+            outgoingLight+=diffuseColor.rgb*vec3(1.0,.85,.68)*sxPoolIrr*poolWalkLamps*1.21;
+            // Broad muted bounce from the open pool, strongest on the coping side of the east deck.
+            float sxDeckEdge=smoothstep(1.2,3.9,abs(vPoolWalkXZ.x-242.5));
+            float sxNearWater=smoothstep(38.,42.,vPoolWalkXZ.y)*(1.-smoothstep(75.,80.,vPoolWalkXZ.y));
+            outgoingLight+=diffuseColor.rgb*vec3(.72,.87,.91)*(1.-.58*sxDeckEdge)*sxNearWater*poolSkyBounce;
           }
           #include <opaque_fragment>`);
   };
@@ -158,7 +177,15 @@ export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMateri
     mesh.name=`residence-pool-real-lamp-${name}`;mesh.computeBoundingSphere();root.add(mesh);
   }
   for(const [x,z] of POOL_POSTS)register({x0:x-.14,x1:x+.14,z0:z-.14,z1:z+.14});
-  return (night:number)=>{dark.value=T.MathUtils.smoothstep(night,.14,.79);lens.emissiveIntensity=.08+dark.value*3.6;};
+  return (night:number, sunY=1, cloud=.0)=>{
+    // Practical lights start filling in before sunset, also on a dark overcast evening.
+    const dusk=1-T.MathUtils.smoothstep(sunY,.06,.30);
+    lamps.value=Math.max(T.MathUtils.smoothstep(night,.08,.74),dusk*(.24+.16*T.MathUtils.clamp(cloud,0,1)));
+    skyBounce.value=(1-night)*(.027+.065*T.MathUtils.clamp(cloud,0,1));
+    shadowSoftness.value=(1-T.MathUtils.smoothstep(night,.08,.52))*
+      T.MathUtils.smoothstep(sunY,.01,.22)*T.MathUtils.lerp(1,1.36,T.MathUtils.clamp(cloud,0,1));
+    lens.emissiveIntensity=.08+lamps.value*3.6;
+  };
 }
 
 /** Lawn keeps the photo scan but breaks the single vivid green look at human scale. */

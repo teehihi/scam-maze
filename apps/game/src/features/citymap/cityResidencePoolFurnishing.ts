@@ -1,6 +1,7 @@
 import type { StageCityAsset } from "./cityAssetReveal";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { RESIDENCE_POOL_ISLANDS } from "./cityResidenceAmenitiesPlan";
@@ -56,18 +57,21 @@ function addContactShadows(root:T.Group, layout:readonly Furniture[]) {
   const side = 32, pixels = new Uint8Array(side*side*4);
   for(let j=0;j<side;j++)for(let i=0;i<side;i++){
     const r = Math.hypot((i+.5)/side*2-1,(j+.5)/side*2-1);
-    const alpha = 1-T.MathUtils.smoothstep(r,.27,1);
+    const alpha = 1-T.MathUtils.smoothstep(r,.34,1);
     pixels[(j*side+i)*4+1] = Math.round(255*alpha);
   }
   const alphaMap=new T.DataTexture(pixels,side,side);
   alphaMap.minFilter=alphaMap.magFilter=T.LinearFilter;
   alphaMap.needsUpdate=true;
-  const material=new T.MeshBasicMaterial({color:0x231d18,alphaMap,transparent:true,opacity:.37,depthWrite:false});
+  const material=new T.MeshBasicMaterial({color:0x211e19,alphaMap,transparent:true,opacity:.51,depthWrite:false});
   const mesh=new T.InstancedMesh(new T.PlaneGeometry().rotateX(-Math.PI/2),material,layout.length);
   const pose=new T.Object3D();
   for(const [i,{kind,x,z,yaw,scale=1}] of layout.entries()){
     const [w,d]=pieces[kind].footprint;
-    pose.position.set(x,kind==="palm"?RESIDENCE_POOL_ISLANDS[0].soilY+.001:.191,z);pose.rotation.y=yaw;pose.scale.set((w+.47)*scale,1,(d+.45)*scale);
+    pose.position.set(x,kind==="palm"?RESIDENCE_POOL_ISLANDS[0].soilY+.001:.191,z);pose.rotation.y=yaw;
+    // Keep lounge chair feet inside the denser part of the same instanced soft shadow.
+    const spread = kind === "lounger" ? .65 : .45;
+    pose.scale.set((w+spread)*scale,1,(d+spread)*scale);
     pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);
   }
   mesh.name="residence-pool-furniture-contact-shadows";
@@ -75,8 +79,35 @@ function addContactShadows(root:T.Group, layout:readonly Furniture[]) {
   root.add(mesh);
 }
 
+/**
+ * Real solar shadows from small silhouette meshes, not a second light/atlas and not
+ * the high-poly visible models. The yard uses the same sun as the rest of Saigon.
+ */
+export function createPoolSunCasters(layout: readonly Furniture[]) {
+  const shapes: T.BufferGeometry[] = [];
+  const append = (g:T.BufferGeometry, x:number,y:number,z:number, tilt:number, piece:Furniture) => {
+    const { scale=1, yaw } = piece;
+    g.rotateX(tilt).translate(x,y,z).scale(scale,scale,scale).rotateY(yaw).translate(piece.x,.19,piece.z);
+    shapes.push(g);
+  };
+  for (const piece of layout) {
+    if (piece.kind === "lounger") {
+      append(new T.BoxGeometry(.61,.071,1.17),0,.30,.27,0,piece);
+      append(new T.BoxGeometry(.61,.065,.77),0,.56,-.58,.61,piece);
+      for (const x of [-.248,.248]) for (const z of [-.57,.66])
+        append(new T.BoxGeometry(.06,.28,.064),x,.15,z,0,piece);
+    } else if (piece.kind === "umbrella") {
+      append(new T.CylinderGeometry(.035,.046,2.24,8),0,1.12,0,0,piece);
+      append(new T.CylinderGeometry(.115,1.31,.37,12),0,2.31,0,0,piece);
+    }
+  }
+  const merged=shapes.length ? mergeGeometries(shapes) : null;
+  shapes.forEach(g=>g.dispose());
+  return merged;
+}
+
 /** Bake each GLB's part matrices into instanced placements; one file fetch per model type. */
-export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRect)=>void, software=false, stage?:StageCityAsset) {
+export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRect)=>void, software=false, stage?:StageCityAsset,cheaperPool=software) {
   const root = new T.Group();
   root.name = "residence-pool-reusable-models";
   parent.add(root);
@@ -102,6 +133,19 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
       if (Math.min(size.x,size.y,size.z) < .001) { disposeScene(scene); return; }
       // Align on the trunk foot, not the center of the asymmetric frond AABB.
       if(kind==="palm"){center.x=0;center.z=0;}
+      // Powder-coated seats and woven parasols don't read as pure white plastic in shade.
+      if (kind === "lounger" || kind === "umbrella") {
+        const tuned = new Set<T.Material>();
+        scene.traverse(obj => {
+          if (!(obj instanceof T.Mesh)) return;
+          for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+            if (!(mat instanceof T.MeshStandardMaterial) || tuned.has(mat)) continue;
+            tuned.add(mat);
+            mat.color.multiply(new T.Color(kind === "lounger" ? "#d7d4cc" : "#ebe6da"));
+            mat.roughness = Math.max(mat.roughness, kind === "lounger" ? .64 : .83);
+          }
+        });
+      }
       const dims = pieces[kind].model;
       const fit = new T.Vector3(dims[0]/size.x,dims[1]/size.y,dims[2]/size.z);
       const fitMat = new T.Matrix4().makeScale(fit.x,fit.y,fit.z).multiply(new T.Matrix4().makeTranslation(-center.x,-bbox.min.y,-center.z));
@@ -112,7 +156,7 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
         const instances = new T.InstancedMesh(obj.geometry,obj.material,layout.length);
         instances.name = "residence-pool-" + kind;
         instances.receiveShadow = !software;
-        instances.castShadow = !software && (kind==="palm" || kind==="umbrella");
+        instances.castShadow = !cheaperPool && kind==="palm";
         for (const [i,{x,z,yaw,scale=1}] of layout.entries()) {
           pose.position.set(x,kind==="palm"?RESIDENCE_POOL_ISLANDS[0].soilY:.19,z);pose.rotation.y=yaw;pose.scale.setScalar(scale);pose.updateMatrix();
           instances.setMatrixAt(i,combined.copy(pose.matrix).multiply(fitMat).multiply(obj.matrixWorld));
@@ -133,8 +177,19 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
         else publish();
       });
     }).catch(error=>console.warn("[residence] Pool furniture unavailable",kind,error)));
-    void Promise.all(requests).then(() => {
-      if (parent.parent && loaded.length) addContactShadows(root, loaded);
+    void Promise.all(requests).then(()=>{
+      if (!parent.parent || !loaded.length) return;
+      addContactShadows(root,loaded);
+      if (!cheaperPool) {
+        const geometry = createPoolSunCasters(loaded);
+        if (geometry) {
+          const mat = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+          const caster = new T.Mesh(geometry,mat);
+          caster.name="residence-pool-sun-caster-batch";
+          caster.castShadow = true;
+          root.add(caster);
+        }
+      }
     });
   }
   let requested=false;

@@ -1,3 +1,4 @@
+import { RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
 import { createCityAssetReveal, createCityGeometryWarmup } from "./cityAssetReveal";
 import { createCityAmbientQueue } from "./cityAmbientQueue";
 import { mountCityRiderHelmets } from "./cityRiderHelmets";
@@ -37,6 +38,8 @@ export interface SaigonCityOptions {
   attachCore?: boolean;
   chunkMeters?: number;
   forceHighQuality?: boolean;
+  /** Use the same pool light palette with the cheaper shadow and reflection path. */
+  lowPoolDetail?: boolean;
   coreHumans?: boolean;
   coreBaothu?: boolean;
   coreNoLife?: boolean;
@@ -65,6 +68,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     // The base world can still use a renderer that does not expose diagnostics.
   }
 
+  const previousLightBalance = engine.atmosphere.useSaigonLightBalance;
+  const previousLightInfluence = engine.atmosphere.saigonLightInfluence;
+  engine.atmosphere.useSaigonLightBalance = true;
+  engine.atmosphere.saigonLightInfluence = 0;
   const root = new THREE.Group();
   root.name = "saigon-city-expansion";
   engine.outdoorRoot.add(root);
@@ -140,6 +147,8 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     engine.cityStructure = previousStructure;
     if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
     restoreDaySky?.();
+    engine.atmosphere.useSaigonLightBalance = previousLightBalance;
+    engine.atmosphere.saigonLightInfluence = previousLightInfluence;
   }
 
   try {
@@ -254,7 +263,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           },
           build: () => {
             const started = performance.now();
-            residence = mountCityResidence(detail,parcel,software,registerLotSolid,assetReveal.stage);
+            residence = mountCityResidence(detail,parcel,software,registerLotSolid,assetReveal.stage,options.lowPoolDetail);
             engine.cityStructure = residence.hooks;
             // Initial setup shares one registration below. Late district mounts
             // must also attach their new obstacles to the traffic simulator.
@@ -515,9 +524,16 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       bus06ConnectorStreet: extension.bus06Connector?.streetId ?? null,
     };
 
+    const poolAppearanceAt = (x:number,y:number,z:number) => {
+      const {deck} = RESIDENCE_POOL;
+      const distance = Math.hypot(Math.max(deck.x0-x,0,x-deck.x1), Math.max(deck.z0-z,0,z-deck.z1));
+      return Number(Boolean(residenceStream?.detailed))
+        * (1-THREE.MathUtils.smoothstep(distance,2,11)) * (1-THREE.MathUtils.smoothstep(y,3,7));
+    };
     return {
       city, layer, trafficExtension: extension, diagnostics,
       startAmbientLife: () => ambientQueue?.start(),
+      poolOpticsAt: poolAppearanceAt,
       prepareResidenceAt(x: number,z: number) { residenceStream?.prepare(x,z); },
       getResidenceStreamStats: () => ({
         built: residenceStream?.built ?? false,
@@ -531,6 +547,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
         layer.update(x, z, nightFactor, wetness);
         const residenceInView=residenceStream?.update(x,z);
+        engine.atmosphere.saigonLightInfluence=poolAppearanceAt(x,engine.camera.position.y,z);
         // The district can prefetch props even while only its distant skyline is attached.
         residence?.prefetchPool(engine.camera.position);
         if (residenceInView) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);

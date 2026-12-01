@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { POOL_POSTS, POOL_WALK } from "./cityResidenceAccess";
 import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, RESIDENCE_POOL_SOLIDS } from "./cityResidenceAmenitiesPlan";
-import { RESIDENCE_POOL_FURNITURE, poolFurnitureBounds, poolPrefetchBand } from "./cityResidencePoolFurnishing";
+import { RESIDENCE_POOL_FURNITURE, poolFurnitureBounds, poolPrefetchBand, createPoolSunCasters } from "./cityResidencePoolFurnishing";
 import type { CityRect } from "./cityGen";
 
 const intersects = (a:CityRect,b:CityRect) =>
@@ -51,6 +51,17 @@ describe("Sông Xanh pool furnishing", () => {
         expect(Math.hypot(x-plant.x,z-plant.z)).toBeLessThan(plant.radius-.14);
     }
     expect(RESIDENCE_POOL_FURNITURE.filter(piece=>piece.kind==="umbrella")).toHaveLength(3);
+  });
+
+  it("uses one small static mesh for close chair and umbrella solar silhouettes",()=>{
+    expect(createPoolSunCasters([])).toBeNull();
+    const caster=createPoolSunCasters(RESIDENCE_POOL_FURNITURE)!;
+    caster.computeBoundingBox();
+    expect(caster.index!.count/3).toBeLessThan(1000);
+    expect(caster.boundingBox!.min.x).toBeGreaterThan(RESIDENCE_POOL.deck.x0);
+    expect(caster.boundingBox!.max.x).toBeLessThan(RESIDENCE_POOL.deck.x1);
+    expect(caster.boundingBox!.max.y).toBeCloseTo(2.685,2);
+    caster.dispose();
   });
 
   it("uses eight 1.9 m loungers and four planter styles",()=>{
