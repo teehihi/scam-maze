@@ -1,0 +1,69 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import * as T from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { POOL_LAMP_LENS_Y, POOL_POSTS, mountPoolApproachLights } from "./cityResidenceAccess";
+import { instancePoolPathLamp, mountPoolPathLampModel } from "./cityResidencePoolLamp";
+
+const readLamp=()=>{
+  const bytes=Uint8Array.from(readFileSync(new URL("./assets/pool-path-lamp.glb",import.meta.url)));
+  return new GLTFLoader().parseAsync(bytes.buffer,"");
+};
+
+afterEach(()=>vi.restoreAllMocks());
+
+describe("Sông Xanh pool path fixture",()=>{
+  it("mounts the original GLB in four instanced draws, keeping every optic at the shared light height",async()=>{
+    const {scene}=await readLamp();
+    const {batch,optics}=instancePoolPathLamp(scene,POOL_POSTS,POOL_LAMP_LENS_Y);
+    expect(batch.children).toHaveLength(4);
+    expect(optics).toHaveLength(1);
+    const optic=batch.getObjectByName("residence-pool-model-lamp-LED_Optic") as T.InstancedMesh;
+    expect(optic).toBeInstanceOf(T.InstancedMesh);
+    const m=new T.Matrix4();
+    let triangles=0;
+    for(const part of batch.children as T.InstancedMesh[]){
+      expect(part.count).toBe(POOL_POSTS.length);
+      triangles+=(part.geometry.index?.count ?? part.geometry.getAttribute("position").count)/3;
+    }
+    expect(triangles).toBeLessThan(2200);
+    for(const [i,[x,z]] of POOL_POSTS.entries()){
+      optic.getMatrixAt(i,m);
+      const lens=new T.Vector3(0,2.95,0).applyMatrix4(m);
+      expect(lens.x).toBeCloseTo(x,4);
+      expect(lens.y).toBeCloseTo(POOL_LAMP_LENS_Y,5);
+      expect(lens.z).toBeCloseTo(z,4);
+    }
+  });
+
+  it("requests the asset once on approach and preserves the current light level when it is published",async()=>{
+    const gltf=await readLamp();
+    const load=vi.spyOn(GLTFLoader.prototype,"loadAsync").mockResolvedValue(gltf);
+    const root=new T.Group();
+    new T.Group().add(root);
+    const stage=vi.fn((_batch,publish:()=>void)=>publish());
+    const model=mountPoolPathLampModel(root,POOL_POSTS,POOL_LAMP_LENS_Y,stage);
+    model.prefetch(150,1.6);
+    model.prefetch(30,74);
+    expect(load).not.toHaveBeenCalled();
+    model.update(.5);
+    model.prefetch(135,1.6);
+    model.prefetch(5,1.6);
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledOnce();
+    expect(stage).toHaveBeenCalledOnce();
+    const optic=root.getObjectByName("residence-pool-model-lamp-LED_Optic") as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
+    expect(optic.material.emissiveIntensity).toBeCloseTo(1.88);
+    model.update(1);
+    expect(optic.material.emissiveIntensity).toBeCloseTo(3.68);
+  });
+
+  it("registers original foot collisions before any browser asset is available",()=>{
+    const spat=vi.fn();
+    const ground=new T.MeshStandardMaterial();
+    mountPoolApproachLights(new T.Group(),ground,true,spat);
+    expect(spat.mock.calls.map(([p])=>p)).toEqual(POOL_POSTS.map(([x,z])=>({x0:x-.14,x1:x+.14,z0:z-.14,z1:z+.14})));
+    ground.dispose();
+  });
+});

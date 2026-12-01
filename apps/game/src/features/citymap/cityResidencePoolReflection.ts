@@ -2,7 +2,7 @@ import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import type { CityRect } from "./cityGen";
 
-const BANK_MESH = /^residence-(facade-|architecture-batch|park-asset-|pool-perimeter-natural-beds|pool-real-lamp-|pool-limestone-deck|pool-coping|pool-sun-shelf-coping|pool-umbrella|pool-palm|pool-island-)/;
+const BANK_MESH = /^residence-(facade-|architecture-batch|park-asset-|pool-perimeter-natural-beds|pool-(?:real|model)-lamp-|pool-limestone-deck|pool-coping|pool-sun-shelf-coping|pool-umbrella|pool-palm|pool-island-)/;
 const period = 1000 / 9;
 
 type Surface = T.Mesh<T.BufferGeometry, T.ShaderMaterial>;

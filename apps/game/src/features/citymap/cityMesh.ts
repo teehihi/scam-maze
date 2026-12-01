@@ -61,6 +61,8 @@ export interface Part {
   /** Quay quanh trục x cục bộ — dùng cho bánh xe nằm ngang (radian). */
   rx?: number;
   color: string;
+  /** Source water feature for runtime material selection; preserved when tiled. */
+  waterId?: string;
 }
 
 export interface CityMesh {
@@ -790,7 +792,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   }
 
   for (const wt of city.water) {
-    flatBox({ x: (wt.x0 + wt.x1) / 2, y: -0.1, z: (wt.z0 + wt.z1) / 2, sx: wt.x1 - wt.x0, sy: 0.16, sz: wt.z1 - wt.z0, color: "#12414d" });
+    flatBox({ x: (wt.x0 + wt.x1) / 2, y: -0.1, z: (wt.z0 + wt.z1) / 2, sx: wt.x1 - wt.x0, sy: 0.16, sz: wt.z1 - wt.z0, color: "#12414d", waterId: wt.id });
   }
   // cầu: mặt bê tông đi được bên trên nước
   for (const d of city.decks) {

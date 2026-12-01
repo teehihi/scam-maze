@@ -35,6 +35,7 @@ const fragment = /* glsl */`
   uniform float poolNight;
   uniform vec3 poolSunDir;
   uniform float poolCloud;
+  uniform float poolOvercast;
   uniform vec2 reflectedTowers[${RESIDENCE_TOWERS.length}];
   uniform vec3 poolCanopy[${CANOPY_COUNT}];
   uniform vec2 poolLamps[${POOL_POSTS.length}];
@@ -54,6 +55,10 @@ const fragment = /* glsl */`
     float bankDist=max(0.0,min(min(p.x-banks.x,banks.y-p.x),min(p.y,size.y-p.y)));
     float night = smoothstep(0.1, 0.9, poolNight);
     float dayFinish = smoothstep(.20,.60,poolSunDir.y)*(1.0-night);
+    float overcast = poolOvercast;
+    // Direct sunlight can be weak while the broad sky still lights and reflects.
+    // Hold the richer wave field and bank silhouettes through an overcast dusk.
+    float daylightOptics = max(dayFinish,overcast);
     float cycle = poolTime / 1800.0;
     float phase = cycle * 6.2831853;
 
@@ -71,7 +76,7 @@ const fragment = /* glsl */`
     vec2 smallRipples = n0*.24 + vec2(n1.y,-n1.x)*.14;
     vec2 windChop = vec2(0.0);
     vec2 dayRipples = smallRipples*.82;
-    if (dayFinish > .001 && pixelSpan < .28) {
+    if (daylightOptics > .001 && pixelSpan < .28) {
       // Wind runs along the pool, but the crest spacing and strength vary across
       // it. Use world coordinates so adjacent basins share airflow, not a UV loop.
       vec2 windDir = vec2(.47,.8827), crossWind = vec2(-.8827,.47);
@@ -92,7 +97,7 @@ const fragment = /* glsl */`
       vec2 fine = (n0*.15+vec2(n1.y,-n1.x)*.10)*(1.0-smoothstep(.055,.29,pixelSpan));
       dayRipples = swell*.43 + fine + windChop;
     }
-    vec2 slope = mix(swell+smallRipples,dayRipples,dayFinish)*wind;
+    vec2 slope = mix(swell+smallRipples,dayRipples,daylightOptics)*wind;
     if(sunShelf>.5){
       for(int i=0;i<${RESIDENCE_POOL_BUBBLERS.length};i++){
         vec2 jetDelta=world-splashOrigins[i];
@@ -187,12 +192,17 @@ const fragment = /* glsl */`
     float c1 = texture2D(causticField,vec2(lightHit.y,-lightHit.x)*.49+cycle*vec2(19.0,23.0)).r;
     float caustic = smoothstep(.16,.91,c0*.66+c1*.34);
     float direct = smoothstep(.02,.32,poolSunDir.y)*(1.0-.82*poolCloud);
-    vec3 absorption = exp(-mix(vec3(1.03,.32,.20),vec3(.82,.37,.29),dayFinish)*travel);
-    float floorLight = mix(.80,.68,dayFinish)+caustic*mix(.94,.75,dayFinish)*direct/(1.0+hitDepth*.44);
+    vec3 extinction = mix(mix(vec3(1.03,.32,.20),vec3(.82,.37,.29),dayFinish),vec3(.94,.43,.53),overcast);
+    vec3 absorption = exp(-extinction*travel);
+    vec3 diffuseMosaic = mix(vec3(dot(mosaic,vec3(.2126,.7152,.0722))),mosaic,.66);
+    mosaic = mix(mosaic,diffuseMosaic*vec3(.83,1.10,.97),overcast);
+    float floorLight = mix(mix(.80,.68,dayFinish),.51,overcast)
+      +caustic*mix(.94,.75,dayFinish)*direct*(1.0-.88*overcast)/(1.0+hitDepth*.44);
     vec3 body = mosaic*absorption*floorLight;
-    body += mix(vec3(.013,.132,.180),vec3(.033,.118,.138),dayFinish)*(1.0-absorption);
+    vec3 scatter = mix(vec3(.013,.132,.180),vec3(.033,.118,.138),dayFinish);
+    body += mix(scatter,vec3(.026,.112,.103),overcast)*(1.0-absorption);
     body *= mix(.84,1.0,smoothstep(.00,.24,bankDist));
-    body += vec3(.020,.061,.042)*sunShelf*direct;
+    body += vec3(.020,.061,.042)*sunShelf*direct*(1.0-.82*overcast);
 
     float line = 1.0-smoothstep(.15,.36,abs(uv.x-.89));
     float nightPools = (.20+caustic*.26)*(.32+.68*line);
@@ -205,9 +215,15 @@ const fragment = /* glsl */`
     vec3 daySky = mix(vec3(.26,.337,.42),vec3(.09,.235,.43),altitude);
     blueSky = mix(blueSky,daySky,dayFinish);
     blueSky = mix(blueSky, vec3(.35,.40,.43), smoothstep(.35,.93,poolCloud)*.68);
+    // Approximate the reflected sky as broad, gray-blue radiance. The remaining
+    // low sun shifts the horizon softly rather than tinting the entire pool cyan.
+    float horizonSun = .5 + .5*dot(ray.xz,poolSunDir.xz);
+    vec3 cloudHorizon = mix(vec3(.138,.169,.218),vec3(.247,.221,.219),horizonSun);
+    vec3 graySky = mix(cloudHorizon,vec3(.184,.207,.244),altitude);
+    blueSky = mix(blueSky,graySky,overcast);
     vec3 reflectedSky = mix(blueSky, vec3(0.038, 0.080, 0.16) * (0.61 + altitude * 0.39), night);
 
-    if(dayFinish > .001 && ray.y > .001) {
+    if(daylightOptics > .001 && ray.y > .001) {
       // A low-frequency reflection proxy of the actual residential blocks. Ray
       // position and waves move the silhouette without rendering the district again.
       const vec2 halfBlock = vec2(${TOWER_HALF.x.toFixed(1)},${TOWER_HALF.z.toFixed(1)});
@@ -232,7 +248,8 @@ const fragment = /* glsl */`
           float blur = 1.0-smoothstep(10.0,100.0,entry);
           float glass = .47 + blur*(.21*storeys+.15*panes);
           building = mix(vec3(.46,.45,.42),vec3(.067,.105,.14),glass);
-          buildingMask = smoothstep(0.0,2.2,min(exitAt-entry,roof-above))*dayFinish;
+          building = mix(building, mix(vec3(.23,.228,.224),vec3(.052,.078,.099),glass),overcast);
+          buildingMask = smoothstep(0.0,2.2,min(exitAt-entry,roof-above))*daylightOptics;
         }
       }
       reflectedSky = mix(reflectedSky,building,buildingMask*.88);
@@ -256,13 +273,14 @@ const fragment = /* glsl */`
       float crownT = max(0.0,dot(center,ray3)/max(.01,dot(ray3,ray3)));
       vec3 crownGap = center-ray3*crownT;
       float crownMask = (1.0-smoothstep(r2*.21,r2*1.04,dot(crownGap,crownGap)))*step(.01,crownT);
-      reflectedLeaves=max(reflectedLeaves,mix(canopyMask,max(canopyMask*.40,crownMask),dayFinish));
+      reflectedLeaves=max(reflectedLeaves,mix(canopyMask,max(canopyMask*.40,crownMask),daylightOptics));
       canopyShade=max(canopyShade,1.0-smoothstep(r2*.28,r2*1.15,dot(sunDelta,sunDelta)));
     }
     float leafBreakup=smoothstep(.19,.80,c0*.62+c1*.38);
-    reflectedSky=mix(reflectedSky,mix(vec3(.047,.081,.053),vec3(.012,.026,.027),night),
+    vec3 leafReflection=mix(vec3(.047,.081,.053),vec3(.059,.076,.069),overcast);
+    reflectedSky=mix(reflectedSky,mix(leafReflection,vec3(.012,.026,.027),night),
       reflectedLeaves*(.67+leafBreakup*.22)*smoothstep(-.05,.29,ray.y));
-    body*=1.0-canopyShade*mix(.28,.45,dayFinish)*(1.0-night);
+    body*=1.0-canopyShade*mix(mix(.28,.45,dayFinish),.21,overcast)*(1.0-night);
 
     if (poolReflectionReady > .5 && dayFinish > .001) {
       vec4 uvh=poolReflectionVP*vec4(vPoolWorld,1.0);
@@ -285,7 +303,7 @@ const fragment = /* glsl */`
     float sunLight=(1.0-night)*smoothstep(.06,.30,poolSunDir.y)*(1.0-.86*poolCloud);
     reflectedSky+=vec3(.78,.84,1.0)*glint*lane*moonLight*(.65+leafBreakup*.57);
     reflectedSky+=vec3(1.0,.89,.65)*(pow(sunAlignment,88.0)*.13+pow(sunAlignment,365.0)*1.10)
-      *sunLight*(1.0-reflectedLeaves*.78)*mix(1.0,.56,dayFinish);
+      *sunLight*(1.0-.90*overcast)*(1.0-reflectedLeaves*.78)*mix(1.0,.56,dayFinish);
     // Night reflections originate at the installed fixtures instead of a repeated stripe.
     vec3 lampBounce = vec3(0.0);
     if(night > .01 && ray.y > .04){
@@ -298,12 +316,12 @@ const fragment = /* glsl */`
     }
     // Preserve the nominal Fresnel reflection; nearby waves read the floor, while
     // the oblique far surface catches a little more sky and the bank silhouette.
-    float bankReflection = fresnel + (1.0-fresnel)*dayFinish*.13*smoothstep(.32,.92,1.0-V.y);
+    float bankReflection = fresnel + (1.0-fresnel)*mix(dayFinish*.13,.22,overcast)*smoothstep(.32,.92,1.0-V.y);
     vec3 colour=mix(body,reflectedSky+lampBounce*night,clamp(bankReflection,0.0,0.98));
     // Windward facets briefly catch bright sky against the darker back faces.
     // Gate by grazing view, cloud and shadow; do not paint white stripes on the floor.
     float crest = smoothstep(.038,.133,dot(windChop,V.xz));
-    float crestLight = crest*dayFinish*(1.0-.69*poolCloud)*(1.0-.71*canopyShade)
+    float crestLight = crest*daylightOptics*(1.0-.69*poolCloud)*(1.0-.71*canopyShade)*mix(1.0,.30,overcast)
       *smoothstep(.12,.91,1.0-V.y);
     colour += vec3(.14,.174,.20)*crestLight;
     colour+=vec3(.80,.87,1.0)*glint*lane*moonLight*.19;
@@ -313,6 +331,12 @@ const fragment = /* glsl */`
     #include <fog_fragment>
   }
 `;
+
+// Clear weather (.18) and deep night keep their original tuning. Fade during
+// transitions, with the standard overcast preset (.68) near full diffuse light.
+function poolOvercastWeight(cloud: number, darkness: number) {
+  return T.MathUtils.smoothstep(cloud,.38,.72)*(1-T.MathUtils.smoothstep(darkness,.10,.75));
+}
 
 export function mountResidencePoolWater(parent:T.Object3D, pools:readonly PoolBasin[], software = false) {
   const loader = new T.TextureLoader();
@@ -326,7 +350,7 @@ export function mountResidencePoolWater(parent:T.Object3D, pools:readonly PoolBa
   const rippleNormal = tiled("water-surface-normal.webp");
   const causticField = tiled("water-caustics.webp");
   const mainAerators=RESIDENCE_POOL_MAIN_AERATORS.map(({x,z})=>new T.Vector2(x,z));
-  const time = {value:0}, night = {value:0}, cloud={value:.27};
+  const time = {value:0}, night = {value:0}, cloud={value:.27}, overcast={value:0};
   const sun={value:new T.Vector3(.4,.51,-.68).normalize()};
   const canopy=[...RESIDENCE_POOL_GARDEN.map(([x,z],i)=>new T.Vector3(x,z,i>3?1.8:2.45)),
     ...RESIDENCE_POOL_ISLANDS.map(({x,z,scale})=>new T.Vector3(x,z,2.15*scale))];
@@ -360,7 +384,7 @@ export function mountResidencePoolWater(parent:T.Object3D, pools:readonly PoolBa
         bankWidth:{value:banks},sunShelf:{value:i===0?0:1},
         splashOrigins:{value:RESIDENCE_POOL_BUBBLERS.map(({x,z,dx,dz})=>new T.Vector2(x+dx,z+dz))},
         waterDepths:{value:i===0?new T.Vector2(.78,1.58):new T.Vector2(.125,.238)},
-        poolTime:time,poolNight:night,poolSunDir:sun,poolCloud:cloud,poolCanopy:{value:canopy},poolLamps:{value:lamps},reflectedTowers:{value:towers},
+        poolTime:time,poolNight:night,poolSunDir:sun,poolCloud:cloud,poolOvercast:overcast,poolCanopy:{value:canopy},poolLamps:{value:lamps},reflectedTowers:{value:towers},
       },
     });
     // City graph teardown also disposes these named texture properties.
@@ -382,5 +406,6 @@ export function mountResidencePoolWater(parent:T.Object3D, pools:readonly PoolBa
     night.value = darkness;
     if(sunDirection)sun.value.copy(sunDirection);
     if(cloudCover!==undefined&&Number.isFinite(cloudCover))cloud.value=T.MathUtils.clamp(cloudCover,0,1);
+    overcast.value=poolOvercastWeight(cloud.value,night.value);
   };
 }

@@ -1,6 +1,8 @@
 import { poolContactShadowFragment } from "./poolContactShadow";
 import * as T from "three";
 import type { CityRect } from "./cityGen";
+import type { StageCityAsset } from "./cityAssetReveal";
+import { mountPoolPathLampModel } from "./cityResidencePoolLamp";
 import { createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { CITY_ASPHALT_TILE_METERS } from "./citySurface";
 import { RESIDENCE_GARAGE, garageRampY, residenceDriveFootprints } from "./cityResidenceAmenitiesPlan";
@@ -110,9 +112,10 @@ function poolLampField(){
   return map;
 }
 
-export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMaterial,software:boolean,register:(r:CityRect)=>void){
+export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMaterial,software:boolean,register:(r:CityRect)=>void,stage?:StageCityAsset){
+  const model=mountPoolPathLampModel(root,POOL_POSTS,POOL_LAMP_LENS_Y,stage);
   const field=poolLampField(), lamps={value:0}, skyBounce={value:0}, shadowSoftness={value:0};
-  const disposeField=()=>{ground.removeEventListener("dispose",disposeField);field.dispose();};
+  const disposeField=()=>{ground.removeEventListener("dispose",disposeField);field.dispose();model.dispose();};
   ground.addEventListener("dispose",disposeField);
   ground.customProgramCacheKey=()=>software?"sx-pool-path-and-deck-light-v5":"sx-pool-path-and-deck-light-v5-contact";
   ground.onBeforeCompile=shader=>{
@@ -161,31 +164,16 @@ export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMateri
           }
           #include <opaque_fragment>`);
   };
-  const steel=new T.MeshStandardMaterial({color:"#303a37",metalness:.36,roughness:.52});
-  const concrete=new T.MeshStandardMaterial({color:"#575d59",roughness:.84});
-  const lens=new T.MeshStandardMaterial({color:"#fff2d9",roughness:.65,emissive:"#ffd7a8",emissiveIntensity:.08});
-  const instance=new T.Matrix4();
-  const pieces: Array<[string,T.BufferGeometry,T.Material,number]>=[
-    ["socket",new T.CylinderGeometry(.138,.162,.12,10),concrete,.24],
-    ["post",new T.CylinderGeometry(.037,.055,2.98,software?7:12),steel,1.73],
-    ["shade",new T.CylinderGeometry(.11,.238,.12,software?9:15),steel,3.215],
-    ["diffuser",new T.CylinderGeometry(.171,.166,.032,software?8:15),lens,POOL_LAMP_LENS_Y],
-  ];
-  for(const [name,geom,mat,y] of pieces){
-    const mesh=new T.InstancedMesh(geom,mat,POOL_POSTS.length);
-    POOL_POSTS.forEach(([x,z],i)=>mesh.setMatrixAt(i,instance.makeTranslation(x,y,z)));
-    mesh.name=`residence-pool-real-lamp-${name}`;mesh.computeBoundingSphere();root.add(mesh);
-  }
   for(const [x,z] of POOL_POSTS)register({x0:x-.14,x1:x+.14,z0:z-.14,z1:z+.14});
-  return (night:number, sunY=1, cloud=.0)=>{
+  return {prefetch:model.prefetch,dispose:model.dispose,update(night:number, sunY=1, cloud=.0){
     // Practical lights start filling in before sunset, also on a dark overcast evening.
     const dusk=1-T.MathUtils.smoothstep(sunY,.06,.30);
     lamps.value=Math.max(T.MathUtils.smoothstep(night,.08,.74),dusk*(.24+.16*T.MathUtils.clamp(cloud,0,1)));
     skyBounce.value=(1-night)*(.027+.065*T.MathUtils.clamp(cloud,0,1));
     shadowSoftness.value=(1-T.MathUtils.smoothstep(night,.08,.52))*
       T.MathUtils.smoothstep(sunY,.01,.22)*T.MathUtils.lerp(1,1.36,T.MathUtils.clamp(cloud,0,1));
-    lens.emissiveIntensity=.08+lamps.value*3.6;
-  };
+    model.update(lamps.value);
+  }};
 }
 
 /** Lawn keeps the photo scan but breaks the single vivid green look at human scale. */

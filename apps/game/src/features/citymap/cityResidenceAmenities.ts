@@ -66,7 +66,7 @@ function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register
   const shell=m.lobbyWalk.clone();shell.color.set("#f0e9da");
   shell.envMapIntensity=.29;shell.roughness=.71;shell.clearcoat=.07;
   const paver=m.mortar.clone();paver.color.set("#dedad0");paver.roughness=.74;
-  const updatePoolPosts=mountPoolApproachLights(root,paver,cheaperPool,register);
+  const poolPosts=mountPoolApproachLights(root,paver,cheaperPool,register,stage);
   mountPoolWalk(root,paver,shell);
   const deckShape=poolOutlineShape({...deck,radius:0},[main]);
   const terrace=new T.Mesh(poolGroundGeometry(deckShape,5.7),paver);
@@ -131,7 +131,7 @@ function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register
   sign(root,"HỒ BƠI  ·  SÔNG XANH",237.1,1.30,40.6,4.35,.50,0);
   batch(root,"residence-pool-plinth",shell,[[237.1,.66,40.87,4.66,1.32,.33]]);
   for(const s of RESIDENCE_POOL_SOLIDS)register(s);
-  return {root,prefetch:updateFurnishing,update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);poolWallBounce.value=.072*(1-dark)+.023;updatePoolPosts(dark,sun?.y,cloud);updateSplash(t,dark,distance);}};
+  return {root,dispose:poolPosts.dispose,prefetch(distance:number,height:number){poolPosts.prefetch(distance,height);updateFurnishing(distance,height);},update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);poolWallBounce.value=.072*(1-dark)+.023;poolPosts.update(dark,sun?.y,cloud);updateSplash(t,dark,distance);}};
 }
 
 function mountGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:StageCityAsset){
@@ -366,6 +366,7 @@ export function mountResidenceAmenities(parent:T.Object3D,m:Materials,software:b
     Math.max(deck.z0-camera.z,0,camera.z-deck.z1),
   );
   return {
+    dispose:pool.dispose,
     prefetchPool(camera:T.Vector3) { pool.prefetch(poolDistance(camera), camera.y); },
     update(dt:number,night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     const distance=poolDistance(camera);
