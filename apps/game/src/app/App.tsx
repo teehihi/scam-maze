@@ -104,6 +104,8 @@ export const App: React.FC = () => {
   const [continueAvailability, setContinueAvailability] = useState(readSavedContinueAvailability);
 
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings(getBrowserStorage()));
+  const audioSettingsRef = useRef(settings);
+  audioSettingsRef.current = settings;
 
   // Before paint, so every route (menu, chapter and the world pages) follows the language setting.
   useLayoutEffect(() => {
@@ -320,18 +322,19 @@ export const App: React.FC = () => {
       musicSourceRef.current = source;
 
       // Smooth fade-in from loading screen (ramp up over 3.0s)
+      const { soundEnabled, musicVolume } = audioSettingsRef.current;
       const targetGain =
-        settings.soundEnabled && onMenuScreenRef.current
-          ? Math.max(0, Math.min(1, settings.musicVolume * 0.28))
+        soundEnabled && onMenuScreenRef.current
+          ? Math.max(0, Math.min(1, musicVolume * 0.28))
           : 0;
       gainNode.gain.cancelScheduledValues(ctx.currentTime);
-      gainNode.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gainNode.gain.setValueAtTime(0, ctx.currentTime);
       gainNode.gain.linearRampToValueAtTime(targetGain, ctx.currentTime + 3.0);
       musicFadedInRef.current = true;
     } catch (err) {
       console.warn("Web Audio BGM source start error:", err);
     }
-  }, [settings.soundEnabled, settings.musicVolume]);
+  }, []);
 
   const startAmbientSource = useCallback(() => {
     const ctx = audioContextRef.current;
@@ -385,14 +388,14 @@ export const App: React.FC = () => {
     masterGain.gain.setValueAtTime(initialMasterGain, ctx.currentTime);
     masterGain.connect(ctx.destination);
 
-    // BGM Gain (starts at 0.0001, will fade in as loading starts)
+    // BGM Gain (starts silent, then follows the selected music volume)
     const musicGain = ctx.createGain();
-    musicGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    musicGain.gain.setValueAtTime(0, ctx.currentTime);
     musicGain.connect(masterGain);
 
-    // Street Ambient Gain (starts at 0.0001, will fade in when scene is revealed)
+    // Street Ambient Gain (starts silent, then fades in when the scene is revealed)
     const ambientGain = ctx.createGain();
-    ambientGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    ambientGain.gain.setValueAtTime(0, ctx.currentTime);
     ambientGain.connect(masterGain);
 
     // SFX Gain (for button hover and UI interaction, prominent punch)
@@ -505,17 +508,26 @@ export const App: React.FC = () => {
     if (!ambientGain || !ctx) return;
 
     if (sceneReady && !showLoading && route === "menu") {
-      const targetAmbient = settings.soundEnabled && !inPrologue ? Math.max(0, Math.min(1, settings.musicVolume * 0.25)) : 0;
+      const targetAmbient = settings.soundEnabled && !inPrologue ? Math.max(0, Math.min(1, settings.sfxVolume * 0.25)) : 0;
       if (!ambientFadedInRef.current) {
         ambientGain.gain.cancelScheduledValues(ctx.currentTime);
-        ambientGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        ambientGain.gain.linearRampToValueAtTime(targetAmbient, ctx.currentTime + 2.0);
+        if (targetAmbient === 0) {
+          ambientGain.gain.setValueAtTime(0, ctx.currentTime);
+        } else {
+          ambientGain.gain.setValueAtTime(0, ctx.currentTime);
+          ambientGain.gain.linearRampToValueAtTime(targetAmbient, ctx.currentTime + 2.0);
+        }
         ambientFadedInRef.current = true;
+      } else if (targetAmbient === 0) {
+        ambientGain.gain.cancelScheduledValues(ctx.currentTime);
+        ambientGain.gain.setValueAtTime(ambientGain.gain.value, ctx.currentTime);
+        ambientGain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.05);
+        ambientGain.gain.setValueAtTime(0, ctx.currentTime + 0.051);
       } else {
         ambientGain.gain.setTargetAtTime(targetAmbient, ctx.currentTime, 0.06);
       }
     }
-  }, [sceneReady, showLoading, route, inPrologue, settings.soundEnabled, settings.musicVolume]);
+  }, [sceneReady, showLoading, route, inPrologue, settings.soundEnabled, settings.sfxVolume]);
 
   // Reactive volume, route & mute synchronization with click-free 60ms transitions
   useEffect(() => {

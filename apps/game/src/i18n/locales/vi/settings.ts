@@ -30,7 +30,8 @@ const settings: LocaleShape<typeof en> = {
     heading: "Âm thanh và âm nền",
     enabled: "ĐANG BẬT",
     muted: "ĐÃ TẮT",
-    masterVolume: "Âm lượng chung",
+    musicVolume: "Nhạc nền",
+    sfxVolume: "Hiệu ứng âm thanh",
   },
   voice: {
     heading: "Giọng nói và sự thoải mái",

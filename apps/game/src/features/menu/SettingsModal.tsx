@@ -175,7 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="space-y-6 lg:border-l lg:border-white/10 lg:pl-10">
-          {/* Audio Toggle & Volume */}
+          {/* Audio toggle and separate music/effects volumes */}
           <div className="space-y-4 pt-5 border-t border-white/10 lg:border-t-0 lg:pt-0">
             <div className="flex items-center justify-between">
               <span className={SECTION_HEADING_CLASSES}>
@@ -197,27 +197,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className={`space-y-2 ${settings.soundEnabled ? "" : "opacity-50"}`}>
               <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>{t("sound.masterVolume")}</span>
+                <label htmlFor="settings-music-volume">{t("sound.musicVolume")}</label>
                 <span className="font-menu text-sm font-bold tabular-nums text-[#f3efe4]">
                   {formatPercent(locale, settings.musicVolume)}
                 </span>
               </div>
               <input
+                id="settings-music-volume"
                 type="range"
                 min={0}
                 max={1}
                 step={0.05}
                 value={settings.musicVolume}
                 disabled={!settings.soundEnabled}
-                aria-label={t("sound.masterVolume")}
-                onChange={(e) =>
-                  onUpdateSettings({
-                    musicVolume: Number(e.target.value),
-                    sfxVolume: Number(e.target.value),
-                  })
-                }
+                onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
                 className={`${RANGE_CLASSES} disabled:cursor-not-allowed`}
                 style={rangeFill(settings.musicVolume, 0, 1)}
+              />
+            </div>
+
+            <div className={`space-y-2 ${settings.soundEnabled ? "" : "opacity-50"}`}>
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <label htmlFor="settings-sfx-volume">{t("sound.sfxVolume")}</label>
+                <span className="font-menu text-sm font-bold tabular-nums text-[#f3efe4]">
+                  {formatPercent(locale, settings.sfxVolume)}
+                </span>
+              </div>
+              <input
+                id="settings-sfx-volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={settings.sfxVolume}
+                disabled={!settings.soundEnabled}
+                onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) })}
+                className={`${RANGE_CLASSES} disabled:cursor-not-allowed`}
+                style={rangeFill(settings.sfxVolume, 0, 1)}
               />
             </div>
           </div>

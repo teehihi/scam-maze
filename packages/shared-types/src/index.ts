@@ -21,7 +21,7 @@ export interface GameSettings {
   fov: number;         // Field of View, e.g. 65 - 85
   /** UI language. Display only; never affects game state. */
   language: GameLocale;
-  /** Voice volume for spoken lines, 0.0 to 1.0. Default 1.0. Multiplied by the master volume. */
+  /** Voice volume for spoken lines, 0.0 to 1.0. Default 1.0. Multiplied by sound effects volume. */
   voiceVolume: number;
   /** Show captions (subtitles) for spoken and non-speech sounds. Default true. */
   subtitlesEnabled: boolean;

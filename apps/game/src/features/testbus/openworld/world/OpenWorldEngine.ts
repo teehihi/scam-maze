@@ -2193,6 +2193,11 @@ export class OpenWorldEngine {
     this.traffic.audio.setMuted(muted);
   }
 
+  /** Embedded: the effects volume for the street's recorded ambience and vehicle sounds. */
+  public setStreetSfxVolume(volume: number) {
+    this.traffic.audio.setSfxVolume(volume);
+  }
+
   /** Embedded, player outside: move with the room's input and draw the backdrop. */
   public stepPlay(dt: number, input: PlayInput): PlayResult {
     const out = this.playOut;

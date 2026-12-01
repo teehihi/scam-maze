@@ -105,7 +105,7 @@ export class AudioSys implements Sfx {
   }
   /** Lowers rain, street and thunder under a voice line (`on`), and brings them back after. */
   setDuck(on: boolean) { this.duck = on ? 0.28 : 1; }
-  setVolume(v: number) { this.volume = v; if (this.master) this.master.gain.value = this.muted ? 0 : v; }
+  setVolume(v: number) { this.volume = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0)); if (this.master) this.master.gain.value = this.muted ? 0 : this.volume; }
   setMuted(m: boolean) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : this.volume; }
 
   private burst(opts: { dur: number; type?: BiquadFilterType; f: number; q?: number; f2?: number; vol: number; pos?: THREE.Vector3 | null; attack?: number; toBus?: 'out' | 'in' }) {

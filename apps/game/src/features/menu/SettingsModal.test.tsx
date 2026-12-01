@@ -137,16 +137,21 @@ describe("SettingsModal language selector", () => {
     );
   });
 
-  it("localizes the group name and the volume percentage in vi", () => {
+  it("localizes both audio volume controls and updates them independently in vi", () => {
     applyLocale("vi");
-    renderModal("vi");
+    const onUpdateSettings = renderModal("vi");
     expect(screen.getByRole("radiogroup", { name: "Ngôn ngữ" })).toBeTruthy();
     const expectedPercent = new Intl.NumberFormat("vi", {
       style: "percent",
       maximumFractionDigits: 0,
     }).format(BASE_SETTINGS.musicVolume);
-    expect(screen.getByText(expectedPercent)).toBeTruthy();
-    expect(screen.getByRole("slider", { name: "Âm lượng chung" })).toBeTruthy();
+    expect(screen.getAllByText(expectedPercent)).toHaveLength(2);
+    const music = screen.getByRole("slider", { name: "Nhạc nền" });
+    const effects = screen.getByRole("slider", { name: "Hiệu ứng âm thanh" });
+    fireEvent.change(music, { target: { value: "0.25" } });
+    expect(onUpdateSettings).toHaveBeenLastCalledWith({ musicVolume: 0.25 });
+    fireEvent.change(effects, { target: { value: "0.6" } });
+    expect(onUpdateSettings).toHaveBeenLastCalledWith({ sfxVolume: 0.6 });
   });
 
   it("renders no flag image", () => {
@@ -295,26 +300,32 @@ describe("SettingsModal voice and comfort controls", () => {
     expect(onUpdateSettings).toHaveBeenCalledWith({ englishVoiceFallback: true });
   });
 
-  it("keeps both volume controls in place and retains their values when sound is muted", () => {
+  it("keeps music, effects, and voice controls in place when sound is muted", () => {
     const modal = (soundEnabled: boolean) => <SettingsModal isOpen onClose={() => {}}
-      settings={{ ...BASE_SETTINGS, soundEnabled, voiceVolume: 0.5 }} onUpdateSettings={vi.fn()} />;
+      settings={{ ...BASE_SETTINGS, soundEnabled, musicVolume: 0.6, sfxVolume: 0.2, voiceVolume: 0.5 }} onUpdateSettings={vi.fn()} />;
     const view = render(modal(true));
-    const master = screen.getByRole("slider", { name: /master volume/i }) as HTMLInputElement;
+    const music = screen.getByRole("slider", { name: "Background music" }) as HTMLInputElement;
+    const effects = screen.getByRole("slider", { name: "Sound effects" }) as HTMLInputElement;
     const voice = screen.getByRole("slider", { name: "Voice volume" }) as HTMLInputElement;
-    expect(master.disabled).toBe(false);
+    expect(music.disabled).toBe(false);
+    expect(effects.disabled).toBe(false);
     expect(voice.disabled).toBe(false);
     view.rerender(modal(false));
-    expect(screen.getByRole("slider", { name: /master volume/i })).toBe(master);
+    expect(screen.getByRole("slider", { name: "Background music" })).toBe(music);
+    expect(screen.getByRole("slider", { name: "Sound effects" })).toBe(effects);
     expect(screen.getByRole("slider", { name: "Voice volume" })).toBe(voice);
-    expect(master.disabled).toBe(true);
+    expect(music.disabled).toBe(true);
+    expect(effects.disabled).toBe(true);
     expect(voice.disabled).toBe(true);
-    expect(master.value).toBe("0.75");
+    expect(music.value).toBe("0.6");
+    expect(effects.value).toBe("0.2");
     expect(voice.value).toBe("0.5");
     expect(screen.getByText(formatPercentForTest("en", 0.5))).toBeTruthy();
     expect(screen.getByLabelText("Captions")).toBeTruthy();
     expect(screen.getByLabelText("Reduced-stress mode")).toBeTruthy();
     view.rerender(modal(true));
-    expect(master.disabled).toBe(false);
+    expect(music.disabled).toBe(false);
+    expect(effects.disabled).toBe(false);
     expect(voice.disabled).toBe(false);
   });
 
@@ -325,11 +336,12 @@ describe("SettingsModal voice and comfort controls", () => {
     expect(hint?.textContent).toContain("Softer sounds");
   });
 
-  it("the new controls are native, reachable with Tab, after the master volume", () => {
+  it("the new controls are native and Tab-reachable after both audio volume sliders", () => {
     applyLocale("vi");
     renderModal("vi");
     const tabbable = tabbableElements(screen.getByRole("dialog"));
-    const master = screen.getByRole("slider", { name: "Âm lượng chung" });
+    const music = screen.getByRole("slider", { name: "Nhạc nền" });
+    const effects = screen.getByRole("slider", { name: "Hiệu ứng âm thanh" });
     const controls = [
       screen.getByLabelText(LABELS.vi.volume),
       screen.getByLabelText(LABELS.vi.captions),
@@ -337,8 +349,11 @@ describe("SettingsModal voice and comfort controls", () => {
       screen.getByLabelText(LABELS.vi.englishFallback),
       screen.getByLabelText(LABELS.vi.reducedStress),
     ];
-    let previous = tabbable.indexOf(master);
-    expect(previous).toBeGreaterThanOrEqual(0);
+    const musicIndex = tabbable.indexOf(music);
+    const effectsIndex = tabbable.indexOf(effects);
+    expect(musicIndex).toBeGreaterThanOrEqual(0);
+    expect(effectsIndex).toBe(musicIndex + 1);
+    let previous = effectsIndex;
     for (const control of controls) {
       expect(["INPUT"]).toContain(control.tagName);
       const index = tabbable.indexOf(control);

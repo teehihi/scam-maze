@@ -580,6 +580,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     bridge.commands?.duckForVoice?.(duckWorld);
   }, [bridge, engineReady, duckWorld]);
   const backgroundMusicVolume = settings.soundEnabled && !clockPaused ? settings.musicVolume : 0;
+  const sfxVolume = settings.soundEnabled && !clockPaused ? settings.sfxVolume : 0;
   const musicReady = engineReady && status === "playing";
   const chasingDog = musicReady && outdoors && Boolean(outsideDog?.marker && !outsideDog.headStart);
   const canOpenRadio = musicReady && !chasingDog && !introOpen && !hideHud && !clockPaused && !blocking &&
@@ -598,10 +599,15 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   }, [bridge, engineReady, backgroundMusicVolume]);
   useEffect(() => {
     if (!engineReady) return;
+    bridge.commands?.setSfxVolume?.(sfxVolume);
+  }, [bridge, engineReady, sfxVolume]);
+  useEffect(() => {
+    if (!engineReady) return;
     const commands = bridge.commands;
     return () => {
       commands?.duckForVoice?.(false);
       commands?.setBackgroundMusicVolume?.(0);
+      commands?.setSfxVolume?.(0);
       commands?.setChaseMusic?.(false);
     };
   }, [bridge, engineReady]);
@@ -1409,7 +1415,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   );
   const osReducedMotion = usePrefersReducedMotion();
   const writingReducedMotion = effectiveReducedMotion(settings.reducedMotion, osReducedMotion);
-  const keyVolume = settings.soundEnabled ? settings.sfxVolume : 0;
+  const keyVolume = settings.soundEnabled ? 1 : 0;
   const writingHost: ThesisWritingHost = {
     active: writingActive,
     setActive: setWritingActive,

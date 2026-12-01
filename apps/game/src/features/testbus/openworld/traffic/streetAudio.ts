@@ -21,6 +21,7 @@ export class SaigonStreetAudio {
   /** Recorded street bed (traffic, scooters, voices; shared with the main menu and the neighborhood). */
   private ambientGain: GainNode | null = null;
   private ambientLevel = 0;
+  private sfxVolume = 1;
   private muted = false;
   /** Seconds until the next horn somewhere in the traffic around the player (street life, not a reaction). */
   private nextStreetHorn = 4;
@@ -46,7 +47,7 @@ export class SaigonStreetAudio {
       try {
         this.ctx = new Ctor();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = this.muted ? 0 : 0.55;
+        this.masterGain.gain.value = this.muted ? 0 : 0.55 * this.sfxVolume;
         this.masterGain.connect(this.ctx.destination);
         this.initWetSprayBed();
       } catch {
@@ -374,7 +375,23 @@ export class SaigonStreetAudio {
   /** Follows the game's sound setting. */
   setMuted(muted: boolean) {
     this.muted = muted;
-    if (this.masterGain && this.ctx) this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.55, this.ctx.currentTime, 0.05);
+    if (this.masterGain && this.ctx) this.setMasterVolume(muted ? 0 : 0.55 * this.sfxVolume);
+  }
+  setSfxVolume(volume: number) {
+    this.sfxVolume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0;
+    if (this.masterGain && this.ctx) this.setMasterVolume(this.muted ? 0 : 0.55 * this.sfxVolume);
+  }
+  private setMasterVolume(volume: number) {
+    if (!this.masterGain || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    if (volume === 0) {
+      this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
+      this.masterGain.gain.linearRampToValueAtTime(0, now + 0.05);
+      this.masterGain.gain.setValueAtTime(0, now + 0.051);
+    } else {
+      this.masterGain.gain.setTargetAtTime(volume, now, 0.05);
+    }
   }
   get isMuted() {
     return this.muted;

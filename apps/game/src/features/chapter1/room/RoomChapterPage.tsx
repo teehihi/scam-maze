@@ -179,7 +179,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const openPause = useCallback(() => {
     dogPaused.current = true;
     timeline.setHostPaused(true);
-    engineRef.current?.setCursorMode(false);
+    engineRef.current?.setCursorMode(true);
     if (document.pointerLockElement) document.exitPointerLock();
     setPaused(true);
   }, [timeline]);
