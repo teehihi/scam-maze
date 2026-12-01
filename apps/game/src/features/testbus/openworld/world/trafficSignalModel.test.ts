@@ -147,6 +147,14 @@ describe("createGlbMastArmSignal", () => {
     expect(towardDriver(lens.getCenter(new T.Vector3()))).toBeGreaterThan(towardDriver(body.getCenter(new T.Vector3())));
   });
 
+  it("brings the upright to 6.2 m without shifting overhead heads from their lanes",()=>{
+    const {signal}=build(syntheticTemplate(),[2,5]);
+    const b=new T.Box3().setFromObject(signal.pole).getSize(new T.Vector3());
+    expect(b.y).toBeCloseTo(6.2,4);
+    expect(b.x).toBeCloseTo(.128,4);
+    expect(signal.heads.slice(1).map(head=>head.position.x)).toEqual([2,5]);
+  });
+
   it("casts shadows only from the pole, arm and bodies", () => {
     const { signal } = build(syntheticTemplate(), [2, 5]);
     signal.group.traverse((o) => {

@@ -3,7 +3,7 @@
 <text x="34" y="24" fill="#e7e3f5" font-size="13" font-weight="600">SCAMMAZE · Sài Gòn mở — bản đồ đo được</text>
 <text x="34" y="39" fill="#7f7899" font-size="9.5">1 px = 0.5 m · dựng từ openWorldBounds.json</text>
 <rect x="103" y="226" width="53" height="728" fill="#232a3a" stroke="#46527a" stroke-width="1"/>
-<rect x="92" y="554" width="11" height="96" fill="#232a3a" stroke="#46527a" stroke-width="1"/>
+<rect x="64.4" y="554" width="38.599999999999994" height="96" fill="#232a3a" stroke="#46527a" stroke-width="1"/>
 <rect x="151" y="819.6" width="54.6" height="25.2" fill="#232a3a" stroke="#46527a" stroke-width="1"/>
 <rect x="142" y="684.8" width="264" height="42.39999999999998" fill="#232a3a" stroke="#46527a" stroke-width="1"/>
 <rect x="142" y="542.8" width="264" height="42.39999999999998" fill="#232a3a" stroke="#46527a" stroke-width="1"/>
@@ -374,7 +374,7 @@
 <circle cx="194" cy="146" r="4.5" fill="#fde68a" stroke="#1b1725" stroke-width="1.5"/>
 <text x="201" y="150" fill="#f5f1e8" font-size="10" text-anchor="start">Landmark 81</text>
 <text x="115" y="590" fill="#8f96b0" font-size="9" opacity="0.9" transform="rotate(-90 115 590)" text-anchor="middle">Hẻm 462/14 · Lý Thái Tổ</text>
-<text x="104" y="602" fill="#8f96b0" font-size="9" opacity="0.9" transform="rotate(-90 104 602)" text-anchor="middle">Hẻm chợ phía tây</text>
+<text x="76.4" y="602" fill="#8f96b0" font-size="9" opacity="0.9" transform="rotate(-90 76.4 602)" text-anchor="middle">Chợ Bình Tây</text>
 <text x="156" y="832.6" fill="#8f96b0" font-size="9" opacity="0.9">Sân nhà trọ 59</text>
 <text x="147" y="697.8" fill="#8f96b0" font-size="9" opacity="0.9">Đại lộ 3/2 (bắc)</text>
 <text x="147" y="555.8" fill="#8f96b0" font-size="9" opacity="0.9">Đại lộ 3/2 (nam)</text>
@@ -390,5 +390,5 @@
 <text x="126" y="969" fill="#9d94bd" font-size="9">50 m</text>
 <text x="376" y="46" fill="#9d94bd" font-size="10">Bắc ↑</text>
 <text x="34" y="992" fill="#f0a3a3" font-size="9.5">vùng đỏ nhạt: đi bộ > 45 s (63 m) không tới POI nào — 17610 m² (48% diện tích)</text>
-<text x="34" y="1008" fill="#7f7899" font-size="9.5">Đo: 0.0364 km² đi được / 0.0833 km² bao (43.7%) · 9 vùng · 2 vòng · 52% trong 45 s</text>
+<text x="34" y="1008" fill="#7f7899" font-size="9.5">Đo: 0.0371 km² đi được / 0.0833 km² bao (44.5%) · 9 vùng · 2 vòng · 52% trong 45 s</text>
 </svg>

@@ -29,6 +29,9 @@ interface MainMenuOverlayProps {
 }
 
 
+const MENU_HINT = "font-menu text-[11px] font-semibold uppercase leading-none tracking-[0.10em]";
+const MENU_KEYCAP = "inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-[2px] border border-white/15 bg-black/35 px-1 text-zinc-200";
+
 interface MenuEntry {
   id: "newGame" | "continue" | "settings" | "credits";
   group: "primary" | "secondary";
@@ -232,22 +235,23 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
         <div aria-hidden="true" className="menu-grain pointer-events-none absolute inset-0 opacity-[0.07] mix-blend-overlay" />
 
         {/* Top right: sound */}
-        <header className="absolute right-[3.8rem] top-7">
+        <header className="absolute right-[3.8rem] top-7 z-10">
           <button
             type="button"
             onClick={onToggleSound || (() => onUpdateSettings({ soundEnabled: !settings.soundEnabled }))}
-            className="group flex items-center gap-1.5 font-menu text-sm font-semibold uppercase tracking-[0.14em] text-zinc-300 [text-shadow:0_1px_6px_rgba(0,0,0,0.8)] outline-none transition-colors hover:text-zinc-100 focus-visible:text-zinc-100 cursor-pointer"
+            className={`group -mt-2 -mr-2 flex cursor-pointer items-center justify-end gap-1.5 px-2 text-zinc-300 [text-shadow:0_1px_6px_rgba(0,0,0,0.8)] outline-none transition-colors hover:text-zinc-100 focus-visible:text-zinc-100 ${MENU_HINT}`}
+            style={{ minHeight: `${Math.max(26, 44 / menuScale)}px` }}
             title={settings.soundEnabled ? t("common:audio.muteTitle") : t("common:audio.unmuteTitle")}
           >
             {/* Same key-cap box as the hints in the footer */}
             <span
               aria-hidden="true"
-              className="flex items-center border border-white/20 bg-black/40 px-1.5 py-[0.3rem] text-zinc-200 transition-colors group-hover:border-white/50 group-focus-visible:border-[#f3efe4]"
+              className={`${MENU_KEYCAP} w-[19px] px-0 transition-colors group-hover:border-white/50 group-focus-visible:border-[#f3efe4]`}
             >
               {settings.soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" />
+                <Volume2 size={11} strokeWidth={1.75} />
               ) : (
-                <VolumeX className="h-3.5 w-3.5 text-zinc-500" />
+                <VolumeX size={11} strokeWidth={1.75} className="text-zinc-400" />
               )}
             </span>
             {/* Both labels share one grid cell, so the width fits the longer one in any language and
@@ -291,16 +295,18 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
 
         {/* Bottom: keyboard hints */}
         <footer
-          className="menu-rise absolute bottom-7 left-[3.8rem] flex items-center gap-4 font-menu text-sm font-semibold uppercase tracking-[0.14em] text-zinc-400"
+          className={`menu-rise pointer-events-none absolute bottom-7 left-[3.8rem] flex items-center gap-3 text-zinc-400 ${MENU_HINT}`}
           style={{ animationDelay: "0.8s" }}
         >
           <span className="flex items-center gap-1.5">
-            <kbd className="border border-white/20 bg-black/40 px-1.5 py-0.5 text-zinc-200">↑</kbd>
-            <kbd className="border border-white/20 bg-black/40 px-1.5 py-0.5 text-zinc-200">↓</kbd>
+            <span className="flex items-center gap-1">
+              <kbd className={MENU_KEYCAP}>↑</kbd>
+              <kbd className={MENU_KEYCAP}>↓</kbd>
+            </span>
             {t("menu:hints.navigate")}
           </span>
           <span className="flex items-center gap-1.5">
-            <kbd className="border border-white/20 bg-black/40 px-1.5 py-0.5 text-zinc-200">Enter</kbd>
+            <kbd className={MENU_KEYCAP}>Enter</kbd>
             {t("menu:hints.select")}
           </span>
         </footer>

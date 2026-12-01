@@ -14,7 +14,7 @@ import { mountVinfastShowroom } from "./cityVinfastShowroom";
 import { mountVinfastStaff } from "./cityVinfastStaff";
 import { mountCityShowroom } from "./cityShowroom";
 import { mountCityPetrolimex } from "./cityPetrolimex";
-import { layoutStreetNameSigns, mountStreetNameSigns } from "./cityStreetNameSigns";
+import { layoutAuthoredStreetNameSigns, layoutStreetNameSigns, mountStreetNameSigns } from "./cityStreetNameSigns";
 import { addCityLayer, resolveCityChunkMeters } from "./cityLayer";
 import { addCityCrosswalkVisuals, extendTrafficGraph, spawnCityVehicles } from "./cityTraffic";
 import { installCityMotoTurnGuard } from "./cityMotoTurnGuard";
@@ -386,9 +386,15 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       citySignalSolids.splice(0, citySignalSolids.length, ...safeSignals);
     }
     engine.citySolids.push(...citySignalSolids);
-    const streetNameSigns = cityEnabled && layer.surface
-      ? layoutStreetNameSigns(engine.traffic.graph, extension.intersectionIds, layer.surface, engine.citySolids)
+    const authoredStreetSigns = cityEnabled
+      ? layoutAuthoredStreetNameSigns(engine.traffic.graph, engine.districts.isWalkableSidewalk,
+        [...engine.street.solids, ...engine.districts.solids, ...engine.citySolids])
       : [];
+    const extensionStreetSigns = cityEnabled && layer.surface
+      ? layoutStreetNameSigns(engine.traffic.graph, extension.intersectionIds, layer.surface,
+        [...engine.citySolids, ...authoredStreetSigns.map(sign => sign.footprint)])
+      : [];
+    const streetNameSigns = [...authoredStreetSigns, ...extensionStreetSigns];
     if (streetNameSigns.length) {
       mountStreetNameSigns(root, streetNameSigns, software);
       engine.citySolids.push(...streetNameSigns.map(sign => sign.footprint));

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import * as T from "three";
 import { buildChoLon } from "./choLon";
+import { BINH_TAY, BINH_TAY_STALLS } from "./binhTayMarket";
+import { marketFixtureSolid, planBinhTayInterior } from "./binhTayInteriorFixtures";
+import { isWithinOpenWorld } from "./openWorldBounds";
+import type { StreamChunk } from "./WorldStreamer";
 
 /**
  * The market's furniture is real GLB geometry, not primitives.
@@ -88,13 +92,15 @@ vi.mock("../../../khupho/world/streetFurniture", async () => {
 
 /** The market needs a streamer, a solid list and a light list; none of them matter to furniture. */
 function run(root: T.Group) {
-  const streamer = { register: () => undefined };
-  buildChoLon(
+  const chunks: StreamChunk[] = [];
+  const streamer = { register: (chunk: StreamChunk) => chunks.push(chunk) };
+  const handles = buildChoLon(
     root,
     streamer as unknown as Parameters<typeof buildChoLon>[1],
-    [] as Parameters<typeof buildChoLon>[2],
-    [] as Parameters<typeof buildChoLon>[3],
+    [],
+    [],
   );
+  return { handles, chunks };
 }
 
 describe("Chợ Lớn furniture is made of real models", () => {
@@ -141,5 +147,110 @@ describe("Chợ Lớn furniture is made of real models", () => {
     let meshes = 0;
     root.traverse((o) => { if ((o as T.Mesh).isMesh) meshes++; });
     expect(meshes).toBeGreaterThan(200);
+  });
+});
+
+
+describe("Bình Tây playable hall", () => {
+  it("keeps the shell clear of the two surveyed roads and exposes real openings", () => {
+    const root = new T.Group();
+    const { handles } = run(root);
+    const hall = root.getObjectByName("BinhTay-hall");
+    expect(hall).toBeDefined();
+    const bounds = new T.Box3().setFromObject(hall!);
+    const westAlleyEastEdge = -40.893 + 3.163 / 2;
+    const northAlleySouthEdge = -104.068 - 3.163 / 2;
+    expect(bounds.min.x).toBeGreaterThan(westAlleyEastEdge + 0.5);
+    expect(bounds.max.x).toBeLessThan(-18.5);
+    expect(bounds.max.z).toBeLessThan(northAlleySouthEdge - 0.5);
+    const free = (x: number, z: number) => isWithinOpenWorld(x, z) && !handles.solids.some(b =>
+      x > b.x0 - 0.26 && x < b.x1 + 0.26 && z > b.z0 - 0.26 && z < b.z1 + 0.26);
+    for (const gate of [BINH_TAY.entry, ...BINH_TAY.sideEntrances]) {
+      // Across the façade and down the entrance, not merely a point outside a decorative door.
+      for (let x = -17.0; x >= -27.7; x -= 0.05) expect(free(x, gate), `x=${x}, z=${gate}`).toBe(true);
+    }
+    // A clear route continues alongside the protected memorial into the open court.
+    for (let z = -135.9; z <= -128.70; z += 0.05) expect(free(-28.2, z)).toBe(true);
+    expect(free(-31.1, -132)).toBe(false);
+    expect(free(-38.1, -128)).toBe(false);
+  });
+
+  it("retains the story checkpoint, receipt and both transit stops", () => {
+    const { handles } = run(new T.Group());
+    expect(handles.cobaStall.x).toBeCloseTo(-19.45, 6);
+    expect(handles.cobaStall).toMatchObject({ z: -130, yaw: -Math.PI / 2 });
+    expect(handles.receiptNail.x).toBeCloseTo(-21.22, 6);
+    expect(handles.receiptNail.y).toBe(1.6);
+    expect(handles.receiptNail.z).toBeCloseTo(-128.72, 6);
+    expect(handles.busStops.map(stop => stop.z)).toEqual([-126.5, 9.4]);
+    expect(handles.solids.some(b => handles.cobaStall.x >= b.x0 && handles.cobaStall.x <= b.x1 && -130 >= b.z0 && -130 <= b.z1)).toBe(false);
+  });
+
+  it("keeps wholesale stock behind the real counters with matching collision footprints", () => {
+    const { handles } = run(new T.Group());
+    const { fixtures, jars } = planBinhTayInterior(BINH_TAY_STALLS);
+    const shelves = fixtures.filter(f => f.model === "stock-shelf");
+    const counters = fixtures.filter(f => f.model === "display-case");
+    expect(shelves).toHaveLength(4);
+    expect(counters).toHaveLength(2);
+    expect(jars.length).toBeGreaterThan(30);
+    for (const f of [...shelves, ...fixtures.filter(f => f.model === "sack" && f.solid)]) {
+      const bounds = marketFixtureSolid(f)!;
+      expect(bounds).toBeDefined();
+      expect(handles.solids).toContainEqual(bounds);
+    }
+    for (const jar of jars) {
+      expect(counters.some(c => Math.abs(c.x - jar.x) + jar.radius < c.depth / 2
+        && Math.abs(c.z - jar.z) + jar.radius < c.width / 2
+        && jar.y >= c.y + c.height! * 0.76 && jar.y <= c.y + c.height!)).toBe(true);
+    }
+    for (const f of fixtures.filter(f => f.model === "wall-fan")) {
+      expect(f.y - f.height! / 2).toBeGreaterThan(2.5);
+      expect(marketFixtureSolid(f)).toBeUndefined();
+    }
+  });
+
+  it("places two supplied vegetable arrangements and one rack outside the entrance lanes",()=>{
+    const { handles }=run(new T.Group());
+    const { fixtures }=planBinhTayInterior(BINH_TAY_STALLS);
+    const stalls=fixtures.filter(f=>f.model==="rau-a"||f.model==="rau-b");
+    expect(stalls.map(f=>f.model)).toEqual(["rau-a","rau-b"]);
+    for(const f of stalls){
+      expect(f.width).toBeLessThan(2.55);
+      expect(f.depth).toBeLessThan(1.50);
+      expect(f.height).toBeCloseTo(.64);
+    }
+    const thuanPhat=BINH_TAY_STALLS.find(s=>s.id==="B5")!;
+    expect(stalls[1].yaw-thuanPhat.yaw).toBeCloseTo(Math.PI);
+    const meat=fixtures.find(f=>f.model==="meat")!;
+    expect(meat.height).toBeCloseTo(1.92);
+    expect(meat.depth).toBeLessThan(1.50);
+    const rack=fixtures.find(f=>f.model==="clothes-rack")!;
+    expect(handles.solids).toContainEqual(marketFixtureSolid(rack));
+    expect(BINH_TAY.sideEntrances.every(z=>Math.abs(rack.z-z)>rack.width/2+.26)).toBe(true);
+  });
+
+  it("stocks Thuận Phát behind the red aisle rather than narrowing the passage",()=>{
+    const { handles }=run(new T.Group());
+    const { fixtures }=planBinhTayInterior(BINH_TAY_STALLS);
+    const extras=fixtures.filter(f=>f.model==="produce-crate-stall"||f.model==="foam-spring-onions");
+    expect(extras).toHaveLength(3);
+    for(const prop of extras){
+      const solid=marketFixtureSolid(prop)!;
+      expect(solid.x1).toBeLessThan(-35.55);
+      expect(solid.x0).toBeGreaterThan(BINH_TAY.x0+.65);
+      expect(handles.solids).toContainEqual(solid);
+    }
+  });
+
+  it("registers fixture detail for on-approach hydration separately from the shell", () => {
+    const { handles, chunks } = run(new T.Group());
+    const props = chunks.find(c => c.id === "binh-tay-stall-detail")!;
+    expect(props.hydrate).toBeTypeOf("function");
+    expect(props.near).not.toBe(handles.root);
+    expect(props.nearDist).toBeLessThan(70);
+    expect(props.lodDist).toBe(0);
+    expect(new Set(BINH_TAY_STALLS.map(stall => stall.kind)).size).toBe(4);
+    expect(BINH_TAY_STALLS).toHaveLength(10);
   });
 });

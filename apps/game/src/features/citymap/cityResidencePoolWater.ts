@@ -2,9 +2,10 @@ import * as T from "three";
 import { POOL_LAMP_LENS_Y, POOL_POSTS, RESIDENCE_POOL_GARDEN } from "./cityResidenceAccess";
 import { RESIDENCE_LEVELS, RESIDENCE_TOWERS, TOWER_HALF } from "./cityResidencePlan";
 import { mountPoolBankReflection } from "./cityResidencePoolReflection";
-import type { CityRect } from "./cityGen";
+import { RESIDENCE_POOL_BUBBLERS, RESIDENCE_POOL_ENTRY as ENTRY, RESIDENCE_POOL_MAIN_AERATORS, RESIDENCE_POOL_ISLANDS, RESIDENCE_POOL_SURFACE_Y as WATER_SURFACE_Y } from "./cityResidenceAmenitiesPlan";
+import { growPoolOutline, poolGroundGeometry, poolOutlineShape, poolSpanAt, roundPoolPlanter, type PoolBasin } from "./cityResidencePoolShape";
 
-const WATER_SURFACE_Y = .153;
+const CANOPY_COUNT=RESIDENCE_POOL_GARDEN.length+RESIDENCE_POOL_ISLANDS.length;
 const WATER_ASSET = `${import.meta.env.BASE_URL}assets/saigon/residences/pool/`;
 const vertex = /* glsl */`
   varying vec3 vPoolWorld;
@@ -21,17 +22,21 @@ const fragment = /* glsl */`
   varying vec3 vPoolWorld;
   uniform sampler2D rippleNormal;
   uniform sampler2D causticField;
+  uniform vec2 mainAerators[${RESIDENCE_POOL_MAIN_AERATORS.length}];
   uniform sampler2D poolReflectionMap;
   uniform mat4 poolReflectionVP;
   uniform float poolReflectionReady;
   uniform vec4 poolBounds;
   uniform vec2 waterDepths;
+  uniform sampler2D bankWidth;
+  uniform float sunShelf;
+  uniform vec2 splashOrigins[${RESIDENCE_POOL_BUBBLERS.length}];
   uniform float poolTime;
   uniform float poolNight;
   uniform vec3 poolSunDir;
   uniform float poolCloud;
   uniform vec2 reflectedTowers[${RESIDENCE_TOWERS.length}];
-  uniform vec3 poolCanopy[${RESIDENCE_POOL_GARDEN.length}];
+  uniform vec3 poolCanopy[${CANOPY_COUNT}];
   uniform vec2 poolLamps[${POOL_POSTS.length}];
   #include <fog_pars_fragment>
 
@@ -45,8 +50,8 @@ const fragment = /* glsl */`
     vec2 p = world - poolBounds.xy;
     vec2 size = poolBounds.zw - poolBounds.xy;
     vec2 uv = p / size;
-    vec2 bankGap = min(p, size - p);
-    float bankDist = min(bankGap.x, bankGap.y);
+    vec2 banks=texture2D(bankWidth,vec2(clamp(uv.y,0.0,1.0),.5)).rg*size.x;
+    float bankDist=max(0.0,min(min(p.x-banks.x,banks.y-p.x),min(p.y,size.y-p.y)));
     float night = smoothstep(0.1, 0.9, poolNight);
     float dayFinish = smoothstep(.20,.60,poolSunDir.y)*(1.0-night);
     float cycle = poolTime / 1800.0;
@@ -88,27 +93,59 @@ const fragment = /* glsl */`
       dayRipples = swell*.43 + fine + windChop;
     }
     vec2 slope = mix(swell+smallRipples,dayRipples,dayFinish)*wind;
+    if(sunShelf>.5){
+      for(int i=0;i<${RESIDENCE_POOL_BUBBLERS.length};i++){
+        vec2 jetDelta=world-splashOrigins[i];
+        float d=length(jetDelta);
+        slope+=jetDelta/max(d,.01)*(.032*cos(d*21.0-phase*1290.0))
+          *(1.-smoothstep(.22,1.36,d))*smoothstep(.016,.12,d);
+      }
+    }
+
+    if(sunShelf<.5 && world.x>240.1 && world.y>48.0 && world.y<52.65 && pixelSpan<.22){
+      for(int i=0;i<${RESIDENCE_POOL_MAIN_AERATORS.length};i++){
+        vec2 fromJet=world-mainAerators[i];
+        float d=length(fromJet);
+        float wake=(1.0-smoothstep(.16,.93,d))*smoothstep(.018,.09,d);
+        slope+=fromJet/max(d,.02)*(.048*cos(d*25.0-phase*1830.0+float(i)*2.4))*wake;
+      }
+    }
+
     slope *= mix(.57,1.0,smoothstep(.0,.20,bankDist));
     vec3 N = normalize(vec3(slope.x,1.0,slope.y));
 
-    // Trace the refracted view to the bottom OR the first pool wall. Clamping a
-    // floor sample to the edge stretches it; a real ray hit keeps the mosaic vertical.
+    // The scanline map follows the authored banks. Intersect the refracted
+    // ray with the sloped tile floor or approximate the nearest curved wall.
     float depth = mix(waterDepths.x,waterDepths.y,smoothstep(.04,.78,uv.y));
-    vec3 bent = refract(-V,N,1.0/1.333);
-    float floorTravel = depth/max(.40,-bent.y);
-    vec2 heading = step(vec2(0.0),bent.xz);
-    vec2 wallTravel = max(vec2(0.0),mix(p,size-p,heading))/max(vec2(.0001),abs(bent.xz));
-    float travel = min(floorTravel,min(wallTravel.x,wallTravel.y));
-    vec2 hitXZ = p + bent.xz*travel;
-    float hitDepth = -bent.y*travel;
-    vec2 mosaicAt = hitXZ;
-    float wallShade = 1.0;
-    if(wallTravel.x < floorTravel && wallTravel.x <= wallTravel.y){
-      mosaicAt = vec2(hitXZ.y,hitDepth); wallShade = .76;
-    }else if(wallTravel.y < floorTravel){
-      mosaicAt = vec2(hitXZ.x,hitDepth); wallShade = .84;
+    const float stepsZ=${ENTRY.z.toFixed(2)}, stepsHalf=${ENTRY.halfWidth.toFixed(2)}, stepBow=${ENTRY.bow.toFixed(2)};
+    float acrossStep=abs(world.y-stepsZ)/stepsHalf;
+    float stairX=p.x-banks.x-stepBow*max(0.0,1.0-acrossStep*acrossStep);
+    float stairMask=(1.0-smoothstep(.94,1.04,acrossStep))*(1.0-smoothstep(${ENTRY.treads[3].edge},${ENTRY.treads[3].edge+.06},stairX));
+    if(sunShelf>.5 && stairMask>.001){
+      // The opaque water reconstructs the floor optically; sample the same
+      // elevations as the modeled stairs rather than hiding them under a wash.
+      float tread=${(WATER_SURFACE_Y-ENTRY.treads[1].y).toFixed(3)};
+      tread+=${(ENTRY.treads[1].y-ENTRY.treads[2].y).toFixed(3)}*smoothstep(.38,.42,stairX);
+      tread+=${(ENTRY.treads[2].y-ENTRY.treads[3].y).toFixed(3)}*smoothstep(.74,.78,stairX);
+      depth=mix(depth,tread,stairMask);
     }
-    vec2 grid = mosaicAt*mix(9.0,5.5,dayFinish);
+    vec3 bent = refract(-V,N,1.0/1.333);
+    float floorTravel=depth/max(.40,-bent.y);
+    float endTravel=max(0.0,mix(p.y,size.y-p.y,step(0.0,bent.z)))/max(.0001,abs(bent.z));
+    float travel0=min(floorTravel,endTravel);
+    vec2 aim=p+bent.xz*travel0;
+    vec2 hitBanks=texture2D(bankWidth,vec2(clamp(aim.y/size.y,0.0,1.0),.5)).rg*size.x;
+    float nearDelta=bankDist;
+    float endDelta=min(aim.x-hitBanks.x,hitBanks.y-aim.x);
+    bool sideHit=endDelta<-.003;
+    float travel=sideHit ? travel0*clamp(nearDelta/max(.006,nearDelta-endDelta),0.0,1.0) : travel0;
+    vec2 hitXZ=p+bent.xz*travel;
+    float hitDepth=-bent.y*travel;
+    vec2 mosaicAt=hitXZ+poolBounds.xy;
+    float wallShade=1.0;
+    if(sideHit){mosaicAt=vec2(hitXZ.y,hitDepth);wallShade=.79;}
+    else if(endTravel<floorTravel){mosaicAt=vec2(hitXZ.x,hitDepth);wallShade=.84;}
+    vec2 grid=mosaicAt*5.75;
     float aa = max(.012,min(.32,pixelSpan*mix(3.9,2.3,dayFinish)));
     float tileEdge = max(abs(fract(grid.x)-.5),abs(fract(grid.y)-.5));
     float grout = smoothstep(.456-aa,.485+aa,tileEdge)*(1.0-smoothstep(.16,.32,aa));
@@ -118,10 +155,31 @@ const fragment = /* glsl */`
     vec2 tile = floor(grid);
     float weave = mod(tile.x + tile.y, 2.0);
     float glaze = mix(tileHash(tile),weave,.44);
-    vec3 enamel = mix(vec3(.075,.24,.25),vec3(.31,.47,.403),glaze);
+    vec3 enamel = mix(vec3(.035,.19,.22),vec3(.34,.61,.59),glaze);
     enamel = mix(enamel,vec3(.184,.338,.327),smoothstep(.10,.31,aa));
     vec3 stoneMosaic = mix(enamel,vec3(.27,.40,.357),grout*.65);
-    vec3 mosaic = mix(coolMosaic,stoneMosaic,dayFinish)*wallShade;
+    // The bands are ceramic inlays sampled on the bent floor ray, not a surface decal.
+    vec2 shelfPoint=hitXZ+poolBounds.xy;
+    vec2 bay=(shelfPoint-vec2(231.56,68.24))*vec2(1.0,.58);
+    float radius=length(bay);
+    float inlay=max(1.-smoothstep(.085,.160,abs(radius-1.70)),
+      (1.-smoothstep(.055,.109,abs(radius-2.10)))*.72);
+    float percent=smoothstep(1.04,2.98,shelfPoint.x-230.8);
+    vec3 shelfTile=mix(vec3(.153,.36,.31),vec3(.51,.70,.58),glaze*.62+.22);
+    shelfTile=mix(shelfTile,vec3(.035,.275,.246),inlay*(.62+percent*.27));
+    shelfTile=mix(shelfTile,vec3(.42,.62,.545),grout*.54);
+    if(sunShelf>.5 && !sideHit && stairMask>.001){
+      float hitAcross=abs(shelfPoint.y-stepsZ)/stepsHalf;
+      float off=hitXZ.x-hitBanks.x-stepBow*max(0.0,1.0-hitAcross*hitAcross);
+      float mask=(1.0-smoothstep(.95,1.03,hitAcross))*(1.-smoothstep(1.11,1.17,off));
+      float lip=min(abs(off-.40),min(abs(off-.76),abs(off-1.12)));
+      float trim=(1.0-smoothstep(.012,.031,lip))*mask;
+      float faces=1.0-smoothstep(.020,.088,min(abs(off-.43),min(abs(off-.79),abs(off-1.15))));
+      shelfTile=mix(shelfTile,vec3(.43,.61,.54)*variation,mask*.46);
+      shelfTile=mix(shelfTile,vec3(.057,.235,.235),trim*.77);
+      shelfTile*=1.0-faces*.27*mask;
+    }
+    vec3 mosaic = mix(mix(coolMosaic,stoneMosaic,dayFinish),shelfTile,sunShelf)*wallShade;
 
     // Caustics follow the ray hit, bend with the ripples, and dim under cloud and depth.
     vec2 lightHit = hitXZ-poolSunDir.xz*(hitDepth*.42)+slope*.40;
@@ -134,6 +192,7 @@ const fragment = /* glsl */`
     vec3 body = mosaic*absorption*floorLight;
     body += mix(vec3(.013,.132,.180),vec3(.033,.118,.138),dayFinish)*(1.0-absorption);
     body *= mix(.84,1.0,smoothstep(.00,.24,bankDist));
+    body += vec3(.020,.061,.042)*sunShelf*direct;
 
     float line = 1.0-smoothstep(.15,.36,abs(uv.x-.89));
     float nightPools = (.20+caustic*.26)*(.32+.68*line);
@@ -184,7 +243,7 @@ const fragment = /* glsl */`
     vec2 sunTrace = world + poolSunDir.xz * (3.28/max(.27,poolSunDir.y));
     float reflectedLeaves=0.0;
     float canopyShade=0.0;
-    for(int i=0;i<${RESIDENCE_POOL_GARDEN.length};i++){
+    for(int i=0;i<${CANOPY_COUNT};i++){
       vec2 canopy=poolCanopy[i].xy;
       float r2=poolCanopy[i].z*poolCanopy[i].z;
       vec2 rayDelta=reflectedOnCanopy-canopy, sunDelta=sunTrace-canopy;
@@ -255,7 +314,7 @@ const fragment = /* glsl */`
   }
 `;
 
-export function mountResidencePoolWater(parent:T.Object3D, pools:readonly CityRect[], software = false) {
+export function mountResidencePoolWater(parent:T.Object3D, pools:readonly PoolBasin[], software = false) {
   const loader = new T.TextureLoader();
   const tiled = (name:string) => {
     const t = loader.load(WATER_ASSET + name);
@@ -266,18 +325,29 @@ export function mountResidencePoolWater(parent:T.Object3D, pools:readonly CityRe
   };
   const rippleNormal = tiled("water-surface-normal.webp");
   const causticField = tiled("water-caustics.webp");
+  const mainAerators=RESIDENCE_POOL_MAIN_AERATORS.map(({x,z})=>new T.Vector2(x,z));
   const time = {value:0}, night = {value:0}, cloud={value:.27};
   const sun={value:new T.Vector3(.4,.51,-.68).normalize()};
-  const canopy=RESIDENCE_POOL_GARDEN.map(([x,z],i)=>new T.Vector3(x,z,i>3?1.8:2.45));
+  const canopy=[...RESIDENCE_POOL_GARDEN.map(([x,z],i)=>new T.Vector3(x,z,i>3?1.8:2.45)),
+    ...RESIDENCE_POOL_ISLANDS.map(({x,z,scale})=>new T.Vector3(x,z,2.15*scale))];
   const towers=RESIDENCE_TOWERS.map(({x,z})=>new T.Vector2(x,z));
   const lamps=POOL_POSTS.map(([x,z])=>new T.Vector2(x,z));
   if (!pools.length) return () => {};
-  const reflectionBounds=pools.reduce((a,b)=>({
+  const reflectionBounds=pools.reduce<Pick<PoolBasin,"x0"|"x1"|"z0"|"z1">>((a,b)=>({
     x0:Math.min(a.x0,b.x0), z0:Math.min(a.z0,b.z0),
     x1:Math.max(a.x1,b.x1), z1:Math.max(a.z1,b.z1),
-  }));
+  }),pools[0]);
   const bank=mountPoolBankReflection(parent,reflectionBounds,WATER_SURFACE_Y);
   pools.forEach((r,i) => {
+    const width=192, scan=new Uint8Array(width*4);
+    for(let j=0;j<width;j++){
+      const [lo,hi]=poolSpanAt(r,T.MathUtils.lerp(r.z0,r.z1,(j+.5)/width));
+      scan[j*4]=Math.round(T.MathUtils.clamp((lo-r.x0)/(r.x1-r.x0),0,1)*255);
+      scan[j*4+1]=Math.round(T.MathUtils.clamp((hi-r.x0)/(r.x1-r.x0),0,1)*255);
+      scan[j*4+3]=255;
+    }
+    const banks=new T.DataTexture(scan,width,1);
+    banks.magFilter=banks.minFilter=T.LinearFilter;banks.needsUpdate=true;
     const material = new T.ShaderMaterial({
       name:"ResidencePool/LayeredWavesAndOptics",
       vertexShader:vertex, fragmentShader:fragment, fog:true,
@@ -285,16 +355,23 @@ export function mountResidencePoolWater(parent:T.Object3D, pools:readonly CityRe
         ...T.UniformsUtils.clone(T.UniformsLib.fog),
         ...bank.input, poolReflectionReady:{value:0},
         rippleNormal:{value:rippleNormal}, causticField:{value:causticField},
+        mainAerators:{value:mainAerators},
         poolBounds:{value:new T.Vector4(r.x0,r.z0,r.x1,r.z1)},
-        waterDepths:{value:i === 0 ? new T.Vector2(.83,1.67) : new T.Vector2(.24,.47)},
+        bankWidth:{value:banks},sunShelf:{value:i===0?0:1},
+        splashOrigins:{value:RESIDENCE_POOL_BUBBLERS.map(({x,z,dx,dz})=>new T.Vector2(x+dx,z+dz))},
+        waterDepths:{value:i===0?new T.Vector2(.78,1.58):new T.Vector2(.125,.238)},
         poolTime:time,poolNight:night,poolSunDir:sun,poolCloud:cloud,poolCanopy:{value:canopy},poolLamps:{value:lamps},reflectedTowers:{value:towers},
       },
     });
     // City graph teardown also disposes these named texture properties.
-    Object.assign(material,{residenceRippleMap:rippleNormal,residenceCausticMap:causticField});
-    const g = new T.PlaneGeometry(r.x1-r.x0,r.z1-r.z0).rotateX(-Math.PI/2);
+    Object.assign(material,{residenceRippleMap:rippleNormal,residenceCausticMap:causticField,residenceBankMap:banks});
+    const holes=i===0&&pools.length>1?[
+      growPoolOutline(pools[1],.17),
+      ...RESIDENCE_POOL_ISLANDS.map(p=>roundPoolPlanter(p.x,p.z,p.radius-.045)),
+    ]:[];
+    const g = poolGroundGeometry(poolOutlineShape(r,holes));
     const mesh = new T.Mesh(g,material);
-    mesh.position.set((r.x0+r.x1)*.5,WATER_SURFACE_Y,(r.z0+r.z1)*.5);
+    mesh.position.y=WATER_SURFACE_Y;
     mesh.name = i === 0 ? "residence-pool-25m-water" : "residence-pool-kids-water";
     if(i===0) material.addEventListener("dispose",()=>bank.dispose());
     if(!software) bank.apply(mesh,()=>night.value<.87 && sun.value.y>.20);

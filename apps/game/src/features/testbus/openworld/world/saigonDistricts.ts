@@ -2318,10 +2318,11 @@ export function buildSaigonDistricts(
   // =========================================================================
   // The market and its street share the district's tree batch and potted-plant wind, so the new
   // pavement planting sways with the rest of the city instead of standing frozen in it.
-  const choLon = buildChoLon(root, streamer, solids, districtLights.map((d) => d.spec), 5173, {
+  const choLon = buildChoLon(root, streamer, solids, [], 5173, {
     batch: botanicalBatch,
     potWind,
   });
+  for (const spec of choLon.lightSpecs) districtLights.push({ spec, max: spec.intensity });
 
   // Phase 3: 1-Draw-Call Wet-Road Tire Spray Mist System for ALL moving Saigon traffic!
   const tireSpray = createWetTireSpraySystem(dynamicRoot, 32);

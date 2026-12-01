@@ -66,6 +66,21 @@ describe("MainMenuOverlay keyboard navigation", () => {
     expect(button.getAttribute("aria-busy")).toBeNull();
     expect(button.querySelector(".animate-spin")).toBeNull();
   });
+  it("retains the clickable audio toggle alongside the keyboard legend", () => {
+    const onUpdateSettings = vi.fn();
+    render(
+      <MainMenuOverlay
+        settings={{ ...DEFAULT_SETTINGS, soundEnabled: true }}
+        onUpdateSettings={onUpdateSettings}
+        onStartNewGame={() => {}}
+        onContinue={() => {}}
+        continueAvailability={NO_SAVE}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /audio on/i }));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ soundEnabled: false });
+    expect(screen.getByText("Enter", { selector: "kbd" })).toBeTruthy();
+  });
   it("stops on CONTINUE when a save is available", () => {
     const { current } = renderMenu({ available: true });
     fireEvent.keyDown(window, { key: "ArrowDown" });

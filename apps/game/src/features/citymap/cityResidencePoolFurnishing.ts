@@ -2,6 +2,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
+import { RESIDENCE_POOL_ISLANDS } from "./cityResidenceAmenitiesPlan";
 import type { CityRect } from "./cityGen";
 
 const ASSET = `${import.meta.env.BASE_URL}assets/saigon/residences/pool/`;
@@ -10,12 +11,16 @@ const pieces = {
   planter: { asset:"concrete-planter", model:[1.9,1.01,1.05], footprint:[1.9,1.0] },
   monstera: { asset:"potted-houseplant", model:[1.31,1.35,1.18], footprint:[.65,.63] },
   snake: { asset:"snake-plant-in-concrete-pot", model:[.55,.84,.54], footprint:[.46,.44] },
+  palm: { asset:"short-date-palms", model:[4.95,4.08,4.90], footprint:[.70,.70] },
+  umbrella: { asset:"white-pool-parasol", model:[2.67,2.52,2.67], footprint:[.61,.61] },
   aspidistra: { asset:"potted-aspidistra", model:[.63,1.08,.60], footprint:[.47,.46] },
 } as const;
 
 type PieceKind = keyof typeof pieces;
 type Furniture = { kind:PieceKind; x:number; z:number; yaw:number; scale?:number };
 export const RESIDENCE_POOL_FURNITURE: readonly Furniture[] = [
+  ...RESIDENCE_POOL_ISLANDS.map(({x,z,yaw,scale}):Furniture=>({kind:"palm",x,z,yaw,scale})),
+  ...[45.2,54.35,62.45].map((z):Furniture=>({kind:"umbrella",x:246.6,z,yaw:Math.PI/8})),
   ...[43.1,47.4,51.7,56.0,60.3,64.6,71.4,74.0].map((z):Furniture => ({kind:"lounger",x:244.72,z,yaw:-Math.PI/2})),
   {kind:"planter",x:227.3,z:40.85,yaw:Math.PI/2,scale:0.8},
   {kind:"aspidistra",x:227.3,z:43.25,yaw:0.82},
@@ -57,7 +62,7 @@ function addContactShadows(root:T.Group, layout:readonly Furniture[]) {
   const pose=new T.Object3D();
   for(const [i,{kind,x,z,yaw,scale=1}] of layout.entries()){
     const [w,d]=pieces[kind].footprint;
-    pose.position.set(x,.191,z);pose.rotation.y=yaw;pose.scale.set((w+.47)*scale,1,(d+.45)*scale);
+    pose.position.set(x,kind==="palm"?RESIDENCE_POOL_ISLANDS[0].soilY+.001:.191,z);pose.rotation.y=yaw;pose.scale.set((w+.47)*scale,1,(d+.45)*scale);
     pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);
   }
   mesh.name="residence-pool-furniture-contact-shadows";
@@ -66,7 +71,7 @@ function addContactShadows(root:T.Group, layout:readonly Furniture[]) {
 }
 
 /** Bake each GLB's part matrices into instanced placements; one file fetch per model type. */
-export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRect)=>void) {
+export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRect)=>void, software=false) {
   const root = new T.Group();
   root.name = "residence-pool-reusable-models";
   parent.add(root);
@@ -75,7 +80,8 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
     const list = positions.get(piece.kind) ?? [];
     list.push(piece);
     positions.set(piece.kind,list);
-    register(poolFurnitureBounds(piece));
+    // The whole pool is already a solid; leave deck collision unchanged.
+    if(piece.kind!=="palm")register(poolFurnitureBounds(piece));
   }
   function bringProps() {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -87,6 +93,8 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
       const bbox = new T.Box3().setFromObject(scene,true);
       const size = bbox.getSize(new T.Vector3()), center = bbox.getCenter(new T.Vector3());
       if (Math.min(size.x,size.y,size.z) < .001) { disposeScene(scene); return; }
+      // Align on the trunk foot, not the center of the asymmetric frond AABB.
+      if(kind==="palm"){center.x=0;center.z=0;}
       const dims = pieces[kind].model;
       const fit = new T.Vector3(dims[0]/size.x,dims[1]/size.y,dims[2]/size.z);
       const fitMat = new T.Matrix4().makeScale(fit.x,fit.y,fit.z).multiply(new T.Matrix4().makeTranslation(-center.x,-bbox.min.y,-center.z));
@@ -95,9 +103,10 @@ export function mountResidencePoolFurnishing(parent:T.Group, register:(r:CityRec
         if (!(obj instanceof T.Mesh)) return;
         const instances = new T.InstancedMesh(obj.geometry,obj.material,layout.length);
         instances.name = "residence-pool-" + kind;
-        instances.receiveShadow = true;
+        instances.receiveShadow = !software;
+        instances.castShadow = !software && (kind==="palm" || kind==="umbrella");
         for (const [i,{x,z,yaw,scale=1}] of layout.entries()) {
-          pose.position.set(x,.19,z);pose.rotation.y=yaw;pose.scale.setScalar(scale);pose.updateMatrix();
+          pose.position.set(x,kind==="palm"?RESIDENCE_POOL_ISLANDS[0].soilY:.19,z);pose.rotation.y=yaw;pose.scale.setScalar(scale);pose.updateMatrix();
           instances.setMatrixAt(i,combined.copy(pose.matrix).multiply(fitMat).multiply(obj.matrixWorld));
         }
         instances.computeBoundingSphere();

@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { garageCheckpoint, garageCollision, garageFloorAt, garageRampY, RESIDENCE_GARAGE as G, RESIDENCE_POOL as P } from "./cityResidenceAmenitiesPlan";
+import { garageCheckpoint, garageCollision, garageFloorAt, garageRampY, RESIDENCE_GARAGE as G, RESIDENCE_POOL as P, RESIDENCE_POOL_MAIN_AERATORS as A } from "./cityResidenceAmenitiesPlan";
+import { poolSpanAt } from "./cityResidencePoolShape";
 import { isIn, residenceDeckOutsideShaft, RESIDENCE_SHAFT } from "./cityResidencePlan";
 
 describe("Sông Xanh basement, pool and lift shaft",()=>{
-  it("reserves two different pool basins out of the light garden and drive lane",()=>{
+  it("fits a full resort pool with an inset shallow bay outside the garden and drive lane",()=>{
     expect(P.deck.x0).toBeGreaterThan(225);
     expect(P.deck.x1).toBeLessThan(250);
     expect(P.main.z1-P.main.z0).toBeGreaterThanOrEqual(25);
-    expect(P.kids.z0).toBeGreaterThan(P.main.z1);
+    expect(P.kids.z0).toBeGreaterThan(P.main.z0);
+    expect(P.kids.z1).toBeLessThan(P.main.z1);
+    expect(P.kids.x1).toBeLessThan(P.main.x1-5.5);
+  });
+  it("keeps the aerators off the main swim line",()=>{
+    for(const [i,{x,z}] of A.entries()){
+      const [,bank]=poolSpanAt(P.main,z);
+      expect(bank-x).toBeGreaterThan(.62);
+      expect(bank-x).toBeLessThan(1.8);
+      expect(x-.57).toBeGreaterThan(P.kids.x1);
+      if(i)expect(z-A[i-1].z).toBeGreaterThanOrEqual(1.14);
+    }
   });
   it("leaves a physical elevator shaft in every decorative and playable floor slab",()=>{
     for(const [x,z,w,d] of [[0,0,31.8,35],[0,-8.75,32,17.50],[0,0,22.36,9.58]]){

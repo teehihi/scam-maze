@@ -6,15 +6,19 @@ import { sidewalkWidthOf } from "./roadSpec";
 import type { SaigonRoadGraph } from "../testbus/openworld/traffic/roadGraph";
 import type { CrosswalkSpec } from "../testbus/openworld/traffic/types";
 
-const POLE_RADIUS = .045;
-const FOOT_RADIUS = .095;
-const PLATE_W = .72;
-const PLATE_H = .39;
-const PLATE_THICKNESS = .032;
+const POLE_RADIUS = .05;
+const FOOT_RADIUS = .10;
+const CURB_CLEARANCE = .50;
+const CURB_MAX_CLEARANCE = 1.70;
+// Visual placement target for this game, measured to the nearest face edge.
+const CURB_TARGET = .85;
+const PLATE_W = .75;
+const PLATE_H = .40;
+const PLATE_THICKNESS = .038;
 const PLATE_FACE_RIM = .0035;
 const PLATE_GAP = POLE_RADIUS - .008;
 const PLATE_OFFSET = PLATE_W / 2 + PLATE_GAP;
-const UPPER_PLATE_CENTER = 2.76;
+const UPPER_PLATE_CENTER = 2.86;
 const POLE_TOP = UPPER_PLATE_CENTER + PLATE_H / 2 + .015;
 const CURB_TOP = .159;
 const CELL = 64;
@@ -60,8 +64,8 @@ function distanceToCrosswalk(x: number,z: number, w: CrosswalkSpec) {
 
 function makeBladeFootprint(x: number,z: number, blade: Blade): CityRect {
   const extent = PLATE_W+PLATE_GAP;
-  if (blade.axis === "ew") return { x0: Math.min(x,x+extent*blade.direction), x1: Math.max(x,x+extent*blade.direction), z0:z-.04,z1:z+.04 };
-  return { x0:x-.04,x1:x+.04, z0:Math.min(z,z+extent*blade.direction),z1:Math.max(z,z+extent*blade.direction) };
+  if (blade.axis === "ew") return { x0: Math.min(x,x+extent*blade.direction), x1: Math.max(x,x+extent*blade.direction), z0:z-.05,z1:z+.05 };
+  return { x0:x-.05,x1:x+.05, z0:Math.min(z,z+extent*blade.direction),z1:Math.max(z,z+extent*blade.direction) };
 }
 
 function locateRoad(segments: readonly Surface["segments"][number][], center: Point, name: string): CornerRoad | null {
@@ -103,6 +107,7 @@ export function layoutStreetNameSigns(
     }
   }
   const result: StreetNameSign[] = [];
+  const alternates:StreetNameSign[][]=[];
   const namedSegments = new Map<string, Surface["segments"]>();
   for (const seg of surface.segments) {
     if (seg.street.klass === "alley" || seg.street.klass === "bridge") continue;
@@ -113,8 +118,8 @@ export function layoutStreetNameSigns(
     segments.push(seg);
     namedSegments.set(key,segments);
   }
-  // Static layout only. Walk-width and zebra-landing clearance are checked on
-  // every candidate, with the inside edge preferred to the traffic curb.
+  // Prefer the curb-side furnishing strip. Keep the existing unobstructed
+  // placement as a fallback at constrained crossings rather than losing signs.
   for (const id of wanted) {
     const junction = graph.intersections.get(id);
     const names = roadNames.get(id);
@@ -135,20 +140,25 @@ export function layoutStreetNameSigns(
       // No arrow/plate for the dead quadrant of a T-junction.
       if (!surface.onSurface(center.x + sx*(curbX+1),center.z,"asphalt") ||
           !surface.onSurface(center.x,center.z + sz*(curbZ+1),"asphalt")) continue;
-      for (const fx of [.92,.81,.70,.60]) for (const fz of [.92,.81,.70,.60]) {
-        const offsetX = fx*ns.sidewalk, offsetZ = fz*ew.sidewalk;
+      const offsets=(width:number)=>[.65,CURB_TARGET,1.05,1.3,1.55,.70*width,.81*width,.92*width]
+        .filter(n=>n>=.55&&n<=width-.14);
+      for (const offsetX of offsets(ns.sidewalk)) for (const offsetZ of offsets(ew.sidewalk)) {
         const x = center.x+sx*(curbX+offsetX), z = center.z+sz*(curbZ+offsetZ);
-        candidates.push({ x,z,sx,sz,rank:fx+fz });
+        const rank=3-Math.abs(offsetX-CURB_TARGET)*.70-Math.abs(offsetZ-CURB_TARGET)*.70;
+        candidates.push({ x,z,sx,sz,rank });
         // On narrow corners the two zebra landings occupy the joint tile.
         // Set the pole back along just one leg, still at the inside sidewalk edge.
         for (const back of [1.8,2.6,3.4,4.2,5]) {
-          candidates.push({ x:x+sx*back,z,sx,sz,rank:fx+fz-back*.24 });
-          candidates.push({ x,z:z+sz*back,sx,sz,rank:fx+fz-back*.24 });
+          candidates.push({ x:x+sx*back,z,sx,sz,rank:rank-back*.24 });
+          candidates.push({ x,z:z+sz*back,sx,sz,rank:rank-back*.24 });
         }
       }
     }
     candidates.sort((a,b)=>b.rank-a.rank);
+    const bestByCorner=new Map<string,{sign:StreetNameSign;sx:number;sz:number}>();
     for (const { x,z,sx,sz } of candidates) {
+      const key=`${sx}:${sz}`;
+      if(bestByCorner.has(key))continue;
       const footprint = boundsAt(x,z,FOOT_RADIUS);
       const sample = boundsAt(x,z,.13);
       if (!surface.onSidewalkFootprint(sample) || surface.intersectsReservation(sample) ||
@@ -159,17 +169,79 @@ export function layoutStreetNameSigns(
         for (const direction of [outward,-outward]) {
           const blade = { name:road.name, axis, direction };
           const head = makeBladeFootprint(x,z,blade);
-          if (!surface.intersectsReservation(head) && !solids.some(r=>overlaps(head,r,.035))) return blade;
+          const clearX=Math.min(sx*(head.x0-center.x),sx*(head.x1-center.x))-curbX;
+          const clearZ=Math.min(sz*(head.z0-center.z),sz*(head.z1-center.z))-curbZ;
+          const clearance=Math.min(clearX,clearZ);
+          if (clearance>=CURB_CLEARANCE && clearance<=CURB_MAX_CLEARANCE && !surface.intersectsReservation(head)
+              && !solids.some(r=>overlaps(head,r,.035))) return blade;
         }
         return null;
       };
       const eastWest = fitted(ew,"ew",sx), northSouth = fitted(ns,"ns",sz);
       if (!eastWest || !northSouth) continue;
-      result.push({ junctionId:id, x,z, blades:[eastWest,northSouth], footprint });
-      break;
+      bestByCorner.set(key,{sign:{junctionId:id,x,z,blades:[eastWest,northSouth],footprint},sx,sz});
+      if(bestByCorner.size===4)break;
     }
+    const [first,...other]=bestByCorner.values();
+    if(!first)continue;
+    result.push(first.sign);
+    // Prefer the diagonal corner first, then fill every remaining safe corner.
+    const flips=(c:typeof first)=>Number(c.sx!==first.sx)+Number(c.sz!==first.sz);
+    alternates.push(other.sort((a,b)=>flips(b)-flips(a)).map(c=>c.sign));
+  }
+  // Preserve coverage at every junction before filling extra corners in rounds.
+  for(let pass=0;pass<3;pass++)for(const options of alternates){
+    const index=options.findIndex(s=>result.every(p=>Math.hypot(s.x-p.x,s.z-p.z)>=4));
+    if(index>=0)result.push(options.splice(index,1)[0]);
   }
   return result;
+}
+
+// The authored districts predate the procedural surface graph. Use sheltered
+// corner windows on their actual sidewalks, not inferred extensions of lanes.
+const AUTHORED_CORNERS = [
+  {id:"J_LTT_32", names:["3/2","LÝ THÁI TỔ"], corners:[[[8.8,-82,-1],[10.5,-82,-1]],[[2.25,-70,1],[2.85,-70,1],[3.2,-70,1],[8.05,-70,1],[8.9,-70,1],[10.9,-70,1]]]},
+  {id:"J_LTT_DBP", names:["ĐIỆN BIÊN PHỦ","LÝ THÁI TỔ"], corners:[[[8.8,-153,-1],[10.5,-153,-1]],[[9.6,-141,1],[12.6,-141,1]]]},
+  {id:"J_HT_32", names:["3/2","HẢI TRIỀU"], corners:[[[45.1,-82,-1],[43.7,-82,-1]],[[66.9,-82,-1],[68.4,-82,-1],[69.7,-82,-1]]]},
+  {id:"J_HT_DBP", names:["ĐIỆN BIÊN PHỦ","HẢI TRIỀU"], corners:[[[46.25,-153,-1],[45.8,-153,-1],[45.1,-153,-1]],[[66.25,-141,1],[67.4,-141,1]],[[66.25,-153,-1],[67,-153,-1]],[[45.75,-141,1],[45.1,-141,1]]]},
+  {id:"J_LTT_VH", names:["VINHOMES CENTRAL PARK","VEN SÔNG SÀI GÒN"], corners:[[[6.7,-300,1],[8.2,-300,1]],[[6.8,-312,-1],[9.4,-312,-1]]]},
+] as const;
+
+export function layoutAuthoredStreetNameSigns(
+  graph: SignGraph, onSidewalk:(x:number,z:number)=>boolean, solids:readonly CityRect[],
+): StreetNameSign[] {
+  const signs:StreetNameSign[]=[];
+  const crossings=[...graph.crosswalks.values()];
+  const clear=(r:CityRect,margin:number)=>!solids.some(obstacle=>overlaps(r,obstacle,margin));
+  // buildStreet owns the inner Lý Thái Tổ pavement; the district's predicate
+  // starts at x=6.8 along the boulevards. Include the real corner up to that seam.
+  const paved=(x:number,z:number)=>onSidewalk(x,z)||(x>=0&&x<=6.8&&z>=-70&&z<=-65.6);
+  const inside=(r:CityRect)=>paved(r.x0,r.z0)&&paved(r.x0,r.z1)&&paved(r.x1,r.z0)&&paved(r.x1,r.z1);
+  for(const {id,names,corners} of AUTHORED_CORNERS){
+    const junction=graph.intersections.get(id);
+    if(!junction||junction.midblockPedOnly)continue;
+    corner: for(const sites of corners){
+      for(const [x,curbZ,side] of sites)for(const offset of [CURB_TARGET,1.05,1.25,1.5]){
+        const z=curbZ+side*offset;
+        const base=boundsAt(x,z,.15);
+        if(!inside(base)||!clear(base,.24)||crossings.some(w=>distanceToCrosswalk(x,z,w)<w.halfWidth+.65))continue;
+        const fit=(axis:Axis,name:string,preferred:number)=>{
+          for(const direction of [preferred,-preferred]){
+            const blade={name,axis,direction};
+            const head=makeBladeFootprint(x,z,blade);
+            const edge=Math.min(side*(head.z0-curbZ),side*(head.z1-curbZ));
+            if(edge>=CURB_CLEARANCE&&edge<=CURB_MAX_CLEARANCE&&inside(head)&&clear(head,.10))return blade;
+          }
+        };
+        const a=fit("ew",names[0],Math.sign(x-junction.center.x)||1);
+        const b=fit("ns",names[1],Math.sign(z-junction.center.z)||1);
+        if(!a||!b)continue;
+        signs.push({junctionId:id,x,z,blades:[a,b],footprint:boundsAt(x,z,FOOT_RADIUS)});
+        continue corner;
+      }
+    }
+  }
+  return signs;
 }
 
 const TILE_W = 256, TILE_H = 144, COLS = 8;
@@ -275,19 +347,19 @@ export function mountStreetNameSigns(parent: T.Object3D, signs: readonly StreetN
   const metal = new T.MeshStandardMaterial({ vertexColors:true, roughness:.68, metalness:.08 });
   const polePaint = streetPoleEnamel();
   const cells = new Map<string,{ pole:T.BufferGeometry[]; support:T.BufferGeometry[]; print:T.BufferGeometry[] }>();
-  const panelZ = PLATE_THICKNESS/2 + .0003;
+  const panelZ = PLATE_THICKNESS/2 + .0025;
   for (const sign of signs) {
     const key = `${Math.floor(sign.x/CELL)}:${Math.floor(sign.z/CELL)}`;
     let cell = cells.get(key);
     if (!cell) { cell = { pole:[], support:[], print:[] }; cells.set(key,cell); }
     cell.pole.push(...buildStreetSignPole(sign.x,sign.z));
     cell.support.push(
-      tintSupport(new T.CylinderGeometry(.061,.077,.056,8),RAW_METAL,.12).translate(sign.x,CURB_TOP+.028,sign.z),
+      tintSupport(new T.CylinderGeometry(.073,.090,.062,10),RAW_METAL,.12).translate(sign.x,CURB_TOP+.031,sign.z),
       tintSupport(new T.SphereGeometry(POLE_RADIUS,8,4),POLE_RED,.075).translate(sign.x,CURB_TOP+POLE_TOP,sign.z),
     );
     for (const [index,blade] of sign.blades.entries()) {
       // Larger plates retain at least 2.13 m of clearance above the sidewalk.
-      const y = CURB_TOP+UPPER_PLATE_CENTER-index*.435;
+      const y = CURB_TOP+UPPER_PLATE_CENTER-index*.50;
       const yaw = blade.axis === "ew"
         ? (blade.direction>0 ? 0 : Math.PI)
         : (blade.direction>0 ? -Math.PI/2 : Math.PI/2);
@@ -295,7 +367,7 @@ export function mountStreetNameSigns(parent: T.Object3D, signs: readonly StreetN
       const z = sign.z - Math.sin(yaw)*PLATE_OFFSET;
       cell.support.push(
         tintSupport(new T.BoxGeometry(PLATE_W,PLATE_H,PLATE_THICKNESS),PLATE_EDGE).rotateY(yaw).translate(x,y,z),
-        tintSupport(new T.CylinderGeometry(.017,.017,.098,8),RAW_METAL).rotateZ(Math.PI/2).rotateY(yaw)
+        tintSupport(new T.CylinderGeometry(.018,.018,.112,8),RAW_METAL).rotateZ(Math.PI/2).rotateY(yaw)
           .translate(sign.x+Math.cos(yaw)*.02,y-.15,sign.z-Math.sin(yaw)*.02),
       );
       const tile = nameIndices.get(blade.name)!;
@@ -327,6 +399,6 @@ export function mountStreetNameSigns(parent: T.Object3D, signs: readonly StreetN
     root.add(batch);
   }
   root.userData.signCount = signs.length;
-  root.userData.junctionIds = signs.map(sign=>sign.junctionId);
+  root.userData.junctionIds = [...new Set(signs.map(sign=>sign.junctionId))];
   return root;
 }
