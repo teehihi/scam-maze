@@ -14,23 +14,26 @@ const readLamp=()=>{
 afterEach(()=>vi.restoreAllMocks());
 
 describe("Sông Xanh pool path fixture",()=>{
-  it("mounts the original GLB in four instanced draws, keeping every optic at the shared light height",async()=>{
+  it("mounts the adapted vintage GLB in four instanced draws, keeping every optic at the shared light height",async()=>{
     const {scene}=await readLamp();
     const {batch,optics}=instancePoolPathLamp(scene,POOL_POSTS,POOL_LAMP_LENS_Y);
     expect(batch.children).toHaveLength(4);
     expect(optics).toHaveLength(1);
-    const optic=batch.getObjectByName("residence-pool-model-lamp-LED_Optic") as T.InstancedMesh;
+    const optic=batch.getObjectByName("residence-pool-model-lamp-Lantern_Glass") as T.InstancedMesh;
     expect(optic).toBeInstanceOf(T.InstancedMesh);
+    expect(optics[0].transparent).toBe(false);
+    optic.geometry.computeBoundingBox();
+    const center=optic.geometry.boundingBox!.getCenter(new T.Vector3());
     const m=new T.Matrix4();
     let triangles=0;
     for(const part of batch.children as T.InstancedMesh[]){
       expect(part.count).toBe(POOL_POSTS.length);
       triangles+=(part.geometry.index?.count ?? part.geometry.getAttribute("position").count)/3;
     }
-    expect(triangles).toBeLessThan(2200);
+    expect(triangles).toBeLessThan(3600);
     for(const [i,[x,z]] of POOL_POSTS.entries()){
       optic.getMatrixAt(i,m);
-      const lens=new T.Vector3(0,2.95,0).applyMatrix4(m);
+      const lens=center.clone().applyMatrix4(m);
       expect(lens.x).toBeCloseTo(x,4);
       expect(lens.y).toBeCloseTo(POOL_LAMP_LENS_Y,5);
       expect(lens.z).toBeCloseTo(z,4);
@@ -53,17 +56,17 @@ describe("Sông Xanh pool path fixture",()=>{
     await Promise.resolve();
     expect(load).toHaveBeenCalledOnce();
     expect(stage).toHaveBeenCalledOnce();
-    const optic=root.getObjectByName("residence-pool-model-lamp-LED_Optic") as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
-    expect(optic.material.emissiveIntensity).toBeCloseTo(1.88);
+    const optic=root.getObjectByName("residence-pool-model-lamp-Lantern_Glass") as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
+    expect(optic.material.emissiveIntensity).toBeCloseTo(.78);
     model.update(1);
-    expect(optic.material.emissiveIntensity).toBeCloseTo(3.68);
+    expect(optic.material.emissiveIntensity).toBeCloseTo(1.48);
   });
 
-  it("registers original foot collisions before any browser asset is available",()=>{
+  it("registers base-width collisions before any browser asset is available",()=>{
     const spat=vi.fn();
     const ground=new T.MeshStandardMaterial();
     mountPoolApproachLights(new T.Group(),ground,true,spat);
-    expect(spat.mock.calls.map(([p])=>p)).toEqual(POOL_POSTS.map(([x,z])=>({x0:x-.14,x1:x+.14,z0:z-.14,z1:z+.14})));
+    expect(spat.mock.calls.map(([p])=>p)).toEqual(POOL_POSTS.map(([x,z])=>({x0:x-.25,x1:x+.25,z0:z-.25,z1:z+.25})));
     ground.dispose();
   });
 });

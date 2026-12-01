@@ -4,7 +4,7 @@ import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import type { StageCityAsset } from "./cityAssetReveal";
 
 const lampURL=new URL("./assets/pool-path-lamp.glb",import.meta.url).href;
-const MODEL_LENS_CENTER=2.95; // Blender authoring units, metres above the mounting flange.
+const MODEL_LENS_CENTER=2.95; // Metres above the mounting base in the normalized vintage GLB.
 type Post=readonly [x:number,z:number];
 
 /** The decorative optic still shares the position of the deck irradiance and water reflection. */
@@ -25,7 +25,7 @@ export function instancePoolPathLamp(scene:T.Group,posts:readonly Post[],lensHei
       mesh.setMatrixAt(i,aggregate.multiplyMatrices(pose,node.matrixWorld));
     }
     mesh.computeBoundingSphere();
-    if(node.name==="LED_Optic" && node.material instanceof T.MeshStandardMaterial) {
+    if(node.name==="Lantern_Glass" && node.material instanceof T.MeshStandardMaterial) {
       optics.push(node.material);
     }
     batch.add(mesh);
@@ -41,7 +41,7 @@ export function mountPoolPathLampModel(root:T.Group,posts:readonly Post[],lensHe
   return {
     dispose(){disposed=true;optics=[];},
     update(lampAmount:number) {
-      glow=.08+lampAmount*3.6;
+      glow=.08+lampAmount*1.4;
       for(const optic of optics)optic.emissiveIntensity=glow;
     },
     prefetch(currentDistance:number,height:number) {

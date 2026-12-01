@@ -164,7 +164,7 @@ export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMateri
           }
           #include <opaque_fragment>`);
   };
-  for(const [x,z] of POOL_POSTS)register({x0:x-.14,x1:x+.14,z0:z-.14,z1:z+.14});
+  for(const [x,z] of POOL_POSTS)register({x0:x-.25,x1:x+.25,z0:z-.25,z1:z+.25});
   return {prefetch:model.prefetch,dispose:model.dispose,update(night:number, sunY=1, cloud=.0){
     // Practical lights start filling in before sunset, also on a dark overcast evening.
     const dusk=1-T.MathUtils.smoothstep(sunY,.06,.30);
