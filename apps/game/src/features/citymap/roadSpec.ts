@@ -37,5 +37,30 @@ export const D32_PED_CROSSING_X = 169;
 export const D32_PED_CROSSING_ID = "CTY_J_D32_PED";
 export const D32_EAST_SIDEWALK_M = 4.4;
 
-export const sidewalkWidthOf = (street: CityStreet): number =>
-  street.id === D32_EAST_LINK_ID ? D32_EAST_SIDEWALK_M : street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
+export type UrbanRoadTier="boulevard"|"arterial"|"neighborhood"|"access"|"alley";
+interface UrbanRoadProfile {
+  tier:UrbanRoadTier;
+  sidewalkM:number;
+  speedKmh:number;
+  lanesPerDirection:0|1|2;
+  marking:"four-lane"|"center"|"none";
+  designTurnM:number;
+  motorAccess:"all"|"cars-and-motos"|"motos-and-pedestrians";
+  signals:"eligible"|"junction-only"|"none";
+}
+const ROAD_PROFILES:Record<UrbanRoadTier,UrbanRoadProfile>={
+  boulevard:{tier:"boulevard",sidewalkM:2.8,speedKmh:45,lanesPerDirection:2,marking:"four-lane",designTurnM:7,motorAccess:"all",signals:"eligible"},
+  arterial:{tier:"arterial",sidewalkM:1.6,speedKmh:40,lanesPerDirection:1,marking:"center",designTurnM:6,motorAccess:"all",signals:"eligible"},
+  neighborhood:{tier:"neighborhood",sidewalkM:1.6,speedKmh:30,lanesPerDirection:1,marking:"center",designTurnM:4.1,motorAccess:"cars-and-motos",signals:"junction-only"},
+  access:{tier:"access",sidewalkM:1.05,speedKmh:20,lanesPerDirection:1,marking:"none",designTurnM:3,motorAccess:"cars-and-motos",signals:"none"},
+  alley:{tier:"alley",sidewalkM:.45,speedKmh:12,lanesPerDirection:0,marking:"none",designTurnM:1.65,motorAccess:"motos-and-pedestrians",signals:"none"},
+};
+export function urbanRoadProfile(street:Pick<CityStreet,"id"|"klass"|"widthM"|"insideBlock">):UrbanRoadProfile {
+  if(street.id===D32_EAST_LINK_ID)return {...ROAD_PROFILES.arterial,sidewalkM:D32_EAST_SIDEWALK_M,lanesPerDirection:2,marking:"four-lane"};
+  if(street.klass==="alley")return ROAD_PROFILES.alley;
+  if(street.klass==="avenue" && street.widthM>=CITY_AVENUE_WIDTH-.01)return ROAD_PROFILES.boulevard;
+  if(street.klass==="bridge" || street.klass==="avenue" || street.widthM>=10)return ROAD_PROFILES.arterial;
+  if(street.widthM>=6.2&&!street.insideBlock)return ROAD_PROFILES.neighborhood;
+  return ROAD_PROFILES.access;
+}
+export const sidewalkWidthOf = (street: CityStreet):number => urbanRoadProfile(street).sidewalkM;

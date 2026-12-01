@@ -1,4 +1,7 @@
+import { LTT_SOUTH_FRONTAGE } from "../testbus/openworld/simulation/lttSouthFrontage";
+import { LTT_TAIL_ASPHALT_END_Z } from "./cityLttSouthSeam";
 import type { City, CityRect, CityStreet } from "./cityGen";
+import { residenceGateApron } from "./cityResidenceAmenitiesPlan";
 import { REAL_WORLD_RECTS } from "./realWorldFootprint";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 import { DISTRICT_START } from "../testbus/openworld/simulation/q10-plan";
@@ -6,7 +9,7 @@ import { D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDE
 
 // The walkable boundary ends at z=48, but the authored survey asphalt continues to z=99
 // (STREET_MAX in simulation/street.ts). Protect the physical surface rather than drawing over it.
-const AUTHORED_ROAD_TAIL: CityRect = { x0: -ROAD_WIDTH, x1: 0, z0: DISTRICT_START, z1: 99 };
+export const AUTHORED_ROAD_TAIL: CityRect = { x0: -ROAD_WIDTH, x1: 0, z0: DISTRICT_START, z1: LTT_TAIL_ASPHALT_END_Z };
 export const CITY_ASPHALT_TILE_METERS = ROAD_WIDTH;
 export const CITY_SURFACE_CELL_METERS = 64;
 
@@ -109,7 +112,7 @@ const strip = (s: Segment, lo: number, hi: number): Polygon =>
   [at(s, -0.075, lo), at(s, s.length + 0.075, lo), at(s, s.length + 0.075, hi), at(s, -0.075, hi)];
 
 export function buildCitySurface(
-  city: Pick<City, "streets" | "water" | "core">,
+  city: Pick<City, "streets" | "water" | "core" | "apartmentClearance" | "urbanRoadPlan" | "lttSouthSetback">,
   options: {
     protectedSolids?: readonly CityRect[];
     authoredBounds?: readonly CityRect[];
@@ -123,6 +126,13 @@ export function buildCitySurface(
   // wider authored walkable rectangle. Generic city slabs still respect all authored bounds.
   const d32Authored = options.authoredBounds ? authored
     : [...REAL_WORLD_RECTS.map((r) => r.id === "dai-lo-1" ? { ...r, x1: D32_EAST_ROAD_END_X } : r), AUTHORED_ROAD_TAIL].map(rectPoly);
+  // The native street now owns this east-side frontage, including its new asphalt and curb.
+  // Do not layer a second street or raised sidewalk over it. Pasteur starts past this reservation.
+  if(city.lttSouthSetback && !options.authoredBounds) {
+    const frontage=rectPoly({x0:0,x1:12.5,z0:LTT_SOUTH_FRONTAGE.taperStartZ,z1:LTT_SOUTH_FRONTAGE.endZ});
+    authored.push(frontage);
+    d32Authored.push(frontage);
+  }
   const authoredFor = (s: Segment) => s.street.id === D32_EAST_LINK_ID ? d32Authored : authored;
   const blockers = (options.protectedSolids ?? []).map(rectPoly);
   const water = city.water.map(rectPoly);
@@ -186,15 +196,31 @@ export function buildCitySurface(
       previous = s;
     }
   }
+  // At a two-leg bend the pair of centerline strips can omit the outside shoulder.
+  // Close that wedge with the same non-overlap compositor, not an overlay mesh.
+  // Authored junctions keep their existing surfaces.
+  for(const junction of city.urbanRoadPlan?.junctions??[]){
+    if(junction.kind!=="bend"||junction.arms.length!==2)continue;
+    const [x,z]=junction.at,[a,b]=junction.arms;
+    if(a.x*b.x+a.z*b.z<-.92||authored.some(p=>contains(p,[x,z])))continue;
+    const r=junction.radius;
+    const shoulder:Polygon=Array.from({length:12},(_,i)=>{
+      const angle=i*Math.PI/6;return [x+Math.cos(angle)*r,z+Math.sin(angle)*r];
+    });
+    reserve(shoulder);
+    cover(shoulder,"asphalt",[...authored,...blockers,...water]);
+  }
+  // Reserve the driveway mouth from the sidewalk/kerb pass, not the public asphalt.
+  const driveApron = city.apartmentClearance && rectPoly(residenceGateApron(city.apartmentClearance.parcel));
   for (const s of segments) {
     const half = s.street.widthM / 2;
     const walk = sidewalkWidthOf(s.street);
-    const cuts = blockersFor(s);
+    const cuts = driveApron ? [...blockersFor(s), driveApron] : blockersFor(s);
     cover(strip(s, -half - walk, -half), "sidewalk", cuts);
     cover(strip(s, half, half + walk), "sidewalk", cuts);
   }
   for (const corner of options.cornerPads ?? []) {
-    cover(rectPoly(corner), "sidewalk", [...authored, ...blockers, ...water]);
+    cover(rectPoly(corner), "sidewalk", [...authored, ...blockers, ...water, ...(driveApron ? [driveApron] : [])]);
   }
   const onSurface = (x: number, z: number, type: keyof SurfaceTile = "asphalt") => {
     const p = point(x, z);

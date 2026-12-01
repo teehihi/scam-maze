@@ -1,3 +1,4 @@
+import { retireLttRearFrontage } from "./cityLttRearFrontage";
 // Sinh thành phố từ `cityPlan.ts`: đường, khối, hẻm, lô mặt tiền, POI, vật thể vỉa hè.
 //
 // Nguyên tắc hình học (rút ra từ lần đo đầu tiên, xem docs/product/MAP_AUDIT.md):
@@ -15,12 +16,16 @@
 //     từ chính hình học này — không cộng đại số các hình chữ nhật (lần đầu cộng ra 72% mái trên
 //     khung 47% đi được, vô nghĩa).
 import { planApartmentClearance, type CityApartmentClearance } from "./cityApartmentClearance";
+import { AUTHORED_LOT_RESERVATIONS } from "./cityAuthoredSiteBounds";
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
 import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M } from "./roadSpec.ts";
 import { VINFAST_LOT } from "./vinfastShowroomSite";
 import { connectRoadNetwork } from "./cityRoadNetwork.ts";
+import { buildUrbanStreetPlan, type UrbanStreetPlan } from "./cityUrbanNetwork";
+import { urbanRoadProfile } from "./roadSpec";
 import {
   REAL_WORLD_BUILD_MARGIN_M,
+  REAL_WORLD_RECTS,
   REAL_WORLD_TOWERS,
   inRealWorld,
   isRealWorldTower,
@@ -248,6 +253,8 @@ export interface City {
     streetName: string;
   };
   apartmentClearance?: CityApartmentClearance;
+  lttSouthSetback?: boolean;
+  urbanRoadPlan?: UrbanStreetPlan;
   walk: CityWalkGrid;
   metrics: CityMetrics;
 }
@@ -435,11 +442,16 @@ export interface CityGenOptions {
   apartmentClearance?: boolean;
   /** Keep the authored D32 showroom frontage free without reseeding the rest of the city. */
   reserveVinfastShowroom?: boolean;
+  /** Use the shared clearance-aware plan for generated parcels in the expanded playable map. */
+  urbanStandardization?: boolean;
+  /** Retire the duplicate frontage behind the native Lý Thái Tổ south row. */
+  lttSouthSetback?: boolean;
 }
 
 export function generateCity(seedOverride?: string, options: CityGenOptions = {}): City {
   const realWorldOn = options.realWorld !== false;
   const protectedSolidRects = options.protectedSolidRects ?? [];
+  const strictRoads=options.urbanStandardization===true;
   const random = rng(seedOverride ?? PLAN.seed);
   const frame: CityRect = PLAN.frame;
   const compression = PLAN.compression;
@@ -942,6 +954,32 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   const rejectedRoadSamples: string[] = [];
   /** Số lô bị bỏ vì rơi vào đất của map thật (đất đó đã có phố thật dựng sẵn). */
   let rejectedRealWorld = 0;
+  let urbanRoadPlan:UrbanStreetPlan|undefined;
+  const parcelClear=(r:CityRect)=>!urbanRoadPlan?.clearance(r)&&(!strictRoads||!AUTHORED_LOT_RESERVATIONS.some(site=>overlaps(r,site)));
+  const fitPlannedFootprint=(b:Omit<CityBuilding,"id">):CityRect|null=>{
+    if(!urbanRoadPlan || b.anchor || b.walkable || b.kind==="bridge")return b;
+    if(parcelClear(b))return b;
+    const centerX=(b.x0+b.x1)/2,centerZ=(b.z0+b.z1)/2;
+    const block=blocks.find(r=>r.district===b.district&&centerX>=r.x0-.35&&centerX<=r.x1+.35&&centerZ>=r.z0-.35&&centerZ<=r.z1+.35);
+    const accessX=b.facing==="w"?1:b.facing==="e"?-1:0;
+    const accessZ=b.facing==="n"?1:b.facing==="s"?-1:0;
+    if(!accessX&&!accessZ)return null;
+    // Shift the same footprint away from its frontage (not a resize), and try
+    // small offsets along it in the same block before rejecting the parcel.
+    for(const depth of [.30,.65,1.10,1.70,2.40,3.2]){
+      for(const along of [0,-.45,.45,-.9,.9]){
+        if(!block&&along!==0)continue;
+        const x=accessX*depth-accessZ*along,z=accessZ*depth+accessX*along;
+        const r={x0:b.x0+x,x1:b.x1+x,z0:b.z0+z,z1:b.z1+z};
+        if(block&&(r.x0<block.x0-.35||r.x1>block.x1+.35||r.z0<block.z0-.35||r.z1>block.z1+.35))continue;
+        if(r.x0<frame.x0||r.x1>frame.x1||r.z0<frame.z0||r.z1>frame.z1)continue;
+        if(realWorldOn && rectHitsRealWorld(r,REAL_WORLD_BUILD_MARGIN_M))continue;
+        if(!fits(r)||onRoad(r)||!parcelClear(r)||water.some(w=>overlaps(w,r)))continue;
+        return r;
+      }
+    }
+    return null;
+  };
   const addBuilding = (b: Omit<CityBuilding, "id">): CityBuilding | null => {
     // Đất của map thật: hẻm 462/14 Lý Thái Tổ, nhà trọ 59, Đại lộ 3/2, Hải Triều, bến sông, quảng
     // trường Landmark 81… Nhà thủ tục ở đây sẽ đâm xuyên phố thật, nên chừa nguyên. Cầu thì đi qua
@@ -950,6 +988,9 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
       rejectedRealWorld += 1;
       return null;
     }
+    const footprint=fitPlannedFootprint(b);
+    if(!footprint){rejectedRoad+=1;return null;}
+    if(footprint!==b)b={...b,...footprint};
     if (!fits(b)) {
       rejectedOverlap += 1;
       return null;
@@ -957,7 +998,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     // Raster 1 m is a fast first pass, not an exact clearance proof: sub-cell edge overlap can
     // otherwise let a building footprint protrude into the rendered asphalt by half a metre.
     const owners: string[] = [];
-    const rasterRoadHit = !b.walkable && onRoad(b, owners);
+    const rasterRoadHit = !b.walkable && (!strictRoads || Boolean(b.anchor)) && onRoad(b, owners);
     const exactRoadHit = !b.walkable && !rasterRoadHit
       ? streets.find((street) => rectIntersectsStreetAsphalt(b, street))
       : undefined;
@@ -1235,11 +1276,14 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   // open orthogonal road ends only to real perpendicular intersections; reject links that cross
   // water or hand-built solids. The same canonical streets then drive asphalt, sidewalks, collision,
   // and the shared traffic graph.
-  const repairedRoadEnds = connectRoadNetwork(streets, [...water, ...protectedSolidRects], {
-    frame,
-    pinnedStarts: new Set([D32_EAST_LINK_ID]), // The other side belongs to the authored turnout.
+  const authoringRoads=new Set([D32_EAST_LINK_ID,"st-x-0","st-x-120","st-x-267","st-z-9","st-z-163"]);
+  const roadBlockers=[...water,...protectedSolidRects,...(strictRoads&&realWorldOn?[...REAL_WORLD_RECTS,...AUTHORED_LOT_RESERVATIONS]:[])];
+  const repairedRoadEnds=connectRoadNetwork(streets,roadBlockers,{
+    frame,pinnedStarts:new Set([D32_EAST_LINK_ID]),strictClearance:strictRoads,pinnedStreets:strictRoads?authoringRoads:undefined,
   });
   repairedRoadEnds.forEach(paintRoad);
+  const topologyOpts={frame,authored:realWorldOn?REAL_WORLD_RECTS:[]};
+  if(strictRoads)urbanRoadPlan=buildUrbanStreetPlan(streets,topologyOpts);
 
   // (b) Mặt phố: rải lô từ từng bên của từng tuyến đường
   const mouthHit = (r: CityRect) => mouths.some((mm) => overlaps(mm.rect, r));
@@ -1258,7 +1302,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     const g = GRID[districts.find((d) => d.id === klass)?.klass ?? "residential"];
     for (const side of [-1, 1] as const) {
       // Half-width + vỉa hè: mép ngoài của lòng đường bên này.
-      const off = street.widthM / 2 + (street.id === D32_EAST_LINK_ID ? D32_EAST_SIDEWALK_M : g.sidewalk);
+      const off = street.widthM/2 + (strictRoads? urbanRoadProfile(street).sidewalkM+.32 : street.id===D32_EAST_LINK_ID?D32_EAST_SIDEWALK_M:g.sidewalk);
       let t = 0;
       let guard = 0;
       while (t < len - 2.6 && guard++ < 400) {
@@ -1312,7 +1356,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
             // Lô chạm giao lộ: cắt ngắn cho tới khi ra khỏi lòng tuyến cắt ngang rồi vẫn xây.
             // (Trước đây cả lô bị bỏ, nên mỗi ngã tư để lại một lỗ 5–8 m trên dãy mặt phố.)
             let width = w;
-            for (let cut = 0; cut < 14; cut += 1) {
+            for (let cut = 0; !strictRoads && cut < 14; cut += 1) {
               const test: CityRect = vertical
                 ? { ...rect, z0: Math.min(az + uz * t, az + uz * (t + width)), z1: Math.max(az + uz * t, az + uz * (t + width)) }
                 : { ...rect, x0: Math.min(ax + ux * t, ax + ux * (t + width)), x1: Math.max(ax + ux * t, ax + ux * (t + width)) };
@@ -1337,7 +1381,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
             });
           };
           // Góc phố hay chồng lô: thử lô hẹp hơn trước khi bỏ trống mặt tiền.
-          const building = make(lotW) ?? (lotW > 3.2 ? make(lotW * 0.55) : null);
+          const building = make(lotW) ?? (!strictRoads && lotW > 3.2 ? make(lotW * 0.55) : null);
           if (building) { stats.placed += 1; ps.placed += 1; }
           if (building && isShop) addShopPoi(building, facing, kind);
           t += building ? lotW : 1.6;
@@ -2231,6 +2275,8 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   }
 
   // --- 7. Đo bằng raster -----------------------------------------------------------------------
+  const lttSouthSetback = realWorldOn && options.lttSouthSetback === true;
+  if (lttSouthSetback) ({ buildings, pois } = retireLttRearFrontage(buildings, pois));
   const walk = rasterize({ frame, water, buildings, decks });
   // Bất biến cuối: điểm POI phải đứng được theo CẢ HAI cách đo — hình học chính xác (không nằm trong
   // hình chữ nhật toà nào) và lưới 0,5 m của engine. POI được nắn lúc đặt, nhưng lô mọc sau vẫn đè
@@ -2314,6 +2360,8 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     water,
     anchors,
     apartmentClearance,
+    ...(lttSouthSetback ? { lttSouthSetback } : {}),
+    urbanRoadPlan:strictRoads?buildUrbanStreetPlan(streets,topologyOpts):undefined,
     blocks,
     buildings,
     streets,

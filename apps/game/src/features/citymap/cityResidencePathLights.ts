@@ -10,9 +10,9 @@ export type ResidencePathLamp = {
 
 const apA:readonly Row[]=[
   [143.2,76.95,0,-1,"post"],[153.4,77.38,0,-1,"post"],[163.4,77.10,0,-1,"post"],[169.87,75.9,-1,0,"bollard"],
-  [136.22,42.7,-1,0,"bollard"],[136.17,54.2,-1,0,"post"],[136.16,65.6,-1,0,"bollard"],
+  [130.36,42.7,1,0,"bollard"],[130.36,54.2,1,0,"post"],[130.36,65.6,1,0,"bollard"],
   [143.8,33.23,0,1,"post"],[154.1,33.19,0,1,"bollard"],[164.1,33.20,0,1,"post"],
-  [170.24,41.8,-1,0,"bollard"],[170.24,54.2,-1,0,"post"],[170.24,63.8,-1,0,"bollard"],
+  [169.49,41.8,1,0,"bollard"],[169.49,54.2,1,0,"post"],[169.49,63.8,1,0,"bollard"],
 ];
 const apB:readonly Row[]=[
   [229.7,138.68,0,-1,"post"],[238.9,138.68,0,-1,"post"],[248.2,138.68,0,-1,"post"],
@@ -27,7 +27,7 @@ const entrance:readonly Row[]=[
 
 export function planResidencePathLamps(parcel:CityRect):ResidencePathLamp[]{
   return ([["A",apA],["B",apB],["entry",entrance]] as const).flatMap(([wing,rows])=>rows.flatMap(([x,z,dx,dz,kind])=>{
-    if(x<parcel.x0+1.28||x>parcel.x1-1.28||z<parcel.z0+1.28||z>parcel.z1-1.28)return [];
+    if(x<parcel.x0+1.27||x>parcel.x1-1.28||z<parcel.z0+1.28||z>parcel.z1-1.28)return [];
     if(x>=171&&x<=225&&z>=49&&z<=127)return []; // central park owns its own illumination
     if(RESIDENCE_TOWERS.some(t=>Math.abs(t.x-x)<16.19&&Math.abs(t.z-z)<17.69))return [];
     return [{x,z,dx,dz,kind,wing}];

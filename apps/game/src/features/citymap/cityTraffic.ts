@@ -14,10 +14,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { City, CityStreet } from './cityGen';
 import { cloneCityScooter, loadCityScooters, selectCityScooter } from './cityScooters';
 import { isCityMtpScooterSlot } from './cityMtpScooterRider';
-import type { SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
+import { sampleCityTurnaround, type SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
-import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X, sidewalkWidthOf } from './roadSpec';
+import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X, CITY_MEDIAN_END_CLEARANCE_M, sidewalkWidthOf, urbanRoadProfile } from './roadSpec';
+import { isLttSurveyTailAsphalt, LTT_SEAM_LANE_WIDTH, LTT_SEAM_NORTHBOUND_X, LTT_SEAM_SOUTHBOUND_X, LTT_SOUTH_SEAM_APPROACH_ID, LTT_SOUTH_SEAM_IN, LTT_SOUTH_SEAM_OUT } from "./cityLttSouthSeam";
+import { buildUrbanStreetPlan } from "./cityUrbanNetwork";
+import { buildApproachZebra, canUseCardinalSignalPhases, intersectRoadCenterlines, junctionKind, planJunctionApproach, roadHeadingSin, roadSegmentGapFromRect } from "./cityJunctionLayout";
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, REAL_WORLD_RECTS, inRealWorld } from './realWorldFootprint';
 
 export interface CityTrafficExtension {
@@ -40,6 +43,8 @@ export interface CityTrafficExtension {
     approachNodeId: string;
     edgeIds: [string, string];
     cityEdgeIds: [string, string];
+    /** First generated lanes were checked against the legacy survey tail and the real city pavement. */
+    surveyTailAligned?: boolean;
     outboundPath: Array<{ x: number; z: number }>;
     returnPath: Array<{ x: number; z: number }>;
   } | null;
@@ -192,29 +197,22 @@ function makeBus06Approach(city: City, graph: SaigonRoadGraph, near: { x: number
   };
 }
 
-/** Point of a real perpendicular crossing, if two orthogonal centerlines meet within both segments. */
+/** Use actual centreline orientations; a shared endpoint is valid for a T or Y. */
 function crossingPoint(a: StreetCandidate, b: StreetCandidate): { x: number; z: number } | null {
-  if (a.axis === b.axis) return null;
-  const horizontal = a.axis === "ew" ? a : b;
-  const vertical = a.axis === "ns" ? a : b;
-  const x = vertical.ax;
-  const z = horizontal.az;
-  const within = (v: number, p0: number, p1: number) => v >= Math.min(p0, p1) && v <= Math.max(p0, p1);
-  return within(x, horizontal.ax, horizontal.bx) && within(z, vertical.az, vertical.bz) ? { x, z } : null;
+  return intersectRoadCenterlines({x:a.ax,z:a.az},{x:a.bx,z:a.bz},{x:b.ax,z:b.az},{x:b.bx,z:b.bz});
 }
 
-/** Minimum centerline distance from one orthogonal street segment to a protected rectangle. */
-function streetGapFromRect(st: CityStreet, axis: StreetAxis, rect: (typeof REAL_WORLD_RECTS)[number]): number {
-  const [a, b] = [st.points[0], st.points[st.points.length - 1]];
-  if (axis === "ew") {
-    const dx = Math.max(rect.x0 - Math.max(a[0], b[0]), 0, Math.min(a[0], b[0]) - rect.x1);
-    const dz = Math.max(rect.z0 - a[1], 0, a[1] - rect.z1);
-    return Math.hypot(dx, dz);
-  }
-  const dx = Math.max(rect.x0 - a[0], 0, a[0] - rect.x1);
-  const dz = Math.max(rect.z0 - Math.max(a[1], b[1]), 0, Math.min(a[1], b[1]) - rect.z1);
-  return Math.hypot(dx, dz);
+function streetGapFromRect(st: CityStreet, _axis: StreetAxis, rect: (typeof REAL_WORLD_RECTS)[number]): number {
+  const [[ax,az],[bx,bz]] = st.points;
+  return roadSegmentGapFromRect({x:ax,z:az},{x:bx,z:bz},rect);
 }
+
+const legGeometry = ({tx,tz,st}: StreetCandidate) => ({tx,tz,widthM:st.widthM,sidewalkM:sidewalkWidthOf(st)});
+const junctionOffsets = (candidate: StreetCandidate, others: readonly StreetCandidate[], preserveStop: boolean) => {
+  const plan = planJunctionApproach(legGeometry(candidate), others.map(legGeometry));
+  if (preserveStop) plan.stopOffset = Math.max(...others.map(({st}) => st.widthM / 2 + 2.5));
+  return plan;
+};
 
 function cityTurnKind(from: { tx: number; tz: number }, to: { tx: number; tz: number }): "straight" | "right" | "left" | "uturn" {
   const dot = from.tx * to.tx + from.tz * to.tz;
@@ -254,9 +252,7 @@ export function extendTrafficGraph(
       const mz = (az + bz) / 2;
       return { st, ax, az, bx, bz, tx: dx / Math.max(len, 1e-6), tz: dz / Math.max(len, 1e-6), axis: axisOf(dx, dz), len, dist: Math.hypot(mx - near.x, mz - near.z), trim: Math.min(7, len * 0.12) };
     })
-    // The city plan's current arterial grid uses straight orthogonal centerlines. Do not invent a
-    // straight traffic edge for a bent polyline: it must be represented by real graph segments first.
-    .filter((c) => Math.min(Math.abs(c.bx - c.ax), Math.abs(c.bz - c.az)) <= 0.75)
+    // Two-point roads may be skew. Bent polylines need an explicit curved-edge adapter.
     .filter((c) => c.len >= MIN_CITY_EDGE_M * 2 && c.dist <= radius)
     .filter((c) => {
       // This named connector starts at the true asphalt boundary (x=128), not the
@@ -314,45 +310,35 @@ export function extendTrafficGraph(
   }
   const candidates = busApproach ? [...ordinaryCandidates, busApproach] : ordinaryCandidates;
 
-  // Find real perpendicular crossings among the selected city streets, but never put new signal
-  // poles/arms within the protected 18 m building envelope (plus their own footprint allowance).
+  // Reuse the same geometric graph as surface/urban clearance. Routing then drops arms
+  // that cannot fit a physical approach, rather than inventing an orthogonal crossing.
   const crossingByKey = new Map<string, CityCrossing>();
-  for (let i = 0; i < candidates.length; i += 1) {
-    const a = candidates[i];
-    for (let j = i + 1; j < candidates.length; j += 1) {
-      const b = candidates[j];
-      if (a.axis === b.axis) continue;
-      const horizontal = a.axis === "ew" ? a : b;
-      const vertical = a.axis === "ns" ? a : b;
-      const x = vertical.ax;
-      const z = horizontal.az;
-      const within = (v: number, p0: number, p1: number) => v >= Math.min(p0, p1) && v <= Math.max(p0, p1);
-      if (!within(x, horizontal.ax, horizontal.bx) || !within(z, vertical.az, vertical.bz)) continue;
-      if (inRealWorld(x, z, SIGNAL_CLEARANCE_M)) continue;
-
-      const alongHorizontal = Math.abs(x - horizontal.ax);
-      const alongVertical = Math.abs(z - vertical.az);
-      const horizontalStop = vertical.st.widthM / 2 + 2.5;
-      const verticalStop = horizontal.st.widthM / 2 + 2.5;
-      // A true T/corner junction only has road on one side of a corridor endpoint. Keep it when
-      // that side can hold a complete approach; requiring room on both sides silently disconnects
-      // streets whose centerlines meet at their shared endpoint.
-      const horizontalReach = Math.max(alongHorizontal, horizontal.len - alongHorizontal);
-      const verticalReach = Math.max(alongVertical, vertical.len - alongVertical);
-      if (horizontalReach < horizontal.trim + horizontalStop + MIN_CITY_EDGE_M) continue;
-      if (verticalReach < vertical.trim + verticalStop + MIN_CITY_EDGE_M) continue;
-
-      const key = `${Math.round(x * 10)}:${Math.round(z * 10)}`;
-      const crossing = crossingByKey.get(key);
-      if (crossing) {
-        crossing.roads.add(i);
-        crossing.roads.add(j);
-      } else {
-        crossingByKey.set(key, { id: "", x, z, roads: new Set([i, j]) });
+  const candidateIndex = new Map(candidates.map((c,i) => [c.st.id,i]));
+  const topology = buildUrbanStreetPlan(candidates.map(c => c.st));
+  for (const junction of topology.junctions) {
+    const [x,z] = junction.at;
+    if (inRealWorld(x,z,SIGNAL_CLEARANCE_M)) continue;
+    const roadIds = [...new Set(junction.arms.map(a => candidateIndex.get(a.streetId)))];
+    for (const i of roadIds) {
+      if (i === undefined) continue;
+      const a = candidates[i];
+      for (const j of roadIds) {
+        if (j === undefined || j <= i) continue;
+        const b = candidates[j];
+        if (roadHeadingSin(legGeometry(a),legGeometry(b)) < .24) continue;
+        const alongA=(x-a.ax)*a.tx+(z-a.az)*a.tz, alongB=(x-b.ax)*b.tx+(z-b.az)*b.tz;
+        const preserveStop = a === busApproach || b === busApproach || a.st.id === D32_EAST_LINK_ID || b.st.id === D32_EAST_LINK_ID;
+        const stopA=junctionOffsets(a,[b],preserveStop).stopOffset;
+        const stopB=junctionOffsets(b,[a],preserveStop).stopOffset;
+        if (Math.max(alongA,a.len-alongA) < a.trim + stopA + MIN_CITY_EDGE_M) continue;
+        if (Math.max(alongB,b.len-alongB) < b.trim + stopB + MIN_CITY_EDGE_M) continue;
+        const crossing = crossingByKey.get(junction.id);
+        if (crossing) { crossing.roads.add(i); crossing.roads.add(j); }
+        else crossingByKey.set(junction.id,{id:"",x,z,roads:new Set([i,j])});
       }
     }
   }
-  const crossings = [...crossingByKey.values()].sort((a, b) => a.x - b.x || a.z - b.z);
+  const crossings = [...crossingByKey.values()].sort((a,b)=>a.x-b.x || a.z-b.z);
   crossings.forEach((crossing, i) => { crossing.id = `CTY_J_${i}`; });
 
   // Signalized pedestrian crossing, not a new vehicle intersection. Validate a paved
@@ -372,6 +358,34 @@ export function extendTrafficGraph(
     crossings.push({id:D32_PED_CROSSING_ID,x:D32_PED_CROSSING_X,z:crossingZ,roads:new Set([d32PedIndex])});
   }
 
+  const laneFor = (st: CityStreet) => Math.max(1.2, st.widthM / 4);
+  const terminalTrim = (c: StreetCandidate, end: "start"|"end", limit: number) => {
+    const {hasAsphalt} = options;
+    if (!hasAsphalt || c === busApproach || c.st.id === D32_EAST_LINK_ID) return c.trim;
+    const dir = end === "start" ? -1 : 1;
+    const x = end === "start" ? c.ax : c.bx, z = end === "start" ? c.az : c.bz;
+    const forward = {x:c.tx*dir,z:c.tz*dir}, lane = laneFor(c.st);
+    const median = c.st.klass === "avenue" && c.st.widthM >= CITY_AVENUE_WIDTH - 1e-6;
+    for (const extra of [0,1,2,3,4,5]) {
+      const trim = c.trim + extra;
+      if (trim > limit) break;
+      const px=x-forward.x*trim,pz=z-forward.z*trim;
+      const p0={x:px-forward.z*lane,z:pz+forward.x*lane};
+      const p3={x:px+forward.z*lane,z:pz-forward.x*lane};
+      const clear = sampleCityTurnaround(p0,p3,forward).every(p=>
+        [[0,0],[-.92,-2.2],[-.92,2.2],[.92,-2.2],[.92,2.2]].every(([r,t])=>{
+          const qx=p.x+p.tx*t+p.rx*r,qz=p.z+p.tz*t+p.rz*r;
+          if (!hasAsphalt(qx,qz)) return false;
+          const across=Math.abs((qx-x)*forward.z-(qz-z)*forward.x);
+          const inside=(x-qx)*forward.x+(z-qz)*forward.z;
+          return !median || across>CITY_AVENUE_MEDIAN_WIDTH_M/2+.15 || inside<CITY_MEDIAN_END_CLEARANCE_M-.15;
+        }),
+      );
+      if (clear) return trim;
+    }
+    return c.trim; // Do not silently remove the street when the artwork needs an actual turnaround.
+  };
+
   interface PreparedRoute {
     routeNodes: RouteNode[];
     startPortal: RouteNode;
@@ -387,17 +401,24 @@ export function extendTrafficGraph(
     const crossingNodes: RouteNode[] = crossings
       .filter((crossing) => crossing.roads.has(i))
       .map((crossing) => {
-        const crossingWidth = crossing.id === D32_PED_CROSSING_ID ? 3 : Math.max(...[...crossing.roads].filter((road) => road !== i).map((road) => candidates[road].st.widthM));
+        const roads = [...crossing.roads].map(road => candidates[road]);
+        const preserveStop = roads.some(road => road === busApproach || road.st.id === D32_EAST_LINK_ID);
+        const stopOffset = crossing.id === D32_PED_CROSSING_ID ? 4
+          : junctionOffsets(candidate,roads.filter(road => road !== candidate),preserveStop).stopOffset;
         const along = (crossing.x - ax) * tx + (crossing.z - az) * tz;
-        return { id: crossing.id, x: crossing.x, z: crossing.z, along, stopOffset: crossingWidth / 2 + 2.5 };
+        return { id: crossing.id, x: crossing.x, z: crossing.z, along, stopOffset };
       })
       .sort((a, b) => a.along - b.along);
     const firstCrossing = crossingNodes[0];
     const lastCrossing = crossingNodes.at(-1);
     const includeStartTerminal = !firstCrossing || firstCrossing.along - trim >= firstCrossing.stopOffset + MIN_CITY_EDGE_M;
     const includeEndTerminal = !lastCrossing || len - trim - lastCrossing.along >= lastCrossing.stopOffset + MIN_CITY_EDGE_M;
-    const startPortal: RouteNode = { id: startId, x: ax + tx * trim, z: az + tz * trim, along: trim, stopOffset: 0 };
-    const endPortal: RouteNode = { id: endId, x: bx - tx * trim, z: bz - tz * trim, along: len - trim, stopOffset: 0 };
+    const startTrim=includeStartTerminal ? terminalTrim(candidate,"start",firstCrossing
+      ? firstCrossing.along-firstCrossing.stopOffset-MIN_CITY_EDGE_M : len-trim-MIN_CITY_EDGE_M) : trim;
+    const endTrim=includeEndTerminal ? terminalTrim(candidate,"end",lastCrossing
+      ? len-lastCrossing.along-lastCrossing.stopOffset-MIN_CITY_EDGE_M : len-startTrim-MIN_CITY_EDGE_M) : trim;
+    const startPortal: RouteNode = { id: startId, x: ax + tx * startTrim, z: az + tz * startTrim, along: startTrim, stopOffset: 0 };
+    const endPortal: RouteNode = { id: endId, x: bx - tx * endTrim, z: bz - tz * endTrim, along: len - endTrim, stopOffset: 0 };
     const routeNodes = [
       ...(includeStartTerminal ? [startPortal] : []),
       ...crossingNodes,
@@ -409,36 +430,41 @@ export function extendTrafficGraph(
   // Count real incoming approaches after stop-line offsets. Major three-leg junctions
   // can be signalled, but bends, dead ends and narrow residential T-junctions stay yield-controlled.
   // Portals suppressed for insufficient run-up are never counted.
-  const crossingApproachCounts = new Map(crossings.map((crossing) => [crossing.id, 0]));
-  for (const { routeNodes } of routePlans.values()) {
+  const crossingApproaches = new Map(crossings.map(c => [c.id, [] as Array<{ road: number; side: -1 | 1 }>]));
+  for (const [road,{ routeNodes }] of routePlans) {
     for (let n = 1; n < routeNodes.length; n += 1) {
       const before = routeNodes[n - 1];
       const after = routeNodes[n];
       if (after.along - before.along - before.stopOffset - after.stopOffset < MIN_CITY_EDGE_M) continue;
-      if (crossingApproachCounts.has(before.id)) crossingApproachCounts.set(before.id, crossingApproachCounts.get(before.id)! + 1);
-      if (crossingApproachCounts.has(after.id)) crossingApproachCounts.set(after.id, crossingApproachCounts.get(after.id)! + 1);
+      crossingApproaches.get(before.id)?.push({road,side:1});
+      crossingApproaches.get(after.id)?.push({road,side:-1});
     }
   }
 
   const nodes = new Map<string, { signalized: boolean; name: string; terminal: boolean }>();
   const edgeIds: string[] = [];
-  const speedFor = (st: CityStreet) => st.klass === "avenue" || st.klass === "bridge" ? 13.9 : 11.1;
-  const laneFor = (st: CityStreet) => Math.max(1.2, st.widthM / 4);
+  const inspectLttSeam = busApproach?.st.id === LTT_SOUTH_SEAM_APPROACH_ID && options.hasAsphalt !== undefined;
+  const paintedLttLane = (x:number,z:number)=>isLttSurveyTailAsphalt(x,z) || options.hasAsphalt?.(x,z) === true;
+  let alignedLttPortal:string|undefined;
   const carriageFor = (st: CityStreet) => Math.max(2.6, st.widthM / 2 - 0.6);
 
   // Nodes are created before their edges so every graph edge has an actual junction owner.
   let litJunctionIndex = 0;
   for (const crossing of crossings) {
     const roads = [...crossing.roads].map((road) => candidates[road]);
-    const legs = crossingApproachCounts.get(crossing.id) ?? 0;
+    const approaches = crossingApproaches.get(crossing.id) ?? [];
+    const directions = approaches.map(({road,side}) => ({x:candidates[road].tx*side,z:candidates[road].tz*side}));
+    const legs = approaches.length;
+    const kind = junctionKind(directions);
     const longQ9 = roads.some(({st}) => st.id === D32_EAST_LINK_ID);
-    const majorT = legs === 3 && roads.length === 2 && (
+    const majorT = kind === "T" && (
       (longQ9 && roads.every(({st}) => st.widthM >= 7.2)) ||
       (roads.every(({ st }) => st.widthM >= 8.5) && roads.some(({ st }) => st.widthM >= 10.5))
     );
     const pedestrianOnly = crossing.id === D32_PED_CROSSING_ID;
-    const signalized = legs >= 4 || majorT || (pedestrianOnly && legs === 2);
-    const name = pedestrianOnly ? "Lối qua đường Chú Long Q9" : `${legs >= 4 ? "Ngã tư" : legs === 3 ? "Ngã ba" : "Nút giao"} ${roads.map((road) => road.st.name).join(" × ")}`;
+    const majorX = kind === "X" && roads.some(({st}) => urbanRoadProfile(st).signals === "eligible");
+    const signalized = (canUseCardinalSignalPhases(directions) && (majorX || majorT)) || (pedestrianOnly && legs === 2);
+    const name = pedestrianOnly ? "Lối qua đường Chú Long Q9" : `${kind === "X" ? "Ngã tư" : kind === "T" ? "Ngã ba" : kind === "Y" ? "Ngã ba chữ Y" : "Nút giao"} ${roads.map((road) => road.st.name).join(" × ")}`;
     graph.addCityIntersection({
       id: crossing.id,
       name,
@@ -492,12 +518,14 @@ export function extendTrafficGraph(
 
     const carriage = carriageFor(st);
     const lane = laneFor(st);
+    const profile = urbanRoadProfile(st);
+    const preserveLanes = candidate === busApproach || st.id === D32_EAST_LINK_ID;
     const common = {
       streetName: st.name,
       axis,
       width: carriage,
-      speedLimit: speedFor(st),
-      carLaneOffsets: [-carriage * 0.22, carriage * 0.22],
+      speedLimit: preserveLanes ? (st.klass === "avenue" || st.klass === "bridge" ? 13.9 : 11.1) : profile.speedKmh / 3.6,
+      carLaneOffsets: preserveLanes || profile.lanesPerDirection === 2 ? [-carriage * 0.22, carriage * 0.22] : [0],
       motoLatRange: motoLateralRange(st, carriage),
     };
     let segmentIndex = 0;
@@ -514,10 +542,25 @@ export function extendTrafficGraph(
       const to = { x: x1 + nx * lane, z: z1 + nz * lane };
       const reverseFrom = { x: x1 - nx * lane, z: z1 - nz * lane };
       const reverseTo = { x: x0 - nx * lane, z: z0 - nz * lane };
+      // The first generated Bus 06-adjacent segment uses the native survey tail to reach Pasteur.
+      // It must not sit at +5.3 m on the raised east pavement, nor cross the native median.
+      const pairedSeam = inspectLttSeam && candidate === busApproach && before.id === startId && tz > .99 &&
+        [LTT_SEAM_SOUTHBOUND_X,LTT_SEAM_NORTHBOUND_X].every(cx => [-1.63,0,1.63].every(dx =>
+          Array.from({length:Math.ceil(z1-z0)+1},(_,k)=>z0+(z1-z0)*k/Math.ceil(z1-z0))
+            .every(z=>paintedLttLane(cx+dx,z)),
+        ));
+      if (pairedSeam) {
+        from.x=to.x=LTT_SEAM_SOUTHBOUND_X;
+        reverseFrom.x=reverseTo.x=LTT_SEAM_NORTHBOUND_X;
+        alignedLttPortal = before.id;
+      }
+      const segment = pairedSeam
+        ? {...common,width:LTT_SEAM_LANE_WIDTH,carLaneOffsets:[0],motoLatRange:[-1.10,1.10] as [number,number]}
+        : common;
       const edgeA = `CTY_${i}_S${segmentIndex}_F`;
       const edgeB = `CTY_${i}_S${segmentIndex}_R`;
-      graph.addCityEdge({ id: edgeA, fromNode: before.id, toNode: after.id, start: from, end: to, ...common });
-      graph.addCityEdge({ id: edgeB, fromNode: after.id, toNode: before.id, start: reverseFrom, end: reverseTo, ...common });
+      graph.addCityEdge({ id: edgeA, fromNode: before.id, toNode: after.id, start: from, end: to, ...segment });
+      graph.addCityEdge({ id: edgeB, fromNode: after.id, toNode: before.id, start: reverseFrom, end: reverseTo, ...segment });
       edgeIds.push(edgeA, edgeB);
       segmentIndex += 1;
     }
@@ -531,7 +574,7 @@ export function extendTrafficGraph(
     for (const from of incoming) {
       const reverse = outgoing.find((to) => to.toNode === from.fromNode);
       if (node.terminal) {
-        if (reverse) graph.addCityTurn(intersectionId, from.id, reverse.id, "uturn", { weight: 1 });
+        if (reverse && intersectionId!==alignedLttPortal) graph.addCityTurn(intersectionId, from.id, reverse.id, "uturn", { weight: 1 });
         continue;
       }
       for (const to of outgoing) {
@@ -546,21 +589,10 @@ export function extendTrafficGraph(
   }
 
   const crosswalkIds: string[] = [];
-  const approachesByJunction = new Map<string, Set<string>>();
-  for (const id of edgeIds) {
-    const edge = graph.edges.get(id)!;
-    const node = graph.intersections.get(edge.toNode);
-    if (!node) continue;
-    const side = edge.axis === "ew" ? Math.sign(edge.end.x-node.center.x) : Math.sign(edge.end.z-node.center.z);
-    let set = approachesByJunction.get(edge.toNode);
-    if (!set) approachesByJunction.set(edge.toNode, set = new Set());
-    set.add(`${edge.axis}:${side}`);
-  }
   for (const crossing of crossings) {
-    const approaches = approachesByJunction.get(crossing.id);
-    if (!approaches) continue;
+    const approaches = crossingApproaches.get(crossing.id) ?? [];
     if (crossing.id === D32_PED_CROSSING_ID) {
-      if (!approaches.has("ew:-1") || !approaches.has("ew:1")) continue;
+      if (approaches.length !== 2) continue;
       const id = `${crossing.id}_CW_NS`;
       graph.addCityCrosswalk({
         id,intersectionId:crossing.id,pedAxis:"ns",parallelVehicleAxis:"ns",
@@ -569,56 +601,28 @@ export function extendTrafficGraph(
       crosswalkIds.push(id);
       continue;
     }
-    const roadIds = [...crossing.roads];
-    if (roadIds.length !== 2) continue;
-    const horizontal = roadIds.map((road) => candidates[road]).find((road) => road.axis === "ew");
-    const vertical = roadIds.map((road) => candidates[road]).find((road) => road.axis === "ns");
-    if (!horizontal || !vertical) continue;
 
-    const hSidewalk = sidewalkWidthOf(horizontal.st);
-    const vSidewalk = sidewalkWidthOf(vertical.st);
-    // Two zebra strips across each road, placed on the actual sidewalks of the perpendicular road.
-    // This lets a walker follow either side of a corridor and continue through the crossing legally.
-    for (const side of [-1, 1] as const) {
-      const nsId = `${crossing.id}_CW_NS_${side < 0 ? "W" : "E"}`;
-      if (approaches.has(`ew:${side}`)) {
-        graph.addCityCrosswalk({
-          id: nsId,
-          intersectionId: crossing.id,
-          pedAxis: "ns",
-          parallelVehicleAxis: "ns",
-          a: {
-            x: crossing.x + side * (vertical.st.widthM / 2 + vSidewalk / 2),
-            z: crossing.z - horizontal.st.widthM / 2 - hSidewalk / 2,
-          },
-          b: {
-            x: crossing.x + side * (vertical.st.widthM / 2 + vSidewalk / 2),
-            z: crossing.z + horizontal.st.widthM / 2 + hSidewalk / 2,
-          },
-          halfWidth: 1.6,
-      });
-      crosswalkIds.push(nsId);
-      }
-
-      const ewId = `${crossing.id}_CW_EW_${side < 0 ? "N" : "S"}`;
-      if (approaches.has(`ns:${side}`)) {
-        graph.addCityCrosswalk({
-          id: ewId,
-          intersectionId: crossing.id,
-          pedAxis: "ew",
-          parallelVehicleAxis: "ew",
-          a: {
-            x: crossing.x - vertical.st.widthM / 2 - vSidewalk / 2,
-            z: crossing.z + side * (horizontal.st.widthM / 2 + hSidewalk / 2),
-          },
-          b: {
-            x: crossing.x + vertical.st.widthM / 2 + vSidewalk / 2,
-            z: crossing.z + side * (horizontal.st.widthM / 2 + hSidewalk / 2),
-          },
-          halfWidth: 1.6,
-      });
-      crosswalkIds.push(ewId);
-      }
+    const roads = [...crossing.roads].map(road => candidates[road]);
+    const preserveStop = roads.some(road => road === busApproach || road.st.id === D32_EAST_LINK_ID);
+    for (const {road,side} of approaches) {
+      const candidate = candidates[road];
+      const other = roads.filter(road => road !== candidate);
+      const planned = junctionOffsets(candidate,other,preserveStop);
+      const halfWidth = preserveStop ? planned.halfWidth
+        : Math.min(planned.halfWidth,planned.stopOffset-planned.crosswalkOffset-.40);
+      if (planned.crosswalkOffset <= 0 || halfWidth < .95) continue;
+      // D32 and the Bus 06 seam deliberately retain their earlier hand-validated crossing plan.
+      const zebra = buildApproachZebra(crossing,legGeometry(candidate),side,planned.crosswalkOffset,halfWidth,
+        preserveStop ? undefined : options.hasAsphalt,preserveStop ? undefined : options.hasSidewalk,
+        preserveStop ? Infinity : planned.stopOffset);
+      if (!zebra) continue;
+      const pedAxis = candidate.axis === "ew" ? "ns" : "ew";
+      const direction = candidate.axis === "ew"
+        ? (candidate.tx * side < 0 ? "W" : "E") : (candidate.tz * side < 0 ? "N" : "S");
+      const baseId = `${crossing.id}_CW_${pedAxis.toUpperCase()}_${direction}`;
+      const id = graph.crosswalks.has(baseId) ? `${baseId}_${road}` : baseId;
+      graph.addCityCrosswalk({ ...zebra, id, intersectionId:crossing.id,pedAxis,parallelVehicleAxis:pedAxis });
+      crosswalkIds.push(id);
     }
   }
 
@@ -648,15 +652,16 @@ export function extendTrafficGraph(
       const outboundEnd = retreat(cityOutbound.start, cityOutbound, 2);
       const returnStart = advance(cityReturn.end, cityReturn, 2);
       const returnEnd = retreat(fixedNorthbound.start, fixedNorthbound, 2);
-      const outboundId = "CTY_BUS06_LTT_CITY";
-      const returnId = "CTY_BUS06_CITY_LTT";
+      const outboundId = LTT_SOUTH_SEAM_OUT;
+      const returnId = LTT_SOUTH_SEAM_IN;
+      const singleLane = approachNodeId===alignedLttPortal;
       const connectorCommon = {
         streetName: "Lý Thái Tổ · nối Bus 06",
         axis: "ns" as const,
         width: Math.min(fixedSouthbound.width, fixedNorthbound.width, cityOutbound.width, cityReturn.width),
         speedLimit: Math.min(fixedSouthbound.speedLimit, fixedNorthbound.speedLimit, cityOutbound.speedLimit, cityReturn.speedLimit),
-        carLaneOffsets: fixedSouthbound.carLaneOffsets,
-        motoLatRange: fixedSouthbound.motoLatRange,
+        carLaneOffsets: singleLane ? [0] : fixedSouthbound.carLaneOffsets,
+        motoLatRange: singleLane ? [-1.10,1.10] as [number,number] : fixedSouthbound.motoLatRange,
       };
       graph.addCityEdge({
         id: outboundId,
@@ -683,6 +688,7 @@ export function extendTrafficGraph(
         approachNodeId,
         edgeIds: [outboundId, returnId],
         cityEdgeIds: [cityOutbound.id, cityReturn.id],
+        ...(singleLane ? { surveyTailAligned: true } : {}),
         outboundPath: [fixedSouthbound.end, outboundStart, outboundEnd, cityOutbound.start, cityOutbound.end].map((p) => ({ x: p.x, z: p.z })),
         returnPath: [cityReturn.start, cityReturn.end, returnStart, returnEnd, fixedNorthbound.start].map((p) => ({ x: p.x, z: p.z })),
       };

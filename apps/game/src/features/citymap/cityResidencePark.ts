@@ -1,6 +1,10 @@
+import { mountPoolPathLampModel } from "./cityResidencePoolLamp";
+import type { StageCityAsset } from "./cityAssetReveal";
+import { unionResidencePaving } from "./cityResidencePaving";
+import { RESIDENCE_DRIVEWAY } from "./cityResidenceAmenitiesPlan";
 import { RESIDENCE_POOL_GARDEN } from "./cityResidenceAccess";
 import { mountPlazaBenches, plazaBenchSolids } from "./cityResidencePlazaBenches";
-import { RESIDENCE_PLAZA_BRANCHES, RESIDENCE_PLAZA_TREES, residencePlazaTriangles } from "./cityResidencePlazaPlan";
+import { RESIDENCE_PLAZA_BRANCHES, RESIDENCE_PLAZA_TREES, residencePlazaBoundary } from "./cityResidencePlazaPlan";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -11,13 +15,14 @@ import type { CityRect } from "./cityGen";
 type Point = readonly [x: number, z: number];
 type Furniture = { x: number; z: number; y?: number; yaw?: number; size?: number; width?: number; tint?:THREE.Color; detail?:boolean };
 
-export const RESIDENCE_PARK_BOUNDS = { x0: 171, x1: 225, z0: 49, z1: 127 } as const;
+export const RESIDENCE_PARK_BOUNDS = { x0: RESIDENCE_DRIVEWAY.parkEdge, x1: 225, z0: 49, z1: 127 } as const;
 export const RESIDENCE_PARK_ENTRANCES = {
-  north: [198, 49], south: [198, 127], west: [171, 69], east: [225, 112],
+  north: [198, 49], south: [198, 127], west: [175.85, 72.6], east: [225, 112],
 } as const;
 
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
 const GROUND = .063;
+const PARK_LAMP_LENS_Y = 3.15;
 const TINTS = [new THREE.Color("#8d995c"), new THREE.Color("#aab17a"), new THREE.Color("#8d9c5f")];
 const loop: readonly Point[] = [
   [198, 57.2], [211, 60], [216.2, 70.5], [217.1, 86], [217.3, 102],
@@ -153,7 +158,7 @@ function lightPlant(material:THREE.Material,light:PlantLight,profile:"leaves"|"e
       uniform sampler2D sxCanopyField;
       uniform float sxPlantNight;
       varying vec3 sxPlantWorld;`).replace("#include <opaque_fragment>",`
-      vec2 sxGardenUV=(sxPlantWorld.xz-vec2(${RESIDENCE_PARK_BOUNDS.x0}.0,${RESIDENCE_PARK_BOUNDS.z0}.0))/vec2(${PARK_WIDTH}.0,${PARK_DEPTH}.0);
+      vec2 sxGardenUV=(sxPlantWorld.xz-vec2(${RESIDENCE_PARK_BOUNDS.x0.toFixed(2)},${RESIDENCE_PARK_BOUNDS.z0}.0))/vec2(${PARK_WIDTH.toFixed(2)},${PARK_DEPTH}.0);
       vec3 sxSpill=texture2D(sxPlantField,sxGardenUV).rgb;
       float sxFalloff=1.0-smoothstep(0.45,7.5,sxPlantWorld.y);
       // Embedded fixtures face down: upper leaves and petals receive more
@@ -249,7 +254,7 @@ export const RESIDENCE_PARK_OUTER_LAMPS=[
   [178.7,55.2],[186.1,52.4],[195.2,53.5],[203.7,53.3],[216.0,56.8],
   [222.4,63.8],[223.1,73.85],[222.2,84.3],[223.4,95.65],[222.4,108.75],
   [216.1,117.4],[208.5,123.9],[202.0,124.8],[190.4,123.9],[182.1,120.0],
-  [173.7,116.25],[172.85,104.3],[173.9,94.75],[173.3,84.2],[173.5,74.3],
+  [178.65,116.25],[178.1,104.3],[177.1,94.75],[177.6,84.2],[178.15,74.3],
 ] as const satisfies readonly Point[];
 const PATH_LAMPS:readonly Point[]=[...EDGE_LAMPS,...RESIDENCE_PARK_OUTER_LAMPS];
 const washColor=(color:string)=>new THREE.Color(color);
@@ -385,7 +390,7 @@ function withBakedWash(mat:THREE.MeshStandardMaterial,map:THREE.Texture,lawn=fal
 /** One depth-tested point batch. Lights exist only where the local dishes and
  * lenses are mounted; the texture supplies a gentle haze rather than a world bloom. */
 function parkLampHalos(root:THREE.Group,lamps:readonly Point[]){
-  const n=32,rgba=new Uint8Array(n*n*4),xyz=lamps.flatMap(([x,z])=>[x,GROUND+.024+3.39,z]);
+  const n=32,rgba=new Uint8Array(n*n*4),xyz=lamps.flatMap(([x,z])=>[x,PARK_LAMP_LENS_Y,z]);
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const r=Math.hypot((i+.5)/n*2-1,(j+.5)/n*2-1),k=(j*n+i)*4;
     const halo=.39*Math.max(0,1-r)**2.2,core=.79*Math.max(0,1-r/.29)**1.28;
@@ -399,7 +404,7 @@ function parkLampHalos(root:THREE.Group,lamps:readonly Point[]){
     blending:THREE.AdditiveBlending,toneMapped:false,
   });
   const halo=new THREE.Points(g,material);
-  halo.visible=false;halo.name="residence-park-warm-dish-halos";halo.renderOrder=6;
+  halo.visible=false;halo.name="residence-park-warm-lantern-halos";halo.renderOrder=6;
   root.add(halo);
   return (night:number)=>{
     halo.visible=night>.015;
@@ -407,61 +412,37 @@ function parkLampHalos(root:THREE.Group,lamps:readonly Point[]){
   };
 }
 
-function parkFixtures(root:THREE.Group,software:boolean,lamps:readonly Point[],saplings:readonly Point[],register?: (r:CityRect)=>void){
-  const parts:THREE.BufferGeometry[]=[],glass:THREE.BufferGeometry[]=[],stakes:THREE.BufferGeometry[]=[];
+function parkSaplingBraces(root:THREE.Group,software:boolean,saplings:readonly Point[]){
+  const stakes:THREE.BufferGeometry[]=[];
   const sides=software?8:12;
-  const fixture=new THREE.MeshStandardMaterial({color:"#2a352e",metalness:.35,roughness:.68});
   const wood=new THREE.MeshStandardMaterial({color:"#796342",roughness:.89});
-  const lens=new THREE.MeshStandardMaterial({color:"#d5c49b",emissive:"#ffbf64",emissiveIntensity:0,roughness:.55});
-  const tube=(arr:THREE.BufferGeometry[],a:THREE.Vector3,b:THREE.Vector3,r1:number,r2=r1)=>{
+  const tube=(a:THREE.Vector3,b:THREE.Vector3,r1:number,r2:number)=>{
     const axis=b.clone().sub(a),mid=a.clone().lerp(b,.5);
     const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),axis.clone().normalize());
-    arr.push(new THREE.CylinderGeometry(r2,r1,axis.length(),sides,1).applyQuaternion(q).translate(mid.x,mid.y,mid.z));
+    stakes.push(new THREE.CylinderGeometry(r2,r1,axis.length(),sides,1).applyQuaternion(q).translate(mid.x,mid.y,mid.z));
   };
-  const point=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
-  for(const [x,z] of lamps){
-    const base=GROUND+.024;
-    const at=(dx:number,y:number,dz:number)=>point(x+dx,base+y,z+dz);
-    tube(parts,at(0,0,0),at(0,.12,0),.100,.076);
-    tube(parts,at(0,.12,0),at(0,2.96,0),.069,.042);
-    tube(parts,at(0,2.96,0),at(0,3.29,0),.040,.024);
-    parts.push(new THREE.LatheGeometry([
-      [.02,3.32],[.30,3.39],[.36,3.39],[.36,3.42],[.30,3.445],[.11,3.475],[.015,3.475],
-    ].map(([r,h])=>new THREE.Vector2(r,h)),software?14:22).translate(x,base,z));
-    glass.push(new THREE.CylinderGeometry(.29,.225,.047,software?14:22).translate(x,base+3.378,z));
-    for(let j=0;j<3;j++){
-      const t=j*Math.PI*2/3+.43;
-      tube(parts,at(0,2.79,0),at(.318*Math.cos(t),3.385,.318*Math.sin(t)),.017,.013);
-    }
-    register?.({x0:x-.102,x1:x+.102,z0:z-.102,z1:z+.102});
-  }
   for(const [i,[x,z]] of saplings.entries()){
     const anchors=Array.from({length:3},(_,k)=>{
       const t=k*Math.PI*2/3+i*.42;
       return [
-        point(x+Math.cos(t)*.96,GROUND-.14,z+Math.sin(t)*.96),
-        point(x+Math.cos(t)*.23,GROUND+1.65,z+Math.sin(t)*.23),
+        new THREE.Vector3(x+Math.cos(t)*.96,GROUND-.14,z+Math.sin(t)*.96),
+        new THREE.Vector3(x+Math.cos(t)*.23,GROUND+1.65,z+Math.sin(t)*.23),
       ] as const;
     });
     for(const [j,[a,b]] of anchors.entries()){
-      tube(stakes,a,b,.038,.024);
+      tube(a,b,.038,.024);
       const [c,d]=anchors[(j+1)%anchors.length];
-      tube(stakes,a.clone().lerp(b,.56),c.clone().lerp(d,.56),.028,.022);
+      tube(a.clone().lerp(b,.56),c.clone().lerp(d,.56),.028,.022);
     }
   }
-  for(const [name,geo,mat] of [
-    ["residence-park-dish-lamp-posts",parts,fixture],["residence-park-dish-lamp-diffusers",glass,lens],
-    ["residence-park-young-tree-braces",stakes,wood],
-  ] as const){
-    const baked=mergeGeometries(geo);
-    geo.forEach(g=>g.dispose());
-    if(!baked)continue;
-    const mesh=new THREE.Mesh(baked,mat);
-    mesh.name=name;
-    mesh.receiveShadow=!software;
-    root.add(mesh);
+  const baked=mergeGeometries(stakes);
+  stakes.forEach(g=>g.dispose());
+  if(baked){
+    const braces=new THREE.Mesh(baked,wood);
+    braces.name="residence-park-young-tree-braces";
+    braces.receiveShadow=!software;
+    root.add(braces);
   }
-  return lens;
 }
 
 export function planResidenceLightGardenPlants(software:boolean) {
@@ -517,7 +498,7 @@ export function residenceLightTreeSolids():CityRect[] {
     })));
 }
 
-export function mountResidencePark(parent: THREE.Object3D, software: boolean, register?: (r:CityRect)=>void): { update(nightFactor:number,camera?:THREE.Vector3):void } {
+export function mountResidencePark(parent: THREE.Object3D, software: boolean, register?: (r:CityRect)=>void,stage?:StageCityAsset): { update(nightFactor:number,camera?:THREE.Vector3,sunY?:number):void; prefetch(camera:THREE.Vector3):void; dispose():void } {
   const root = new THREE.Group();
   root.name = "residence-park";
   parent.add(root);
@@ -550,19 +531,9 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
   const joins: readonly Point[][] = [
     [entries.north, [198, 52.5], loop[0]],
     [loop[6], [198, 123.6], entries.south],
-    [entries.west, [175.5, 69], [180.5, 69.8], loop[9]],
+    [entries.west, [178.2, 72.6], loop[10]],
     [loop[5], [217, 113.5], [221, 112.5], entries.east],
   ];
-  const plazaBranches=RESIDENCE_PLAZA_BRANCHES;
-  const plazaPaving=withBakedWash(new THREE.MeshStandardMaterial({
-    map:stoneMap,normalMap:stoneNormal,normalScale:new THREE.Vector2(.79,.79),roughnessMap:stoneRoughness,color:"#ded8ca",roughness:software?.78:1,
-  }),wash);
-  surface(root,"residence-light-garden-plaza-edge",[
-    ...residencePlazaTriangles(.24),...plazaBranches.flatMap(p=>walkway(p,1.92)),
-  ],.0867,2.80,trim,software,.18);
-  surface(root,"residence-light-garden-plaza",[
-    ...residencePlazaTriangles(),...plazaBranches.flatMap(p=>walkway(p,1.69)),
-  ],.0917,2.80,plazaPaving,software,.18);
   const trees=mountResidenceLightTrees(root,RESIDENCE_LIGHT_TREE_SITES,software);
   for(const [name,profile] of [
     ["residence-light-tree-garden-infill","earth"],
@@ -601,16 +572,24 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
   // Batch new plantings together with the park's existing plants below.
   if(register) for(const [x,z] of poolLandscape)register({x0:x-.30,x1:x+.30,z0:z-.30,z1:z+.30});
   const planted=planResidenceLightGardenPlants(software);
-  const addWalks = (width: number) => [...walkway(loop, width, true), ...joins.flatMap(points => walkway(points, width))];
-  const bays = [[188.5, 66.1, 4.7, 2.8], [217.0, 113.2, 5.9, 4.4], [177.6, 99.6, 4.8, 3.15], [208.2, 62.2, 3.45, 2.4]] as const;
-  surface(root, "residence-park-stone-edging", [...addWalks(1.56), ...bays.map(([x,z,rx,rz]) => ellipse(x,z,rx + .13,rz + .13))],
-    .080, 2.44, trim, software,.18);
-  surface(root, "residence-park-pavers", [...addWalks(1.38), ...bays.map(([x,z,rx,rz]) => ellipse(x,z,rx,rz))],
-    .086, 2.44, paving, software,.18);
+  const addWalks = (width: number) => [...walkway(loop, width, true), ...joins.flatMap(points => walkway(points, width))]
+    .map(polygon => polygon.map(([x,z]):Point => [Math.max(RESIDENCE_DRIVEWAY.parkEdge,x),z]));
+  const bays = [[188.5, 66.1, 4.7, 2.8], [217.0, 113.2, 5.9, 4.4], [181.1, 99.6, 4.8, 3.15], [208.2, 62.2, 3.45, 2.4]] as const;
+  // Both paths and plaza use one paver tone, one UV phase and a continuous night-light field.
+  // Unite the walkways with the branches so a contrasting triangle never sits over a junction.
+  const plazaBranches = (width: number) => RESIDENCE_PLAZA_BRANCHES.flatMap(p => walkway(p,width));
+  surface(root, "residence-park-stone-edging", unionResidencePaving([
+    ...addWalks(1.56), ...bays.map(([x,z,rx,rz]) => ellipse(x,z,rx + .13,rz + .13)),
+    residencePlazaBoundary(.24), ...plazaBranches(1.73),
+  ]), .080, 2.44, trim, software,.18);
+  surface(root, "residence-park-pavers", unionResidencePaving([
+    ...addWalks(1.38), ...bays.map(([x,z,rx,rz]) => ellipse(x,z,rx,rz)),
+    residencePlazaBoundary(), ...plazaBranches(1.55),
+  ]), .086, 2.44, paving, software,.18);
   const beds = [
-    [175.8, 56.8, 3.2, 5.3], [188.8, 55.6, 4.1, 2.8], [211, 53.4, 6.4, 3.2],
+    [179.2, 56.8, 3.2, 5.3], [188.8, 55.6, 4.1, 2.8], [211, 53.4, 6.4, 3.2],
     [221.5, 65.3, 2.0, 4.2], [222.2, 77.3, 2.1, 5.4], [221.7, 96.4, 2.1, 7.1],
-    [175.5, 82.2, 3.25, 7.4], [174.5, 111.6, 2.6, 5.0], [184.0, 122.6, 4.9, 2.9],
+    [179.05, 82.2, 3.25, 7.4], [179.2, 111.6, 2.6, 5.0], [184.0, 122.6, 4.9, 2.9],
     [208.6, 123.2, 5.4, 2.6], [215.5, 115.8, 2.24, 1.41],
     [177.2, 91.0, 2.45, 2.15], [223.1, 87.1, 1.72, 3.03], [223.1, 105.6, 1.64, 2.95],
     [186.9, 61.0, 2.62, 1.81], [206.1, 64.3, 2.15, 1.61],
@@ -623,13 +602,13 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
     .096, 1.6, soil, software);
 
   const canopy: Furniture[] = [
-    { x: 175.8, z: 56.8, size: .96, yaw: -.4 }, { x: 188.9, z: 55.8, size: .84, yaw: .81 },
+    { x: 179.2, z: 56.8, size: .96, yaw: -.4 }, { x: 188.9, z: 55.8, size: .84, yaw: .81 },
     { x: 213.3, z: 53.7, size: .99, yaw: 1.4 }, { x: 221.4, z: 77.1, size: .84, yaw: -1.46 },
-    { x: 222.2, z: 96.6, size: .92, yaw: .22 }, { x: 175.3, z: 81.5, size: .88, yaw: 1.97 },
-    { x: 174.8, z: 111.9, size: .81, yaw: .66 }, { x: 184.3, z: 122.5, size: 1.03, yaw: -.87 },
+    { x: 222.2, z: 96.6, size: .92, yaw: .22 }, { x: 179.3, z: 81.5, size: .88, yaw: 1.97 },
+    { x: 179.5, z: 111.9, size: .81, yaw: .66 }, { x: 184.3, z: 122.5, size: 1.03, yaw: -.87 },
     { x: 211.2, z: 122.7, size: .87, yaw: -1.52 },
-    { x: 174.6,z:65.5,size:.80,yaw:.34 }, { x: 177.3,z:91.1,size:.92,yaw:.71 },
-    { x: 174.8,z:106.4,size:.65,yaw:1.1 }, { x: 183.4,z:106.9,size:.66,yaw:.43 },
+    { x: 178.3,z:65.5,size:.80,yaw:.34 }, { x: 177.3,z:91.1,size:.92,yaw:.71 },
+    { x: 179.0,z:106.4,size:.65,yaw:1.1 }, { x: 183.4,z:106.9,size:.66,yaw:.43 },
     { x: 186.85,z:61.0,size:.69,yaw:2.3 }, { x: 206.1,z:64.3,size:.75,yaw:-.7 },
     { x: 220.1,z:58.8,size:.85,yaw:1.87 }, { x: 222.9,z:87.0,size:.96,yaw:.22 },
     { x: 223.2,z:105.7,size:.91,yaw:2.73 }, { x: 214.4,z:119.8,size:.77,yaw:.16 },
@@ -638,8 +617,8 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
   ];
   const seating: Furniture[] = [
     { x: 186.8, z: 64.9, yaw: .27 }, { x: 190.1, z: 65.3, yaw: .27 },
-    { x: 208.3, z: 60.9, yaw: -.31 }, { x: 176.1, z: 98.65, yaw: Math.PI / 2 },
-    { x: 176.1, z: 100.5, yaw: Math.PI / 2 }, { x: 218.3, z: 115.9, yaw: Math.PI * .83 },
+    { x: 208.3, z: 60.9, yaw: -.31 }, { x: 178.2, z: 98.65, yaw: Math.PI / 2 },
+    { x: 178.2, z: 100.5, yaw: Math.PI / 2 }, { x: 218.3, z: 115.9, yaw: Math.PI * .83 },
     { x: 180.8, z: 114.9, yaw: Math.PI * .49 },
     {x:194.5,z:66.8,yaw:.24,size:.96}, {x:212.7,z:76.7,yaw:1.10,size:.94},
     {x:187.6,z:109.4,yaw:-.46,size:.96},
@@ -658,9 +637,9 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
   }
   // Small grouplets at the side beds, keeping both edges of each walk clear.
   const understory:readonly (readonly [x:number,z:number,index:number])[]=[
-    [174.1,57.3,1],[176.0,59.9,0],[186.7,54.3,1],[215.2,54.2,0],
+    [178.1,57.3,1],[180.5,59.9,0],[186.7,54.3,1],[215.2,54.2,0],
     [222.3,63.5,1],[223.2,81.1,0],[221.7,92.6,1],[223.1,100.2,0],
-    [173.9,79.6,0],[174.1,86.7,1],[173.8,109.1,1],[175.2,115.32,0],
+    [178.1,79.6,0],[179.0,86.7,1],[178.3,109.1,1],[178.7,115.32,0],
     [184.7,122.9,1],[211.5,123.1,0],[222.8,106.2,1],
   ];
   for(const [i,[x,z,index]] of understory.entries()){
@@ -676,7 +655,7 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
   void mountFurniture(root,"tee-shade-grove",7.7,[...actualCanopy,...poolTrees],software,undefined,plantLight);
   void mountFurniture(root,"red-rose-bush",.67,[
     ...planted.roses,
-    {x:176.45,z:82.7,size:.89},{x:177.3,z:91.8,size:1.1},{x:223.0,z:88.7,size:.78},
+    {x:178.7,z:82.7,size:.89},{x:177.3,z:91.8,size:1.1},{x:223.0,z:88.7,size:.78},
     {x:209.1,z:112.7,size:.94},{x:189.2,z:113.9,size:.95},{x:201.9,z:114.62,size:.86},
     {x:188.0,z:61.2,size:.86},{x:206.8,z:64.7,size:.92},{x:213.0,z:122.9,size:.8},
   ],software,GROUND+.023,plantLight,plantingLod);
@@ -708,7 +687,7 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
     { x: 219.12, z: 79.6 }, { x: 218.98, z: 92.4 }, { x: 213.6, z: 105.0 },
     { x: 220.7, z: 110.7 }, { x: 203.8, z: 119.7 }, { x: 195.7, z: 124.0 },
     { x: 184.7, z: 117.9 }, { x: 178.4, z: 107.1 }, { x: 177.91, z: 93.6 },
-    { x: 177.99, z: 82.7 }, { x: 175.7, z: 67.24 }, { x: 188.5, z: 59.3 },
+    { x: 177.99, z: 82.7 }, { x: 177.3, z: 67.24 }, { x: 188.5, z: 59.3 },
   ];
   batchedBoxes(root, "residence-park-route-bollards", rail, false,
     [
@@ -720,16 +699,24 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
       ...bollards.map(({x,z}) => [x,.754,z,.15,.095,.15,Math.PI/4] as const),
       ...innerFixtures.map(({x,z})=>[x,.493,z,.11,.035,.11,Math.PI/4] as const),
     ]);
-  const fixtures=parkFixtures(root,software,PATH_LAMPS,([
+  parkSaplingBraces(root,software,([
     [186.85,61.0],[206.1,64.3],[183.4,106.9],[221.4,77.1],
-  ] as const).filter(([x,z])=>actualCanopy.some(c=>Math.abs(c.x-x)<.01&&Math.abs(c.z-z)<.01)),register);
-  const dishHalos=parkLampHalos(root,PATH_LAMPS);
+  ] as const).filter(([x,z])=>actualCanopy.some(c=>Math.abs(c.x-x)<.01&&Math.abs(c.z-z)<.01)));
+  const lanterns=mountPoolPathLampModel(root,PATH_LAMPS,PARK_LAMP_LENS_Y,stage,{
+    name:"residence-park-model-lamp",baseY:()=>GROUND+.01,
+  });
+  for(const [x,z] of PATH_LAMPS)register?.({x0:x-.245,x1:x+.245,z0:z-.245,z1:z+.245});
+  const lanternHalos=parkLampHalos(root,PATH_LAMPS);
+  const prefetch=(camera:THREE.Vector3)=>lanterns.prefetch(Math.hypot(camera.x-198,camera.z-88),camera.y);
   const canopyShade = softLight(root, canopy, "#000000", 11, .09);
   canopyShade.blending = THREE.NormalBlending;
   canopyShade.opacity = software ? .39 : .19;
   return {
-    update(nightFactor:number,camera?:THREE.Vector3) {
+    prefetch,
+    dispose:lanterns.dispose,
+    update(nightFactor:number,camera?:THREE.Vector3,sunY?:number) {
       if(camera){
+        prefetch(camera);
         const distance=Math.hypot(camera.x-198,camera.z-88);
         const coarse=distance>(plantingLod.coarse?70:79);
         if(coarse!==plantingLod.coarse){
@@ -739,14 +726,14 @@ export function mountResidencePark(parent: THREE.Object3D, software: boolean, re
       }
       const night=THREE.MathUtils.smoothstep(nightFactor,.13,.84);
       paving.emissiveIntensity=night*1.18;
-      plazaPaving.emissiveIntensity=night*1.83;
       trim.emissiveIntensity=night*.96;
       lawnMaterial.emissiveIntensity=night*1.32;
       plantLight.night.value=night;
       trees.update(nightFactor,camera);
       glow.emissiveIntensity = 1.9 * night;
-      fixtures.emissiveIntensity=night*3.85;
-      dishHalos(night);
+      const lampNight = sunY === undefined ? night : night*(1-THREE.MathUtils.smoothstep(sunY,-.18,0));
+      lanterns.update(lampNight);
+      lanternHalos(lampNight);
 
       canopyShade.opacity = (software ? .39 : .19) * (1 - .75 * night);
     },

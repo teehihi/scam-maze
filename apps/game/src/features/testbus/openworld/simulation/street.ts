@@ -1,3 +1,4 @@
+import { LTT_SOUTH_FRONTAGE, lttSouthCurbX, lttSouthWalkBackX, lttSouthWalkX } from "./lttSouthFrontage";
 import { placeStreetProps, type StreetPropPlacement } from "./streetPropsGlb";
 import { freeSignSpots, placeSidewalkSigns } from "./sidewalkSigns";
 import {driveSurface,driveTexture} from './drive-look';
@@ -216,9 +217,14 @@ export function buildStreet(
   manager?: T.LoadingManager,
   onAssetLoaded?: (obj: T.Object3D) => void,
   trafficMgr?: SaigonTrafficManager,
+  opts: { lttSouthSetback?: boolean } = {},
 ) {
   const environment = new T.Group(); scene.add(environment);
   const solids: Solid[] = [];
+  const layoutFootprints = new Map<Solid, Solid>();
+  const setbacks = opts.lttSouthSetback === true;
+  const { taperStartZ, startZ, fullWidthZ, endZ, sidewalkWidth, shopSetback } = LTT_SOUTH_FRONTAGE;
+  const eastWalkX = (x: number, z: number) => setbacks ? lttSouthWalkX(x,z) : x;
   const rng = random(58200);
   const loader = new T.TextureLoader(manager);
   const roadTex=(file:string,srgb=false)=>{const t=loader.load(asset(`survey/${file}.webp`));if(srgb)t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(1,ROAD_LENGTH/WIDTH);t.anisotropy=4;return t;};
@@ -307,17 +313,64 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     [-141, -82],
     [-70, STREET_MAX],
   ] as const) {
-    const len = z1 - z0;
-    const mid = (z0 + z1) * 0.5;
+    const flatEnd = setbacks && z1 === STREET_MAX ? taperStartZ : z1;
+    const len = flatEnd - z0;
+    const mid = (z0 + flatEnd) * 0.5;
     box(environment, [3.4, 0.068, mid], [6.8, 0.145, len], concrete, false);
-    plane(environment, [3.4, CURB_HEIGHT, mid], [6.8, len], paving, 0, X_ANGLE);
+    const walk=plane(environment, [3.4, CURB_HEIGHT, mid], [6.8, len], paving, 0, X_ANGLE);
+    if(flatEnd!==z1) {
+      const uv=walk.geometry.getAttribute("uv");
+      const firstV=(z1-flatEnd)/(z1-z0);
+      for(let i=0;i<uv.count;i++)uv.setY(i,firstV+uv.getY(i)*(1-firstV));
+    }
+  }
+  if (setbacks) {
+    const points = Array.from({length: (fullWidthZ - taperStartZ) * 2 + 1}, (_, i) => taperStartZ + i * .5);
+    points.push(endZ);
+    // One mesh per material, not one draw per segment. Keep the paving aligned along the street;
+    // independently taper the back edge, rather than swinging the entire slab across the lane.
+    const strip = (
+      zs: readonly number[], row: (z:number) => [number,number,number][], mat:T.Material,
+      uv?: (x:number,z:number) => [number,number],
+    ) => {
+      const positions:number[] = [], uvs:number[] = [], indices:number[] = [];
+      for (const z of zs) for (const [x,y,zz] of row(z)) {
+        positions.push(x,y,zz);
+        if (uv) uvs.push(...uv(x,zz));
+      }
+      for (let i=0; i+1<zs.length; i++) {
+        const v=2*i;
+        indices.push(v,v+2,v+3,v,v+3,v+1);
+      }
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
+      if (uv) geometry.setAttribute("uv",new T.Float32BufferAttribute(uvs,2));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      mesh(environment,geometry,mat,[0,0,0],false).receiveShadow=true;
+    };
+    const roadUV=(x:number,z:number):[number,number]=>[(x+WIDTH+.01)/(WIDTH+.02),(STREET_MAX-z)/ROAD_LENGTH];
+    const walkUV=(x:number,z:number):[number,number]=>[x/sidewalkWidth,(STREET_MAX-z)/(STREET_MAX+70)];
+    // Match the native asphalt's 1 cm overhang without drawing a second coplanar face on top.
+    const mergeIndex=points.findIndex(z=>lttSouthCurbX(z)>=.01);
+    const before=points[mergeIndex-1], after=points[mergeIndex];
+    const mergeZ=before+(after-before)*(.01-lttSouthCurbX(before))/(lttSouthCurbX(after)-lttSouthCurbX(before));
+    strip([mergeZ,...points.slice(mergeIndex)],z=>[[.01,-.001,z],[z===mergeZ?.01:lttSouthCurbX(z),-.001,z]],asphalt,roadUV);
+    strip(points,z=>[[lttSouthCurbX(z),CURB_HEIGHT,z],[lttSouthWalkBackX(z),CURB_HEIGHT,z]],paving,walkUV);
+    strip(points,z=>[[lttSouthCurbX(z),0,z],[lttSouthCurbX(z),CURB_HEIGHT,z]],concrete);
+    strip(points,z=>[[lttSouthWalkBackX(z),CURB_HEIGHT,z],[lttSouthWalkBackX(z),0,z]],concrete);
   }
   const curb = new T.Group(); environment.add(curb);
   for (let z = STREET_MIN; z < STREET_MAX; z += 0.70) {
     const inEastBlvd = Math.abs(z + 76) < 6.3 || Math.abs(z + 147) < 6.3;
     for (const x of [0.075, -WIDTH - 0.075]) {
       if (x > 0 && inEastBlvd) continue;
-      box(curb, [x, 0.106, z], [0.15, 0.107, 0.687], rng() < 0.20 ? concrete : pale, false).receiveShadow = true;
+      const moved = x > 0 && setbacks && z >= taperStartZ;
+      const z0 = z - .3435, z1 = Math.min(z + .3435, endZ);
+      const dx = moved ? lttSouthCurbX(z1) - lttSouthCurbX(z0) : 0;
+      const stone = box(curb, [moved ? lttSouthCurbX(z) + x : x, 0.106, z], [0.15, 0.107, Math.hypot(0.687,dx)], rng() < 0.20 ? concrete : pale, false);
+      stone.rotation.y = Math.atan2(dx,.687);
+      stone.receiveShadow = true;
     }
   }
   for (let z = STREET_MIN + 1; z < STREET_MAX; z += 5.6) {
@@ -376,7 +429,9 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   const rotor=label(128,128,c=>{c.clearRect(0,0,128,128);c.translate(64,64);c.fillStyle='#525957';c.beginPath();c.arc(0,0,58,0,Math.PI*2);c.fill();for(let i=0;i<5;i++){c.rotate(Math.PI*2/5);c.fillStyle='#a6aaa2';c.beginPath();c.ellipse(17,14,12,28,-.8,0,Math.PI*2);c.fill();}c.fillStyle='#656a64';c.beginPath();c.arc(0,0,9,0,Math.PI*2);c.fill();});
   if(rotor instanceof T.MeshStandardMaterial){rotor.alphaTest=.42;rotor.map!.center.set(.5,.5);}
   const flyer=textLabel('SỬA NHÀ','#e1d5b4','#563c38',160,150,28);
-  function house(g: T.Group, x: number, z: number, sign: number, width: number, side: number, floors: number) {
+  function house(g: T.Group, x: number, z: number, sign: number, width: number, side: number, floors: number, setback = 0) {
+    const originalX=x;
+    x+=setback;
     const facade = pales[Math.floor(rng() * pales.length)];
     const height = 3.36 + floors * 2.84;
     const w = width - 0.06;
@@ -455,7 +510,9 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     plane(far,[face(.02),1.61,z],[w-.17,2.89],shopfronts[sign%2],yaw);
     plane(far,[face(.024),3.23,z],[w-.12,.64],business,yaw);
     for(let n=0;n<floors;n++)plane(far,[face(.025),4.95+n*2.84,z],[w-.08,2.62],periodFacade,yaw);
-    solids.push(rect(x + side * back * 0.5, z, back, w));
+    const footprint=rect(x + side * back * 0.5, z, back, w);
+    solids.push(footprint);
+    if(setback)layoutFootprints.set(footprint,rect(originalX + side * back * 0.5, z, back, w));
   }
 
   function powerPole(g: T.Group, x: number, z: number) {
@@ -500,7 +557,8 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
         // a market actually has. The authored survey strips (blocks 6-10) are untouched — this only
         // removes generic infill that was never surveyed.
         if (side === -1 && z > -152 && z < -104) continue;
-        house(block, side === 1 ? 5.53 + rng() * 0.46 : -16.04 - rng() * 0.48, z, (j + k * 2 + (side === 1 ? 0 : 3)) % shopNames.length, 4.96 + rng() * 0.12, side, 1 + Math.floor(rng() * 4));
+        house(block, side === 1 ? 5.53 + rng() * 0.46 : -16.04 - rng() * 0.48, z, (j + k * 2 + (side === 1 ? 0 : 3)) % shopNames.length, 4.96 + rng() * 0.12, side, 1 + Math.floor(rng() * 4),
+          setbacks && side === 1 && z >= startZ && z <= endZ ? shopSetback : 0);
       }
       const z = start + 3.0 + rng() * 5.3;
       const x = side === 1 ? (z > -12 && z < 8 || z > -139 && z < -121 ? 4.88 : 1.00 + rng() * 0.84) : -12.77 - rng();
@@ -508,11 +566,12 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
        // Irregular crowns open sightlines to the trading bays, not paired avenue trees.
        const offset=side>0?0:2.7;tree(block,tx,start+4.1+offset,j%3===1?1.46:1.17);
        if(side<0 || j!==7)tree(block,tx+side*.42,start+15.3-offset,j%2===0?.92:1.21);if(j%2===0){const lx=side>0?.85:-WIDTH-.85;kit.lampPost(block,lx,start+8,side);solids.push(rect(lx,start+8,.22,.22));}}
-      else if (!(side === 1 && (Math.abs(z + 76) < 11.2 || Math.abs(z + 147) < 11.2))) tree(block, x, z, 0.78 + rng() * 0.53);
-      if (!authored && (j % 2 === 0 || side === -1) && !(side === 1 && (Math.abs(z + 9 + 76) < 11.2 || Math.abs(z + 9 + 147) < 11.2))) tree(block, side === -1 ? -13.62 : 4.55, z + 9, 0.62 + rng() * 0.56);
+      else if (!(side === 1 && (Math.abs(z + 76) < 11.2 || Math.abs(z + 147) < 11.2))) tree(block, side>0 ? eastWalkX(x,z) : x, z, 0.78 + rng() * 0.53);
+      if (!authored && (j % 2 === 0 || side === -1) && !(side === 1 && (Math.abs(z + 9 + 76) < 11.2 || Math.abs(z + 9 + 147) < 11.2))) tree(block, side === -1 ? -13.62 : eastWalkX(4.55,z+9), z + 9, 0.62 + rng() * 0.56);
       if (z > -15 && z < 6 || z > -138 && z < -122 || (side === 1 && (Math.abs(z + 76) < 11.5 || Math.abs(z + 147) < 11.5))) continue;
       for (let k = 0; k < (authored && j===7 && side>0 ? 6 : 1 + (j + side + 1) % 3); k++) {
-        const bx = side === 1 ? (j===7?2.95:4.61) : -14.77, bz = (j===7 && side>0?start+7:z) + 1.45 + k * 0.91;
+        const bz = (j===7 && side>0?start+7:z) + 1.45 + k * 0.91;
+        const bx = side === 1 ? eastWalkX(j===7?2.95:4.61,bz) : -14.77;
         if (side === 1 && (Math.abs(bz + 76) < 10.8 || Math.abs(bz + 147) < 10.8)) continue;
         // Replaced crude procedural box scooters with REAL 3D GLB motorbikes (PCX / Super Cub / PBR motorbike)!
         parkedBikeSlots.push({ parent: block, x: bx, y: 0.167, z: bz, ry: side * (1.11 + rng() * 0.42) });
@@ -521,19 +580,19 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
       }
     }
     const here = start + 2.15;
-    if (Math.abs(here + 76) >= 7.0 && Math.abs(here + 147) >= 7.0) powerPole(block, 4.72, here);
+    if (Math.abs(here + 76) >= 7.0 && Math.abs(here + 147) >= 7.0) powerPole(block, eastWalkX(4.72,here), here);
     if (j < 13) for (let k = 0; k < 7; k++) {
       const x = 4.72 + (k - 3) * 0.12, y = k < 4 ? 6.34 + k * 0.047 : 7.23 + (k - 5) * 0.047;
-      const cable = tube(block, [[x, y, here], [x - 0.32, y - 0.43, here + 6.1], [x - 0.38, y - 0.52, here + 12.2], [x, y, here + 21]], k < 3 ? 0.019 : 0.012, wire, 10);
+      const cable = tube(block, [[eastWalkX(x,here), y, here], [eastWalkX(x-.32,here+6.1), y - 0.43, here + 6.1], [eastWalkX(x-.38,here+12.2), y - 0.52, here + 12.2], [eastWalkX(x,here+21), y, here + 21]], k < 3 ? 0.019 : 0.012, wire, 10);
       cable.castShadow = false;
     }
     if ((j<6 || j>10) && j % 3 === 1 && Math.abs(here + 76) >= 7.0 && Math.abs(here + 147) >= 7.0) for (let k = 0; k < 4; k++) {
       const z = here + k * 0.13;
-      const cable = tube(block, [[4.72, 6.43 + k * 0.10, z], [-2, 5.94 + k * 0.10, z + 0.71], [-9.5, 6.17 + k * 0.1, z + 2.08], [-16.35, 7.29, z + 3.10]], 0.016, wire, 12);
+      const cable = tube(block, [[eastWalkX(4.72,z), 6.43 + k * 0.10, z], [-2, 5.94 + k * 0.10, z + 0.71], [-9.5, 6.17 + k * 0.1, z + 2.08], [-16.35, 7.29, z + 3.10]], 0.016, wire, 12);
       cable.castShadow = false;
     }
     for(const side of [1,-1]){
-      const xx=side===1?1.7:-12.95,zz=start+6.2;
+      const zz=start+6.2,xx=side===1?eastWalkX(1.7,zz):-12.95;
       if (side === 1 && (Math.abs(zz + 76) < 10.5 || Math.abs(zz + 147) < 10.5)) continue;
       rod(far,[xx,.16,zz],[xx,4.68,zz],.14,bark,.07,5);
       for(let i=0;i<3;i++){const card=plane(far,[xx,4.88,zz],[5.7,3.7],leaves,i*Math.PI/3);card.castShadow=false;}
@@ -551,7 +610,10 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     box(dressing, [x, h * 0.50, z], [w, h, 10], pales[i % pales.length]);
     plane(dressing, [x + w * 0.5 + 0.04, h * 0.5, z], [10, h], skyline[i % 2], Math.PI / 2);
   }
-  for(let i=0;i<29;i++)plane(dressing,[i%2?-.4:.67,.013+(i%2?0:.155),-159+i*8.2],[.56,.68],scraps,0,X_ANGLE);
+  for(let i=0;i<29;i++){
+    const z=-159+i*8.2;
+    plane(dressing,[i%2?-.4:eastWalkX(.67,z),.013+(i%2?0:.155),z],[.56,.68],scraps,0,X_ANGLE);
+  }
   // Receding south skyline strictly beyond playable south boundary (z >= 96) and well off the roadway!
   for (let i = 0; i < 6; i++) {
     const z = 104 + i * 8;
@@ -799,6 +861,8 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   }
   return {
     solids,
+    // Bake the seed against the original authored footprints so the setback cannot reseed other parcels.
+    layoutSolids: layoutFootprints.size ? solids.map(s=>layoutFootprints.get(s)??s) : solids,
     blocks,
     environment,
     setWind(strength: number) {

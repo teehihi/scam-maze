@@ -1,3 +1,4 @@
+import { SunShadowFrame, SUN_SHADOW_SETBACK } from "./sunShadowFrame";
 import { saigonLightBalance } from "../../../citymap/saigonLightBalance";
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
@@ -43,9 +44,9 @@ export class AtmosphereSystem {
   public skyMat: T.ShaderMaterial;
   public sunDir = new T.Vector3(0.4, -0.5, -0.7).normalize();
   public sunLight: T.DirectionalLight;
+  readonly sunShadowFrame = new SunShadowFrame();
   /** Optional calibration enabled by the Saigon expansion, not legacy TestBus. */
   public useSaigonLightBalance = false;
-  public saigonLightInfluence = 0;
   public hemiLight: T.HemisphereLight;
   public fog: T.FogExp2;
   private rainSystem: RealisticRainSystem;
@@ -246,7 +247,7 @@ export class AtmosphereSystem {
     const smSize = software ? 512 : 1024;
     this.sunLight.shadow.mapSize.set(smSize, smSize);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 115;
+    this.sunLight.shadow.camera.far = SUN_SHADOW_SETBACK * 2;
     const half = 26;
     this.sunLight.shadow.camera.left = -half;
     this.sunLight.shadow.camera.right = half;
@@ -505,17 +506,9 @@ export class AtmosphereSystem {
     this.skyMat.uniforms.uRain.value = s.rainIntensity;
     this.skyMat.uniforms.uLightning.value = s.lightningFlash;
 
-    // Directional Sun/Moon key light snapped to an 8m world grid (prevents shadow swimming & redundant rebuilds!)
     const isDay = s.nightFactor < 0.65;
     this._keyDir.copy(isDay ? this.sunDir : this._moonDir);
-    // Saigon's outdoor shadow pass invalidates on 12 m cells. Snap to the same grid
-    // or the light matrix can travel while the last shadow map is still being reused.
-    const shadowCell = this.useSaigonLightBalance ? 12 : 8;
-    const snapX = Math.round(focusPos.x / shadowCell) * shadowCell;
-    const snapZ = Math.round(focusPos.z / shadowCell) * shadowCell;
-    this.sunLight.target.position.set(snapX, 0, snapZ);
-    this.sunLight.position.copy(this.sunLight.target.position).addScaledVector(this._keyDir, 56);
-    this.sunLight.target.updateMatrixWorld();
+    this.sunShadowFrame.position(this.sunLight, focusPos, this._keyDir);
 
     const sunsetFactor = T.MathUtils.clamp(1 - Math.abs(sunY) * 4.2, 0, 1) * (1 - s.nightFactor * 0.8);
     this._sunCol.setHex(0xfff4e0).lerp(this._sunsetCol, sunsetFactor);
@@ -537,10 +530,11 @@ export class AtmosphereSystem {
 
     if (this.useSaigonLightBalance) {
       const balance = saigonLightBalance(sunY, this.cloudCover, s.nightFactor);
-      const local = this.saigonLightInfluence;
-      this.sunLight.intensity *= T.MathUtils.lerp(1, balance.key, local);
-      this.sunLight.shadow.intensity = T.MathUtils.lerp(1, balance.shadow, local);
-      this.hemiLight.intensity *= T.MathUtils.lerp(1, balance.sky, local);
+      // One sun and sky for the whole world: do not fade direct light or
+      // shadow opacity based on where the player is standing.
+      this.sunLight.intensity *= balance.key;
+      this.sunLight.shadow.intensity = balance.shadow;
+      this.hemiLight.intensity *= balance.sky;
     } else this.sunLight.shadow.intensity = 1;
 
     // Scene IBL & Exponential Atmospheric Fog

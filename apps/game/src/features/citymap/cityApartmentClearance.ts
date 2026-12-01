@@ -2,7 +2,7 @@ import type { City, CityBuilding, CityRect, CityStreet } from "./cityGen";
 
 const SITE_STREETS = ["st-x-120", "st-x-267", "st-z-9", "st-z-163"] as const;
 const CLOSED_ALLEYS = ["hem-v-205-58-37", "hem-h-205-58-37"];
-const PUBLIC_SETBACK = 2.55;
+export const RESIDENCE_PUBLIC_SETBACK = 2.55;
 // The owner marked the first part of the block across the south Calmette, not the west frontage.
 export const APARTMENT_RELOCATION_BLOCK = { x0: 127, x1: 228, z0: 169.55, z1: 225 };
 
@@ -31,10 +31,10 @@ export function planApartmentClearance(
   if (!west || !east || !north || !south || alleys.length !== 2) return;
   const westX = west.points[0][0], eastX = east.points[0][0], northZ = north.points[0][1], southZ = south.points[0][1];
   const parcel = {
-    x0: westX + west.widthM / 2 + PUBLIC_SETBACK,
-    x1: eastX - east.widthM / 2 - PUBLIC_SETBACK,
-    z0: northZ + north.widthM / 2 + PUBLIC_SETBACK,
-    z1: southZ - south.widthM / 2 - PUBLIC_SETBACK,
+    x0: westX + west.widthM / 2 + RESIDENCE_PUBLIC_SETBACK,
+    x1: eastX - east.widthM / 2 - RESIDENCE_PUBLIC_SETBACK,
+    z0: northZ + north.widthM / 2 + RESIDENCE_PUBLIC_SETBACK,
+    z1: southZ - south.widthM / 2 - RESIDENCE_PUBLIC_SETBACK,
   };
   if (parcel.x1 - parcel.x0 < 125 || parcel.z1 - parcel.z0 < 130) return;
   if (protectedRects.some(r => clearanceOverlaps(r, parcel))) return;

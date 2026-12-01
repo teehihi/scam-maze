@@ -5,7 +5,8 @@ import type { StageCityAsset } from "./cityAssetReveal";
 import { mountPoolPathLampModel } from "./cityResidencePoolLamp";
 import { createSaigonAsphaltPBR } from "../testbus/openworld/world/pbrTextures";
 import { CITY_ASPHALT_TILE_METERS } from "./citySurface";
-import { RESIDENCE_GARAGE, garageRampY, residenceDriveFootprints } from "./cityResidenceAmenitiesPlan";
+import { unionResidencePaving } from "./cityResidencePaving";
+import { planResidenceDriveway, RESIDENCE_GARAGE, garageRampY, residenceDriveFootprints, residenceGateApron, RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
 
 export { residenceDriveFootprints };
 
@@ -30,6 +31,7 @@ export const RESIDENCE_POOL_GARDEN = [
 export function makeResidenceDrivewayGeometry(parcel:CityRect) {
   const roads=residenceDriveFootprints(parcel);
   const ramp=RESIDENCE_GARAGE.ramp, lipEnd=ramp.z1+.39;
+  const apron=residenceGateApron(parcel);
   const xs=[...new Set(roads.flatMap(r=>[r.x0,r.x1]))].sort((a,b)=>a-b);
   const zs=[...new Set([...roads.flatMap(r=>[r.z0,r.z1]),lipEnd])].sort((a,b)=>a-b);
   const points:number[]=[], uv:number[]=[];
@@ -39,7 +41,8 @@ export function makeResidenceDrivewayGeometry(parcel:CityRect) {
     if(!roads.some(r=>x>r.x0&&x<r.x1&&z>r.z0&&z<r.z1))continue;
     const join=x>ramp.x0&&x<ramp.x1&&z<lipEnd&&z>=ramp.z1;
     for(const [px,pz] of [[x0,z0],[x0,z1],[x1,z0],[x1,z0],[x0,z1],[x1,z1]]){
-      const h=join?T.MathUtils.lerp(garageRampY(ramp.z1)-.008,DRIVE_SURFACE,(pz-ramp.z1)/.39):DRIVE_SURFACE;
+      const h=join?T.MathUtils.lerp(garageRampY(ramp.z1)-.008,DRIVE_SURFACE,(pz-ramp.z1)/.39)
+        : pz<apron.z1?T.MathUtils.lerp(.001,DRIVE_SURFACE,(pz-apron.z0)/(apron.z1-apron.z0)):DRIVE_SURFACE;
       points.push(px,h,pz); uv.push(px/CITY_ASPHALT_TILE_METERS,pz/CITY_ASPHALT_TILE_METERS);
     }
   }
@@ -48,12 +51,50 @@ export function makeResidenceDrivewayGeometry(parcel:CityRect) {
   g.computeVertexNormals();return g;
 }
 
+/** One tiled surface at the lobby and garden approaches; no overlapping slab faces. */
+export function makeResidenceApproachGeometry(parcel:CityRect) {
+  const roads = planResidenceDriveway(parcel);
+  const rects: CityRect[] = [
+    {x0:146.4,x1:roads.park.x0,z0:70,z1:76.3},
+    {x0:224.2,x1:251,z0:129.9,z1:137.8},
+    {x0:233.9,x1:249.5,z0:127.0,z1:135.9},
+    {x0:192.3,x1:198.55,z0:roads.north.z1,z1:49},
+    {x0:197.82,x1:204.5,z0:42.5,z1:49},
+    {x0:196.3,x1:203,z0:127,z1:138},
+    {x0:223.9,x1:231.8,z0:112,z1:132},
+  ];
+  const faces = unionResidencePaving(rects.map(({x0,x1,z0,z1})=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]]));
+  const position:number[]=[], uv:number[]=[];
+  for(const q of faces)for(let i=1;i<q.length-1;i++)for(const [x,z] of [q[0],q[i+1],q[i]]) {
+    position.push(x,.104,z); uv.push(x/9,z/9);
+  }
+  const g=new T.BufferGeometry().setAttribute("position",new T.Float32BufferAttribute(position,3))
+    .setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  g.computeVertexNormals();
+  return g;
+}
+
 export function residenceStreetMaterial(software:boolean) {
   const m=createSaigonAsphaltPBR(1,1);
   if(software){m.normalMap=null;m.roughnessMap=null;}
   return m;
 }
 
+type WalkVertex=readonly [x:number,y:number,z:number];
+function clipWalkTriangle(vertices:WalkVertex[], distance:(p:WalkVertex)=>number) {
+  const result: WalkVertex[]=[];
+  for(const [i,a] of vertices.entries()){
+    const b=vertices[(i+1)%vertices.length], da=distance(a), db=distance(b);
+    if(da>=0)result.push(a);
+    if((da>=0)!==(db>=0)){
+      const t=da/(da-db);
+      result.push([T.MathUtils.lerp(a[0],b[0],t),T.MathUtils.lerp(a[1],b[1],t),T.MathUtils.lerp(a[2],b[2],t)]);
+    }
+  }
+  return result;
+}
+
+const POOL_STONE_TILE_M=5.7;
 export function makePoolWalkGeometry(halfWidth=1.23,levelShift=0){
   const curve=new T.CatmullRomCurve3(POOL_WALK.map(([x,z])=>new T.Vector3(x,0,z)));
   const points:number[]=[], uv:number[]=[];
@@ -63,17 +104,28 @@ export function makePoolWalkGeometry(halfWidth=1.23,levelShift=0){
     const p=curve.getPointAt(k/40,first);
     curve.getTangentAt(k/40,tangent);
     last.set(-tangent.z,0,tangent.x).multiplyScalar(halfWidth);
-    const y=T.MathUtils.lerp(.083,.189,T.MathUtils.smoothstep((112-p.z)/33.3,.54,.92))+levelShift;
+    const y=T.MathUtils.lerp(.104,.19,T.MathUtils.smoothstep((112-p.z)/33.3,.54,.92))+levelShift;
     const next:Array<[number,number,number]>=[[p.x-last.x,y,p.z-last.z],[p.x+last.x,y,p.z+last.z]];
-    if(prior)for(const q of [prior[0],prior[1],next[0],next[0],prior[1],next[1]]){
-      points.push(...q);uv.push(q[0]/3.8,q[2]/3.8);
+    if(prior){
+      const deck=RESIDENCE_POOL.deck;
+      // Only the southwest deck corner meets this ribbon. Leave the inside to the
+      // actual deck mesh, retaining both its UV phase and edging around the outside.
+      for(const tri of [[prior[0],prior[1],next[0]],[next[0],prior[1],next[1]]]){
+        const noDeck = [
+          clipWalkTriangle(tri,([x])=>deck.x0-x),
+          clipWalkTriangle(clipWalkTriangle(tri,([x])=>x-deck.x0),([,,z])=>z-deck.z1),
+        ];
+        for(const poly of noDeck)for(let i=1;i<poly.length-1;i++)for(const q of [poly[0],poly[i],poly[i+1]]){
+          points.push(...q);uv.push(q[0]/POOL_STONE_TILE_M,-q[2]/POOL_STONE_TILE_M);
+        }
+      }
     }
     prior=next;
   }
   const g=new T.BufferGeometry().setAttribute("position",new T.Float32BufferAttribute(points,3))
     .setAttribute("uv",new T.Float32BufferAttribute(uv,2));
   g.computeVertexNormals();
-  if(g.getAttribute("normal").getY(5)<0) {
+  if(g.getAttribute("normal").array.some((value,i)=>i%3===1&&value<-.1)) {
     // The ribbon is parameterized in travel order; keep the face visible from above.
     const a=g.getAttribute("position"),b=g.getAttribute("uv");
     for(let i=0;i<a.count;i+=3){

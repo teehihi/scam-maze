@@ -1,3 +1,4 @@
+import { allowedGeneratedProp, boundsAt as propBoundsAt, makeRoadMouthIndex, type StreetCrossingClearance } from "./cityRoadFurnitureClearance";
 import { songXanhStreetLightWeight } from "./citySongXanhNight";
 import { isSouthSkylineTower, southTowerParts } from "./citySouthSkyline";
 import { q10FacadeBands, type FacadeBandKind } from "./cityFacadeBands";
@@ -18,7 +19,7 @@ import {
   REAL_WORLD_TOWERS,
   inRealWorld,
 } from "./realWorldFootprint";
-import type { City, CityBuilding, CityRect, CityStreet } from "./cityGen";
+import type { City, CityBuilding, CityProp, CityRect, CityStreet } from "./cityGen";
 import type { CitySurface } from "./citySurface";
 import {
   CITY_AVENUE_MEDIAN_WIDTH_M,
@@ -28,6 +29,7 @@ import {
   CITY_MEDIAN_REAL_WORLD_END_CLEARANCE_M,
   D32_EAST_CENTER_Z,
   D32_EAST_ROAD_END_X,
+  sidewalkWidthOf,
 } from "./roadSpec";
 
 const STREET_RENDER_PRIORITY: Record<CityStreet["klass"], number> = {
@@ -259,12 +261,17 @@ export interface BuildCityMeshOptions {
   /** Existing solid building footprints from OpenWorldEngine and the attached core neighborhood. */
   protectedSolidRects?: readonly CityRect[];
   surface?: CitySurface;
-  /** Prop kinds supplied as authored GLB instances by the runtime layer. */
+  streetCrossings?: StreetCrossingClearance;
+  generatedProps?: readonly CityProp[];
 }
 
 export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): CityMesh => {
   const maxParts = opts.maxParts ?? 120_000;
   const protectedSolidRects = opts.protectedSolidRects ?? [];
+  const surface=opts.surface;
+  const cityProps=opts.generatedProps??(surface?city.props.filter(p=>allowedGeneratedProp(p,surface,opts.streetCrossings)):city.props);
+  const roadMouths=surface && makeRoadMouthIndex(surface.segments);
+  const segmentsByStart=new Map(surface?.segments.map(s=>[s.a,s]));
   buildSolidBuildingIndex(city.buildings);
   const boxes: Part[] = [];
   const prisms: Part[] = [];
@@ -381,7 +388,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   let intersectionAprons = 0;
   for (const s of city.streets) {
     const w = s.widthM;
-    const walk = s.klass === "alley" ? 0.45 : s.klass === "avenue" ? 2.8 : 1.6;
+    const walk = sidewalkWidthOf(s);
     for (let i = 0; i < s.points.length - 1; i += 1) {
       const [ax, az] = s.points[i];
       const [bx, bz] = s.points[i + 1];
@@ -593,7 +600,14 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         const tz = (bz - az) / len;
         const normalX = -tz;
         const normalZ = tx;
-        for (const [t0, t1] of spans) {
+        const medianSpans:Array<[number,number]>=[];
+        const seg=segmentsByStart.get(s.points[i]);
+        const medianMouths=seg?.street===s && roadMouths ? roadMouths.cuts(seg,()=>1.2).map(([lo,hi])=>({
+          t:(lo+hi)/2/len,half:(hi-lo)/2/len,
+        })) : [];
+        // For angled branches the cross-street projects farther along the avenue.
+        const medianBaseSpans=medianMouths.length?spansForCuts([...cuts,...medianMouths]):spans;
+        for (const [t0, t1] of medianBaseSpans) {
           const spanLength = (t1 - t0) * len;
           if (spanLength <= CITY_MEDIAN_MIN_SPAN_M) continue;
           const spanStart = { x: ax + (bx - ax) * t0, z: az + (bz - az) * t0 };
@@ -609,6 +623,15 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
             : CITY_MEDIAN_END_CLEARANCE_M;
           const startT = t0 + startClearance / len;
           const endT = t1 - endClearance / len;
+          if(endT>startT)medianSpans.push([startT,endT]);
+        }
+        const crossingCuts=opts.streetCrossings?.crossingCuts({x:ax,z:az},tx,tz,len)??[];
+        const openSpans=crossingCuts.reduce((runs,[lo,hi])=>runs.flatMap<[number,number]>(([start,end])=>{
+          const a=Math.max(start,lo/len),b=Math.min(end,hi/len);
+          const split: [number, number][] = [[start,a],[b,end]];
+          return b<=a?[[start,end]]:split.filter(([l,h])=>(h-l)*len>1.8);
+        }),medianSpans);
+        for(const [startT,endT] of openSpans){
           const length = (endT - startT) * len;
           if (length <= 0 || parts + 3 > maxParts) continue;
           const centreT = (startT + endT) / 2;
@@ -722,10 +745,10 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       }
     }
   }
-  const sidewalkWidth = (street: CityStreet) => street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
+
   for (const { x, z, horizontal, vertical } of apronJunctions.values()) {
-    const hWalk = sidewalkWidth(horizontal);
-    const vWalk = sidewalkWidth(vertical);
+    const hWalk = sidewalkWidthOf(horizontal);
+    const vWalk = sidewalkWidthOf(vertical);
     if (hWalk < 0.3 || vWalk < 0.3) continue;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const apron: Part = {
@@ -1308,7 +1331,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     sign: 0.45, cone: 0.26, hoarding: 1.72, tank: 0.7, clothes: 0.8, shrine: 0.46,
   };
   const propBuckets = new Map<string, Array<{ x: number; z: number; radius: number }>>();
-  for (const prop of city.props) {
+  for (const prop of cityProps) {
     const radius = groundPropRadius[prop.kind] ?? 0;
     if (!radius) continue;
     const i0 = Math.floor((prop.x - radius) / BIKE_CELL);
@@ -1333,8 +1356,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     if (
       bounds.x0 <= city.frame.x0 || bounds.x1 >= city.frame.x1 || bounds.z0 <= city.frame.z0 || bounds.z1 >= city.frame.z1 ||
       inRealWorld(x, z, REAL_WORLD_MARGIN_M + 1) || solidBuildingOverlap(bounds) ||
-      city.water.some((waterRect) => overlapsRect(bounds, waterRect)) ||
-      city.streets.some((street) => parkedBikeHitsStreet(x, z, yaw, street))
+      opts.streetCrossings?.hitsLanding(bounds) || city.water.some((waterRect) => overlapsRect(bounds, waterRect)) ||
+      (opts.surface ? !opts.surface.onSidewalkFootprint(bounds) || opts.surface.intersectsReservation(bounds)
+        : city.streets.some((street) => parkedBikeHitsStreet(x, z, yaw, street)))
     ) return false;
 
     const i0 = Math.floor((bounds.x0 - 1.9) / BIKE_CELL);
@@ -1398,7 +1422,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
 
   for (const s of city.streets) {
     const w = s.widthM;
-    const walk = s.klass === "alley" ? 0.45 : s.klass === "avenue" ? 2.8 : 1.6;
+    const walk = sidewalkWidthOf(s);
     for (let i = 0; i < s.points.length - 1; i += 1) {
       const [ax, az] = s.points[i];
       const [bx, bz] = s.points[i + 1];
@@ -1420,6 +1444,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         const base = { x0: px - 0.22, x1: px + 0.22, z0: pz - 0.22, z1: pz + 0.22 };
         const pole = { x: px, y: 0.16, z: pz, sx: 0.24, sy: 8.4, sz: 0.24, color: "#8f8c85" };
         const siteValid = !solidBuildingOverlap(base)
+          && !opts.streetCrossings?.hitsLanding(base)
           && !protectedSolidRects.some((r) => overlapsRect(base, r))
           && (!opts.surface || (opts.surface.onSidewalkFootprint(base)
             && !opts.surface.intersectsReservation(base)));
@@ -1536,7 +1561,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
 
   // --- cây, cột đèn, vật thể vỉa hè -----------------------------------------------------------
   let props = 0;
-  for (const p of city.props) {
+  for (const p of cityProps) {
     if (p.kind === "tree") {
       const hh = 3.8 + hash01(p.x + p.z) * 1.4;
       const trunkH = hh * 0.42;
@@ -1596,7 +1621,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     };
     const blockedByStreet = (x: number, z: number, radius: number) => {
       for (const street of city.streets) {
-        const walk = street.klass === "alley" ? 0.45 : street.klass === "avenue" ? 2.8 : 1.6;
+        const walk = sidewalkWidthOf(street);
         for (let i = 1; i < street.points.length; i += 1) {
           const [ax, az] = street.points[i - 1];
           const [bx, bz] = street.points[i];
@@ -1616,7 +1641,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       return false;
     };
     const blockedByProp = (x: number, z: number, radius: number) =>
-      city.props.some((p) => Math.hypot(p.x - x, p.z - z) < radius + 2.2);
+      cityProps.some((p) => Math.hypot(p.x - x, p.z - z) < radius + 2.2);
     const clearForGround = (x: number, z: number, radius: number) =>
       !blockedByBuilding(x, z, radius) && !blockedByWater(x, z, radius) && !blockedByStreet(x, z, radius);
     const clearForStanding = (x: number, z: number, radius: number) =>
@@ -1647,7 +1672,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         sz: curbSide === "e" || curbSide === "w" ? tile : 0.16,
         color: "#bdb7a8",
       };
-      if (clearForGround(cx, cz, tileRadius) && !partHitsRealMap(curb)) {
+      if (clearForGround(cx, cz, tileRadius) && !partHitsRealMap(curb) &&
+        !opts.streetCrossings?.hitsLanding({x0:cx-curb.sx/2,x1:cx+curb.sx/2,z0:cz-curb.sz/2,z1:cz+curb.sz/2})) {
         kerbBox(curb);
         transitionBelt.curbs += 1;
       }
@@ -1672,7 +1698,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     // Cây thật của `cityLayer` (SaigonBotanicalBatch), thưa 10 m; vị trí chỉ được nhận khi đã
     // tránh nhà, đường, nước, props hiện có và qua lại bộ lọc 18 m của map dựng tay.
     const addTransitionTree = (x: number, z: number) => {
-      if (nearestWorldGap(x, z) < REAL_WORLD_BUILD_MARGIN_M + 2.2 || !clearForStanding(x, z, 2.4)) return;
+      if (nearestWorldGap(x, z) < REAL_WORLD_BUILD_MARGIN_M + 2.2 || !clearForStanding(x, z, 2.4) ||
+        opts.streetCrossings?.hitsLanding(propBoundsAt(x,z,1.4))) return;
       if (treePositions.some((p) => Math.hypot(p.x - x, p.z - z) < 8)) return;
       const seed = x * 7.3 + z * 11.9;
       const trunk: Part = { x, y: 0, z, sx: 0.28, sy: 2.7, sz: 0.28, color: "#584330" };
@@ -1712,7 +1739,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       if (lampPositions.some((p) => Math.hypot(p.x - x, p.z - z) < 18)) return;
       const pole: Part = { x, y: 0, z, sx: 0.19, sy: 7.6, sz: 0.19, color: "#5a6066" };
       const foot = { x0: x - 0.2, x1: x + 0.2, z0: z - 0.2, z1: z + 0.2 };
-      if (opts.surface && (!opts.surface.onSidewalkFootprint(foot) || opts.surface.intersectsReservation(foot))) return;
+      if (opts.streetCrossings?.hitsLanding(foot) ||
+        (opts.surface && (!opts.surface.onSidewalkFootprint(foot) || opts.surface.intersectsReservation(foot)))) return;
       if (!push(poles, pole)) return;
       const ix = side === "w" ? 1 : side === "e" ? -1 : 0;
       const iz = side === "n" ? 1 : side === "s" ? -1 : 0;

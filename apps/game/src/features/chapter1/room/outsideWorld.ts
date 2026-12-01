@@ -134,7 +134,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       transitHost: hooks.transitHost,
       onStoryReply: hooks.onStoryReply,
       onStoryStart: hooks.onStoryStart,
-    });
+    },true);
   } catch (error) {
     console.error("Outside world failed to start, keeping the built-in city:", error);
     return null;

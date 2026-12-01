@@ -1,6 +1,7 @@
 import type { CityRect } from "./cityGen";
+import { RESIDENCE_PUBLIC_SETBACK } from "./cityApartmentClearance";
 import { growPoolOutline, poolBankSolidStrips, poolEntryBank, sculptPool } from "./cityResidencePoolShape";
-import { isIn } from "./cityResidencePlan";
+import { GATE, isIn } from "./cityResidencePlan";
 
 const r=(x0:number,x1:number,z0:number,z1:number):CityRect=>({x0,x1,z0,z1});
 const resortBasin=sculptPool([230.35,43.35],[
@@ -57,19 +58,32 @@ export const RESIDENCE_GARAGE = {
   grade:.16,
 };
 export const RESIDENCE_DRIVEWAY = {
-  gateLink: r(190.9,197.6,15.1708,26.7),
-  garageLink: r(146,154,137.58,143.3),
-};
+  parkEdge: 175.85,
+  gateEdge: GATE.x + GATE.halfWidth,
+  north: [24, 30],
+  south: [138, 144],
+} as const;
+
+export function residenceGateApron(parcel:CityRect):CityRect {
+  return r(GATE.x-GATE.halfWidth, GATE.x+GATE.halfWidth, parcel.z0-RESIDENCE_PUBLIC_SETBACK, parcel.z0);
+}
+export function planResidenceDriveway(parcel:CityRect) {
+  const west = parcel.x0 + 1.90; // inside the fence and west of the A podium
+  const { parkEdge, gateEdge, north, south } = RESIDENCE_DRIVEWAY;
+  const ramp = RESIDENCE_GARAGE.ramp;
+  // A continuous two-lane loop on the west side of the park. The old east
+  // leg actually crossed tower B; it is a pedestrian frontage, not a road.
+  return {
+    gate: r(GATE.x - GATE.halfWidth, gateEdge, parcel.z0, north[1]),
+    north: r(west, gateEdge, ...north),
+    west: r(west, west + 5.6, north[0], south[1]),
+    park: r(parkEdge - 6, parkEdge, north[0], south[1]),
+    south: r(west, parkEdge, ...south),
+    garage: r(ramp.x0, ramp.x1, ramp.z1, south[1]),
+  };
+}
 export function residenceDriveFootprints(parcel:CityRect):CityRect[] {
-  return [
-    {...RESIDENCE_DRIVEWAY.gateLink,z0:parcel.z0},
-    {...RESIDENCE_DRIVEWAY.garageLink,z0:RESIDENCE_GARAGE.ramp.z1},
-    {x0:190.68,x1:197.82,z0:parcel.z0,z1:47.7},
-    {x0:parcel.x0+4,x1:parcel.x0+10,z0:26,z1:141},
-    {x0:parcel.x1-10,x1:parcel.x1-4,z0:26,z1:141},
-    {x0:parcel.x0+4,x1:parcel.x1-4,z0:24,z1:30},
-    {x0:parcel.x0+4,x1:parcel.x1-4,z0:138,z1:144},
-  ];
+  return [...Object.values(planResidenceDriveway(parcel)),residenceGateApron(parcel)];
 }
 
 export const RESIDENCE_GARAGE_FIXTURES = [

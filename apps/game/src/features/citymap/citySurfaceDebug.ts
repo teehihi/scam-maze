@@ -2,6 +2,9 @@ import * as THREE from "three";
 import type { City } from "./cityGen";
 import { CITY_SURFACE_CELL_METERS } from "./citySurface";
 import type { CitySurface } from "./citySurface";
+import type { RoadEdge } from "../testbus/openworld/traffic/types";
+import { sampleEdge } from "../testbus/openworld/traffic/roadGraph";
+import type { UrbanAuditResult } from "./cityUrbanAudit";
 
 export function makeCitySurfaceDebug(
   city: City, surface: CitySurface, audit: ReturnType<CitySurface["audit"]>,
@@ -107,4 +110,61 @@ export function cityCameraCheckpoints(city: City, surface: CitySurface): CityCam
     if (group === "avenue" && n < 3) poses.push({ id: `night-${n + 1}`, x, z, yaw, hour: 22 });
   }
   return poses;
+}
+
+/** Single batched LineSegments per category; instantiates only when requested in a dev build. */
+export function makeCityUrbanAuditOverlay(surface: CitySurface, edges: readonly RoadEdge[], result: UrbanAuditResult) {
+  const root = new THREE.Group();
+  root.name = "saigon-urban-audit";
+  type P = { x: number; z: number };
+  const segment = (a: P, b: P, y: number) => [a.x, y, a.z, b.x, y, b.z];
+  const path = (points: readonly P[], y: number, closed = false) =>
+    points.flatMap((p, i) => i + 1 < points.length || closed ? segment(p, points[(i + 1) % points.length], y) : []);
+  const add = (name: string, color: number, positions: number[]) => {
+    if (!positions.length) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    const mesh = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color, depthTest: false, depthWrite: false }));
+    mesh.name = name;
+    mesh.renderOrder = 62;
+    root.add(mesh);
+  };
+  const outline = ({ x0, x1, z0, z1 }: { x0: number; x1: number; z0: number; z1: number }) =>
+    [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
+  const linesFromPolygons = (polygons: Iterable<readonly (readonly [number, number])[]>, y: number) =>
+    Array.from(polygons, (polygon) => path(polygon.map(([x, z]) => ({ x, z })), y, true)).flat();
+  add("Road centerlines", 0x3999ff, surface.segments.flatMap(({ a, b }) => segment({ x: a[0], z: a[1] }, { x: b[0], z: b[1] }, .32)));
+  add("Street clearance reservations", 0x5e44a3, linesFromPolygons([...surface.reservations.values()].flat(), .30));
+  add("Sidewalks", 0x488a83, linesFromPolygons([...surface.tiles.values()].flatMap((tile) => tile.sidewalk), .31));
+  add("Directed vehicle lanes", 0x00dfff, edges.flatMap((edge) => {
+    if (!Number.isFinite(edge.length) || edge.length <= .1) return [];
+    const points: number[] = [];
+    for (const lat of new Set([0, ...edge.carLaneOffsets])) {
+      const a = sampleEdge(edge, 0, lat), b = sampleEdge(edge, edge.length, lat);
+      points.push(...segment(a, b, .43));
+      const spacing = Math.max(10, edge.length / 8);
+      for (let at = Math.min(edge.length / 2, 6); at < edge.length - .3; at += spacing) {
+        const head = sampleEdge(edge, at, lat), base = sampleEdge(edge, Math.max(0, at - .9), lat);
+        points.push(...segment(head, { x: base.x + edge.rx * .44, z: base.z + edge.rz * .44 }, .43),
+          ...segment(head, { x: base.x - edge.rx * .44, z: base.z - edge.rz * .44 }, .43));
+      }
+    }
+    return points;
+  }));
+  add("Intersection movement boundaries", 0xefd47f, result.intersectionFootprints.flatMap(({ points }) => path(points, .46, true)));
+  add("Vehicle turn paths", 0xff6948, result.movements.flatMap((m) => path(m.lut, .45)));
+  add("Pedestrian routes and registered zebra crossings", 0x69ff67, [
+    ...result.pedestrianPaths.flatMap((p) => path(p.route, .51)),
+    ...result.crossings.flatMap((c) => segment(c.a, c.b, .51)),
+  ]);
+  add("Building footprints", 0xc2cad8, result.footprints.filter((f) => f.kind === "building").flatMap((f) => path(outline(f), .36, true)));
+  add("Preserved authored footprints", 0x6196aa, result.footprints.filter((f) => f.kind === "protected").flatMap((f) => path(outline(f), .37, true)));
+  add("Median footprints", 0xf9d566, result.footprints.filter((f) => f.kind === "median").flatMap((f) => path(outline(f), .4, true)));
+  const markers = (severity: "error" | "review", r: number) => result.issues.filter((issue) => issue.severity === severity).flatMap(({ x, z }) => [
+    ...segment({ x: x - r, z: z - r }, { x: x + r, z: z + r }, .61),
+    ...segment({ x: x + r, z: z - r }, { x: x - r, z: z + r }, .61),
+  ]);
+  add("Urban audit: review", 0xffbc52, markers("review", .56));
+  add("Urban audit: verified conflicts", 0xff285d, markers("error", .9));
+  return root;
 }

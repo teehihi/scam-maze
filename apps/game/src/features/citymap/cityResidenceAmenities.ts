@@ -6,7 +6,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import type { CityRect } from "./cityGen";
-import { garageRampY, RESIDENCE_GARAGE as G, RESIDENCE_GARAGE_CARS, RESIDENCE_POOL as P, RESIDENCE_POOL_ENTRY as ENTRY, RESIDENCE_POOL_SOLIDS } from "./cityResidenceAmenitiesPlan";
+import { garageRampY, RESIDENCE_GARAGE as G, RESIDENCE_GARAGE_CARS, RESIDENCE_POOL as P, RESIDENCE_POOL_ENTRY as ENTRY, RESIDENCE_POOL_SOLIDS, planResidenceDriveway } from "./cityResidenceAmenitiesPlan";
 import { VEHICLES } from "./cityShowroom";
 import { GARAGE_STRIP_COLUMNS, GARAGE_STRIP_ROWS, garageFinishes } from "./cityResidenceGarageMaterials";
 import { residenceSign, type residenceMaterials } from "./cityResidenceVisual";
@@ -339,26 +339,39 @@ function mountGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:Stage
   }};
 }
 
-function mountResidenceDriveMarkings(parent:T.Object3D){
+function mountResidenceDriveMarkings(parent:T.Object3D,parcel:CityRect){
   const group=new T.Group();group.name="residence-driveway-paint";parent.add(group);
   const dashes:Piece[]=[],crossing:Piece[]=[];
   const paint=mark("#d7c7a2");
-  for(const z of [27,141.5])for(let x=139.7;x<=248;x+=4.1){
-    if(Math.abs(x-194.25)<3.7&&z===27 || Math.abs(x-150)<4.7&&z===141.5)continue;
-    dashes.push([x,.091,z,2.18,.005,.07]);
+  const roads=planResidenceDriveway(parcel);
+  const mid=(a:number,b:number)=>(a+b)/2;
+  const parkCrossingZ=72.6;
+  const horizontal=(min:number,max:number,z:number,skip?:readonly [number,number])=>{
+    for(let x=min+1.1;x+1.1<max;x+=4.1) {
+      if(skip && x+1.3>skip[0] && x-1.3<skip[1])continue;
+      dashes.push([x,.091,z,2.18,.005,.07]);
+    }
+  };
+  horizontal(roads.west.x1,roads.park.x0,mid(roads.north.z0,roads.north.z1));
+  horizontal(roads.park.x1,roads.gate.x0,mid(roads.north.z0,roads.north.z1));
+  horizontal(roads.west.x1,roads.park.x0,mid(roads.south.z0,roads.south.z1),[roads.garage.x0,roads.garage.x1]);
+  for(const leg of [roads.west,roads.park]) {
+    for(let z=roads.north.z1+1.8;z<roads.south.z0-1.4;z+=4.1) {
+      if(leg===roads.park && Math.abs(z-parkCrossingZ)<2.4)continue;
+      dashes.push([mid(leg.x0,leg.x1),.091,z,.071,.005,2.28]);
+    }
   }
-  for(const x of [135.9,253.9])for(let z=34.2;z<135;z+=4.1)dashes.push([x,.091,z,.071,.005,2.28]);
-  for(let z=20.8;z<25;z+=2.3)dashes.push([194.25,.095,z,.085,.005,1.05]);
-  for(let x=191.22;x<197.8;x+=.67)crossing.push([x,.101,30.76,.40,.006,1.74]);
-  for(let x=146.80;x<153.5;x+=.69)crossing.push([x,.101,139.44,.41,.006,1.08]);
+  for(let z=parcel.z0+5.6;z<roads.north.z0-.7;z+=2.3)dashes.push([mid(roads.gate.x0,roads.gate.x1),.095,z,.085,.005,1.05]);
+  for(let x=roads.park.x0+.44;x<roads.park.x1-.21;x+=.67)crossing.push([x,.101,parkCrossingZ,.40,.006,1.86]);
+  for(let x=roads.garage.x0+.80;x<roads.garage.x1-.5;x+=.69)crossing.push([x,.101,139.44,.41,.006,1.08]);
   batch(group,"residence-driveway-centerlines",paint,dashes);
   batch(group,"residence-driveway-crosswalk-safety",mark("#d9d8cc"),crossing);
 }
 
-export function mountResidenceAmenities(parent:T.Object3D,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false) {
+export function mountResidenceAmenities(parent:T.Object3D,parcel:CityRect,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset,lowPoolDetail=false) {
   const pool=mountGroundPool(parent,m,software,register,stage,lowPoolDetail);
   const garage=mountGarage(parent,m,software,stage);
-  mountResidenceDriveMarkings(parent);
+  mountResidenceDriveMarkings(parent,parcel);
   let elapsed=0;
   const {deck}=P;
   const poolDistance=(camera:T.Vector3)=>Math.hypot(
