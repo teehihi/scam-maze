@@ -311,8 +311,9 @@ export class SaigonTrafficManager {
 
     const seed = this.vehicles.length + 1;
     const personality = createDriverPersonality(spec.category, seed);
-    const laneIndex: 0 | 1 =
-      spec.laneIndex ?? (spec.category === "moto" ? 1 : (seed % 2 === 0 ? 0 : 1));
+    const laneIndex: 0 | 1 = spec.category !== "moto" && edge.carLaneOffsets.length === 1
+      ? 0
+      : spec.laneIndex ?? (spec.category === "moto" ? 1 : (seed % 2 === 0 ? 0 : 1));
     const latOffset =
       spec.latOffset ??
       (spec.category === "moto"
@@ -1185,6 +1186,7 @@ export class SaigonTrafficManager {
           v.latOffset = Math.max(newEdge.motoLatRange[0], Math.min(newEdge.motoLatRange[1], v.latOffset));
           v.targetLatOffset = v.latOffset;
         } else {
+          if (newEdge.carLaneOffsets.length === 1) v.laneIndex = 0;
           v.targetLatOffset = newEdge.carLaneOffsets[v.laneIndex];
           v.latOffset = Math.max(-newEdge.width * 0.42, Math.min(newEdge.width * 0.42, v.latOffset));
         }
@@ -1205,7 +1207,7 @@ export class SaigonTrafficManager {
           // Target smooth landing lane on destination edge
           const destEdge = this.graph.edges.get(turn.toEdgeId)!;
           if (v.category !== "moto") {
-            v.targetLatOffset = destEdge.carLaneOffsets[v.laneIndex];
+            v.targetLatOffset = destEdge.carLaneOffsets[destEdge.carLaneOffsets.length === 1 ? 0 : v.laneIndex];
           }
         } else {
           v.s = edge.length - 0.1;
@@ -1368,7 +1370,7 @@ export class SaigonTrafficManager {
       // Standing behind a halted bus or held up mid-block for a while: the driver may nose out from standstill
       const stuck =
         v.speed <= 1.8 && v.waitTime > (busAhead ? tune.busStopPatience : tune.car.stuckWait);
-      if (v.laneChangeCooldown <= 0 && distToStop > 14 && (v.speed > 1.8 || stuck)) {
+      if (edge.carLaneOffsets.length > 1 && v.laneChangeCooldown <= 0 && distToStop > 14 && (v.speed > 1.8 || stuck)) {
         const altLane: 0 | 1 = v.laneIndex === 0 ? 1 : 0;
         const curLat = edge.carLaneOffsets[v.laneIndex];
         const altLat = edge.carLaneOffsets[altLane];
@@ -1527,6 +1529,7 @@ export class SaigonTrafficManager {
         }
       }
 
+      if (edge.carLaneOffsets.length === 1) v.laneIndex = 0;
       v.targetLatOffset = edge.carLaneOffsets[v.laneIndex];
       // Beside or about to pass a halted bus that overlaps our lane: hold off to its side while going by
       for (const o of sameEdge) {

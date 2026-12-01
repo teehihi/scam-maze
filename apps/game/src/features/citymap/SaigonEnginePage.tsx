@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
 import { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
 import { loadStreetFurniture } from "../khupho/world/streetFurniture";
-import { cityCameraCheckpoints, makeCitySurfaceDebug } from "./citySurfaceDebug";
+import { cityCameraCheckpoints, makeCitySurfaceDebug, makeCityUrbanAuditOverlay } from "./citySurfaceDebug";
+import { AUTHORED_ROAD_TAIL } from "./citySurface";
+import { auditCityUrbanNetwork, type UrbanAuditFootprint, type UrbanAuditResult, type UrbanAuditSignal } from "./cityUrbanAudit";
+import { buildCityPedestrianPlan } from "./cityPedestrians";
+import { inRealWorld } from "./realWorldFootprint";
+import type { CityRect } from "./cityGen";
+import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
 import { mountSaigonCity } from "./mountSaigonCity";
 
 /** Counts one draw per geometry group as a conservative, pre-render scene estimate. */
@@ -94,6 +100,9 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
   const [error, setError] = useState<string | null>(null);
   const [debugPanelEnabled, setDebugPanelEnabled] = useState(false);
   const [debugStats, setDebugStats] = useState<PreviewDebugStats | null>(null);
+  const [urbanStats, setUrbanStats] = useState<(UrbanAuditResult["stats"] & { ms: number }) | null>(null);
+  const [urbanVisible, setUrbanVisible] = useState(false);
+  const urbanControls = useRef<{ scan: () => void; toggle: () => void } | null>(null);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -101,6 +110,16 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let engine: OpenWorldEngine | null = null;
     let expansion: ReturnType<typeof mountSaigonCity> | null = null;
     let surfaceOverlay: THREE.Group | null = null;
+    let urbanOverlay: THREE.Group | null = null;
+    const disposeOverlay = (group: THREE.Group | null) => {
+      group?.traverse((object) => {
+        const lines = object as THREE.LineSegments;
+        if (!lines.isLineSegments) return;
+        lines.geometry.dispose();
+        (lines.material as THREE.Material).dispose();
+      });
+      group?.removeFromParent();
+    };
     let frameId = 0;
     let diagnosticsTimer: number | null = null;
     let measuredFrameMs = 0;
@@ -108,6 +127,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     let cancelled = false;
     const qs = new URLSearchParams(window.location.search);
     const debugEnabled = qs.get("debug") === "1";
+    const urbanEnabled = import.meta.env.DEV && debugEnabled;
+    const urbanRequested = urbanEnabled && (qs.get("overlay") === "urban" || qs.get("urban") === "1");
     setDebugPanelEnabled(debugEnabled);
 
     void (async () => {
@@ -117,7 +138,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         if (cancelled) return;
 
         setStatus("Đang dựng phố Lý Thái Tổ và nhà trọ 59…");
-        engine = new OpenWorldEngine(el, undefined);
+        engine = new OpenWorldEngine(el, undefined, undefined, qs.get("city")!=="0");
         if (debugEnabled && qs.get("weather") === "clear") {
           engine.atmosphere.autoWeather = false;
           engine.atmosphere.setWeather("clear", { immediate: true });
@@ -156,7 +177,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           }
         }
         const audit = debugEnabled ? layer.surface?.audit() : undefined;
-        if (audit && layer.surface && qs.has("overlay")) {
+        if (audit && layer.surface && qs.has("overlay") && qs.get("overlay") !== "urban") {
           const graph = engine.traffic.graph;
           const edges = extension.edgeIds.flatMap((id) => {
             const edge = graph.edges.get(id);
@@ -190,6 +211,75 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           scene: engine.scene,
           engine,
         };
+        const urbanEngine = engine;
+        const surface = layer.surface;
+        if (urbanEnabled && surface) {
+          let report: UrbanAuditResult | null = null;
+          let visible = urbanRequested;
+          const graph = urbanEngine.traffic.graph;
+          const connector = extension.d32Connector;
+          const edgeIds = [...new Set([...extension.edgeIds, ...(extension.bus06Connector?.edgeIds ?? []),
+            ...(connector ? [connector.eastbound, connector.westbound] : [])])];
+          const network = { ...extension, edgeIds };
+          const edges = edgeIds.flatMap((id) => graph.edges.get(id) ?? []);
+          const coreAttached = qs.get("core") !== "0" && Boolean(city.core.streetId);
+          const coordKey = (r: CityRect) => [r.x0, r.x1, r.z0, r.z1].map((n) => n.toFixed(3)).join(":");
+          const rebuildOverlay = () => {
+            if (!report) return;
+            if (!urbanOverlay) {
+              urbanOverlay = makeCityUrbanAuditOverlay(surface, edges, report);
+              urbanEngine.outdoorRoot.add(urbanOverlay);
+            }
+            urbanOverlay.visible = visible;
+          };
+          const scan = () => {
+            const t0 = performance.now();
+            const seen = new Set(city.buildings.filter((b) => !b.walkable).map(coordKey));
+            const footprints: UrbanAuditFootprint[] = [];
+            const record = (rects: readonly CityRect[], kind: UrbanAuditFootprint["kind"]) => {
+              for (const rect of rects) {
+                if (!(rect.x1 > rect.x0 && rect.z1 > rect.z0)) continue;
+                const id = coordKey(rect);
+                if (seen.has(id)) continue;
+                seen.add(id);
+                footprints.push({ ...rect, kind, id: `${kind}:${id}` });
+              }
+            };
+            record([...(coreAttached ? coreWorldBuildingFootprints(city.core.x, city.core.z) : []),
+              ...urbanEngine.street.solids, ...urbanEngine.districts.solids], "protected");
+            record(layer.medianSolids, "median");
+            record(layer.poleSolids, "prop");
+            record(urbanEngine.citySolids, "other");
+            const signalSource = expansion as typeof expansion & { getUrbanAuditSignals?: () => readonly UrbanAuditSignal[] };
+            report = auditCityUrbanNetwork({
+              city, surface, graph, network, footprints,
+              signals: signalSource.getUrbanAuditSignals?.(),
+              protectedAt: (x, z) => inRealWorld(x, z) || (x >= AUTHORED_ROAD_TAIL.x0 && x <= AUTHORED_ROAD_TAIL.x1
+                && z >= AUTHORED_ROAD_TAIL.z0 && z <= AUTHORED_ROAD_TAIL.z1) || (coreAttached && x >= city.core.x0 && x <= city.core.x1
+                && Math.abs(z - city.core.z) <= 5),
+              pedestrianPaths: buildCityPedestrianPlan(city, extension, { software: diagnostics.software }).spawns.flatMap((spawn) =>
+                spawn.route?.length ? [{ id: spawn.id, route: spawn.route }] : []),
+            });
+            (window as unknown as { __saigonEngine: { urbanAudit?: UrbanAuditResult } }).__saigonEngine.urbanAudit = report;
+            setUrbanStats({ ...report.stats, ms: performance.now() - t0 });
+            disposeOverlay(urbanOverlay);
+            urbanOverlay = null;
+            if (visible) rebuildOverlay();
+          };
+          urbanControls.current = {
+            scan,
+            toggle() {
+              visible = !visible;
+              if (visible && !report) scan();
+              else rebuildOverlay();
+              setUrbanVisible(visible);
+            },
+          };
+          if (urbanRequested) {
+            scan();
+            setUrbanVisible(true);
+          }
+        }
         if (debugEnabled) {
           const captureStats = () => {
             const diagnostics = (window as unknown as { __saigonEngine?: SaigonDiagnostics }).__saigonEngine;
@@ -263,13 +353,9 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       if (frameId) cancelAnimationFrame(frameId);
       if (diagnosticsTimer !== null) window.clearInterval(diagnosticsTimer);
       expansion?.dispose();
-      surfaceOverlay?.traverse((object) => {
-        const lines = object as THREE.LineSegments;
-        if (!lines.isLineSegments) return;
-        lines.geometry.dispose();
-        (lines.material as THREE.Material).dispose();
-      });
-      surfaceOverlay?.removeFromParent();
+      disposeOverlay(surfaceOverlay);
+      disposeOverlay(urbanOverlay);
+      urbanControls.current = null;
       const debugWindow = window as unknown as { __saigonEngine?: { engine?: OpenWorldEngine } };
       if (debugWindow.__saigonEngine?.engine === engine) delete debugWindow.__saigonEngine;
       engine?.dispose();
@@ -342,6 +428,19 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           ) : (
             <p className="text-white/70">Đang chờ engine khởi tạo…</p>
           )}
+          {import.meta.env.DEV && <section className="pointer-events-auto mt-3 space-y-2 border-t border-white/10 pt-2">
+            <div className="flex items-center gap-2">
+              <button type="button" aria-pressed={urbanVisible} className="rounded bg-sky-900 px-2 py-1"
+                onClick={() => urbanControls.current?.toggle()}>{urbanVisible ? "Ẩn lớp quy hoạch" : "Hiện lớp quy hoạch"}</button>
+              <button type="button" className="rounded bg-slate-700 px-2 py-1"
+                onClick={() => urbanControls.current?.scan()}>Quét lại</button>
+            </div>
+            {urbanStats && <p className="text-[10px] leading-relaxed text-white/70">
+              Làn {urbanStats.edges} · cụm {urbanStats.components} · nút {urbanStats.junctions} · {urbanStats.ms.toFixed(0)} ms
+              <br /><span className="text-rose-300">{urbanStats.errors} xung đột</span> ·{" "}
+              <span className="text-amber-300">{urbanStats.review} điểm cần kiểm tra</span>
+            </p>}
+          </section>}
           <p className="mt-3 border-t border-white/10 pt-2 text-[10px] leading-relaxed text-white/45">
             Nhịp khung là khoảng RAF gần nhất (không phải thời gian GPU); ước lượng scene không thay số đo GPU.
           </p>

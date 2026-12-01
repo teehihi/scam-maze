@@ -1,3 +1,4 @@
+import { allowedGeneratedProp, landingLevel, planCrossingLandings, type StreetCrossingGeometry } from "./cityRoadFurnitureClearance";
 import { mountCityRiverView, SAIGON_RIVER_ID } from "./cityRiverView";
 import { RESIDENCE_GARAGE } from "./cityResidenceAmenitiesPlan";
 import { residenceRectOutsideHole } from "./cityResidencePlan";
@@ -66,6 +67,8 @@ export interface CityLayerOptions {
   protectedSolidRects?: readonly CityRect[];
   coreAttached?: boolean;
   reserveVinfastShowroom?: boolean;
+  /** The live traffic graph publishes its validated crossing shape, not a second list of coords. */
+  prepareCrossings?: (surface: CitySurface) => readonly StreetCrossingGeometry[];
   onParkPropMounted?: (footprint: CityRect) => void;
 }
 
@@ -74,6 +77,7 @@ export interface CityLayer {
   root: THREE.Group;
   surface: CitySurface;
   vinfastSiteReady: boolean;
+  streetCrossingClearance: ReturnType<typeof planCrossingLandings> | undefined;
   rejectedUtilitySites: CityMesh["rejectedUtilitySites"];
   anchors: CityMesh["anchors"];
   /** Raised avenue islands also block the player in the OpenWorldEngine's collision pass. */
@@ -106,10 +110,15 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   });
   const vinfastSiteReady = Boolean(opts.reserveVinfastShowroom && vinfastLotClear(city, surface, opts.protectedSolidRects ?? []));
   const skipTree = (x:number,z:number) => vinfastSiteReady && insideVinfastLot(x,z);
-  const streetscape = buildCityStreetscape(city, surface);
+  const validatedCrossings=opts.prepareCrossings?.(surface);
+  const streetCrossingClearance=validatedCrossings?planCrossingLandings(validatedCrossings,surface):undefined;
+  const generatedProps=city.props.filter(p=>allowedGeneratedProp(p,surface,streetCrossingClearance));
+  const streetscape = buildCityStreetscape(city, surface, {crossings:streetCrossingClearance,props:generatedProps,protectedSolids:opts.protectedSolidRects});
   const meshData = opts.meshData ?? buildCityMesh(city, {
     surface,
     protectedSolidRects: opts.protectedSolidRects,
+    streetCrossings:streetCrossingClearance,
+    generatedProps,
   });
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
@@ -658,11 +667,11 @@ const addChunked = (
         const chunk = data.get(renderCell) ?? { pos: [], uv: [] };
         data.set(renderCell, chunk);
         const polygons = paving ? tile[kind].flatMap((p)=>partitionSidewalkPaving(p)[paving]) : tile[kind];
-        for (const polygon of polygons) {
+        const append=(polygon:readonly SurfacePoint[],groundY:(x:number,z:number)=>number)=>{
           for (let i = 1; i + 1 < polygon.length; i += 1) {
             // A counterclockwise polygon in XZ faces down. Reverse the fan for an upward normal.
             for (const [px, pz] of [polygon[0], polygon[i + 1], polygon[i]]) {
-              chunk.pos.push(px, elevation, pz);
+              chunk.pos.push(px, groundY(px,pz), pz);
               if (paving === "landing") {
                 // Last TestBus sidewalk segment: x=62..128, 16 horizontal repeats and
                 // 10 across 4.4 m. Carry that phase into the new landing.
@@ -672,6 +681,13 @@ const addChunked = (
               else chunk.uv.push(px / pitch, pz / pitch);
             }
           }
+        };
+        for(const polygon of polygons){
+          if(kind==="sidewalk" && streetCrossingClearance?.landings.length){
+            const {flat,ramps}=streetCrossingClearance.splitSidewalk(polygon);
+            for(const piece of flat)append(piece,()=>elevation);
+            for(const {poly,landing} of ramps)append(poly,(px,pz)=>.004+(elevation-.004)*landingLevel(landing,px,pz));
+          } else append(polygon,()=>elevation);
         }
       }
       for (const { pos, uv } of data.values()) {
@@ -998,7 +1014,7 @@ const addChunked = (
     const modelled: WorldPropPlacement[] = [];
     const addSampledFurniture = (sourceKind: CityPropKind, propKind: PropKind, limit: number) => {
       if (!hasProp(propKind)) return;
-      const items = city.props.filter((p) => p.kind === sourceKind && !inRealWorld(p.x,p.z,2));
+      const items = generatedProps.filter((p) => p.kind === sourceKind && !inRealWorld(p.x,p.z,2));
       const stride = Math.max(1,Math.ceil(items.length/limit));
       for(let i=0;i<items.length;i+=stride){
         const p=items[i];
@@ -1028,7 +1044,7 @@ const addChunked = (
       chosen.forEach(({x,z,yaw},i)=>modelled.push({
         kind:safeParked[i%safeParked.length],x,z,y:CURB_HEIGHT,yaw:yaw+Math.PI/2,scale:.95,
       }));
-      const props=city.props.filter(p=>p.kind==="moto"&&!inRealWorld(p.x,p.z,2));
+      const props=generatedProps.filter(p=>p.kind==="moto"&&!inRealWorld(p.x,p.z,2));
       const step=Math.max(1,Math.ceil(props.length/38));
       for(let i=0;i<props.length;i+=step){
         const p=props[i];
@@ -1123,6 +1139,7 @@ const addChunked = (
   return {
     root,
     surface,
+    streetCrossingClearance,
     rejectedUtilitySites: meshData.rejectedUtilitySites,
     anchors: meshData.anchors,
     medianSolids: meshData.medianSolids,

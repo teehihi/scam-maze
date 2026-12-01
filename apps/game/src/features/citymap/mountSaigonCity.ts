@@ -1,3 +1,4 @@
+import { mountCityDeadEndCaps, planCityDeadEndCaps } from "./cityDeadEndHoarding";
 import { RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
 import { createCityAssetReveal, createCityGeometryWarmup } from "./cityAssetReveal";
 import { createCityAmbientQueue } from "./cityAmbientQueue";
@@ -30,6 +31,7 @@ import { createCoreWorldAttachment, type CoreWorldAttachment } from "./coreWorld
 import { CALMETTE_FOOTPRINT_HALF_SIZE, calmetteFarSideSignal } from "./citySignalCurb";
 import { rightOf } from "../testbus/openworld/world/signalPlacement";
 import { buildIntersectionSignals } from "../testbus/openworld/world/signalBuilder";
+import { D32_EAST_LINK_ID,D32_PED_CROSSING_ID } from "./roadSpec";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
 
 
@@ -69,15 +71,14 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   }
 
   const previousLightBalance = engine.atmosphere.useSaigonLightBalance;
-  const previousLightInfluence = engine.atmosphere.saigonLightInfluence;
   engine.atmosphere.useSaigonLightBalance = true;
-  engine.atmosphere.saigonLightInfluence = 0;
   const root = new THREE.Group();
   root.name = "saigon-city-expansion";
   engine.outdoorRoot.add(root);
   const previousBounds = engine.cityBounds;
   const previousSolids = engine.citySolids;
   const previousStructure = engine.cityStructure;
+  const previousCityPedestrianGround=engine.cityPedestrianGround;
   let residence: ReturnType<typeof mountCityResidence> | undefined;
   let residenceStream: ReturnType<typeof createResidenceStreaming> | undefined;
   let residenceBuildMs = 0;
@@ -145,10 +146,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     engine.cityBounds = previousBounds;
     engine.citySolids = previousSolids;
     engine.cityStructure = previousStructure;
+    engine.cityPedestrianGround=previousCityPedestrianGround;
     if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
     restoreDaySky?.();
     engine.atmosphere.useSaigonLightBalance = previousLightBalance;
-    engine.atmosphere.saigonLightInfluence = previousLightInfluence;
   }
 
   try {
@@ -157,15 +158,18 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     // The nine walkable bounds do not include every hand-built solid. Feed actual engine
     // colliders into generation as well as road rendering so no procedural building is placed
     // over an existing district façade, street solid, or the boarding house.
-    const mapSolidRects = [
+    const stableRects = (streetRects: typeof engine.street.solids) => [
       ...engine.boardingHouse.solidsGround,
       ...engine.boardingHouse.solidsUpper,
-      ...engine.street.solids,
+      ...streetRects,
       ...engine.districts.solids,
-    ]
-      .filter((solid) => solid.x1 - solid.x0 >= 3.5 && solid.z1 - solid.z0 >= 3.5)
+    ].filter((solid) => solid.x1 - solid.x0 >= 3.5 && solid.z1 - solid.z0 >= 3.5)
       .map(({ x0, x1, z0, z1 }) => ({ x0, x1, z0, z1 }));
-    const city = generateCity(undefined, { realWorld: true, protectedSolidRects: mapSolidRects, apartmentClearance: true, reserveVinfastShowroom: true });
+    const city = generateCity(undefined, {
+      realWorld: true, protectedSolidRects: stableRects(engine.street.layoutSolids),
+      apartmentClearance: true, reserveVinfastShowroom: true, urbanStandardization: true, lttSouthSetback: true,
+    });
+    const mapSolidRects = stableRects(engine.street.solids);
     const coreEnabled = Boolean(city.core.streetId && options.attachCore !== false);
     // Share map colliders with road rendering too, plus the attached core houses from their
     // canonical lot plan. CityGen separately reserves the full core footprint for its anchor pass.
@@ -174,6 +178,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       ...(coreEnabled ? coreWorldBuildingFootprints(city.core.x, city.core.z) : []),
     ];
     const cityEnabled = options.city !== false;
+    const authoredTrafficEdges = options.recoverAuthoredTraffic ? [...engine.traffic.graph.edges.keys()] : undefined;
+    let plannedExtension:ReturnType<typeof extendTrafficGraph>|undefined;
+    const protectedJunctions=new Set([D32_PED_CROSSING_ID]);
     const layer = cityEnabled
       ? addCityLayer(engine.scene, city, {
           software,
@@ -181,11 +188,30 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           parent: root,
           protectedSolidRects,
           coreAttached: coreEnabled,
+          prepareCrossings(surface){
+            const graph=engine.traffic.graph;
+            plannedExtension=extendTrafficGraph(graph,city,{near:{x:0,z:-60},hasAsphalt:surface.onSurface,
+              hasSidewalk:(x,z)=>surface.onSurface(x,z,"sidewalk")});
+            const d32Name=city.streets.find(st=>st.id===D32_EAST_LINK_ID)?.name;
+            const bus=plannedExtension.bus06Connector;
+            if(bus)protectedJunctions.add(bus.approachNodeId);
+            for(const id of plannedExtension.edgeIds){
+              const edge=graph.edges.get(id);
+              if(edge&&(edge.streetName===d32Name||bus?.cityEdgeIds.includes(id)||bus?.edgeIds.includes(id))){
+                protectedJunctions.add(edge.fromNode);protectedJunctions.add(edge.toNode);
+              }
+            }
+            return plannedExtension.crosswalkIds.flatMap(id=>{
+              const crossing=graph.crosswalks.get(id);
+              return crossing&&!protectedJunctions.has(crossing.intersectionId)?[crossing]:[];
+            });
+          },
           reserveVinfastShowroom: true,
           onParkPropMounted: (footprint) => { if (!cancelled) engine.citySolids.push(footprint); },
         })
       : {
           surface: null,
+          streetCrossingClearance:undefined,
           vinfastSiteReady: false,
           rejectedUtilitySites: [],
           medianSolids: [],
@@ -225,6 +251,15 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         ...layer.poleSolids,
       ];
     }
+    if(layer.streetCrossingClearance&&layer.surface){
+      const crossings=layer.streetCrossingClearance,surface=layer.surface;
+      engine.cityPedestrianGround=(x,z)=>{
+        const ramp=crossings.rampAt(x,z);
+        if(ramp!==undefined)return ramp*CURB_HEIGHT;
+        if(crossings.onCrossing(x,z)&&surface.onSurface(x,z))return 0;
+        return previousCityPedestrianGround?.(x,z);
+      };
+    }
     if (layer.surface) {
       const registerLotSolid = (rect: { x0:number; x1:number; z0:number; z1:number }) => {
         if (!cancelled) engine.citySolids.push(rect);
@@ -242,6 +277,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       }
       showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid, assetReveal.stage);
       mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
+      mountCityDeadEndCaps(root,planCityDeadEndCaps(city,layer.surface,mapSolidRects),software,registerLotSolid);
       if (city.apartmentClearance) {
         mountApartmentClearance(root, city.apartmentClearance, software, registerLotSolid, false);
         const parcel = city.apartmentClearance.parcel;
@@ -326,10 +362,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
 
     // Giao thông thành phố đi vào **cùng** bộ mô phỏng của engine: cùng đèn, cùng luật, cùng
     // hàng đợi ACC/IDM+ — không phải một vòng lặp xe thứ hai.
-    const authoredTrafficEdges = options.recoverAuthoredTraffic ? [...engine.traffic.graph.edges.keys()] : undefined;
-    const extension = cityEnabled
-      ? extendTrafficGraph(engine.traffic.graph, city, { near: { x: 0, z: -60 }, hasAsphalt: layer.surface?.onSurface, hasSidewalk: layer.surface ? (x,z)=>layer.surface!.onSurface(x,z,"sidewalk") : undefined })
-      : {
+    const extension = plannedExtension ?? {
           corridors: 0,
           corridorStreetIds: [],
           edgeIds: [],
@@ -379,6 +412,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const clearFoot = (x: number, z: number, radius = .28) => {
           const foot = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
           if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) return;
+          if(!protectedJunctions.has(approach.intersectionId)&&layer.streetCrossingClearance?.hitsLanding(foot))return;
           if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) return;
           if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) return;
           return foot;
@@ -532,6 +566,13 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     };
     return {
       city, layer, trafficExtension: extension, diagnostics,
+      getUrbanAuditSignals() {
+        return citySignals?.approaches.flatMap(approach=>{
+          const pole=citySignals.groups.get(approach.intersectionId)?.getObjectByName(`signal-${approach.edgeId}`);
+          return pole ? [{intersectionId:approach.intersectionId,edgeId:approach.edgeId,x:pole.position.x,z:pole.position.z,
+            faceX:-approach.heading.dx,faceZ:-approach.heading.dz}] : [];
+        }) ?? [];
+      },
       startAmbientLife: () => ambientQueue?.start(),
       poolOpticsAt: poolAppearanceAt,
       prepareResidenceAt(x: number,z: number) { residenceStream?.prepare(x,z); },
@@ -547,7 +588,6 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
         layer.update(x, z, nightFactor, wetness);
         const residenceInView=residenceStream?.update(x,z);
-        engine.atmosphere.saigonLightInfluence=poolAppearanceAt(x,engine.camera.position.y,z);
         // The district can prefetch props even while only its distant skyline is attached.
         residence?.prefetchPool(engine.camera.position);
         if (residenceInView) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);

@@ -1,4 +1,4 @@
-import { applyResidenceLawnFinish, makeResidenceDrivewayGeometry, residenceStreetMaterial } from "./cityResidenceAccess";
+import { applyResidenceLawnFinish, makeResidenceApproachGeometry, makeResidenceDrivewayGeometry, residenceStreetMaterial } from "./cityResidenceAccess";
 import * as T from "three";
 import { finishSuiteCommonFloor, suiteFloorContacts } from "./cityResidenceSuiteFinishes";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -1184,15 +1184,9 @@ export function mountResidenceGround(parent:T.Object3D,parcel:CityRect,m:M,softw
   const tile=lights.shadeGround(m.tile,1.22);
   const cover=(r:CityRect,m0:T.Material,y=.041)=>b.put(m0,(r.x0+r.x1)/2,y,(r.z0+r.z1)/2,r.x1-r.x0,.028,r.z1-r.z0);
   for(const r of residenceRectOutsideHole(parcel,RESIDENCE_GARAGE.ramp)) cover(r,turf);
-  for(const r of [
-    {x0:146.4,x1:171.8,z0:70,z1:76.3},
-    {x0:224.2,x1:251,z0:129.9,z1:137.8},
-    {x0:233.9,x1:249.5,z0:127.0,z1:135.9},
-    {x0:192.3,x1:204.5,z0:47.7,z1:49.9},
-    {x0:197.82,x1:204.5,z0:42.5,z1:47.7},
-    {x0:196.3,x1:203,z0:125.5,z1:138},
-    {x0:223.9,x1:231.8,z0:111,z1:132},
-  ]) cover(r,tile,.09);
+  const pavers=new T.Mesh(makeResidenceApproachGeometry(parcel),tile);
+  pavers.name="residence-approach-continuous-paving";
+  pavers.receiveShadow=!software;parent.add(pavers);
   const approach=new T.Group();approach.name="residence-textured-ground";
   b.flush(approach,false,"residence-approach-batch");
   for(const surface of approach.children)surface.receiveShadow=!software;

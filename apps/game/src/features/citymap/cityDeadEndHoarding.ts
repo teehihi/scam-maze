@@ -1,0 +1,138 @@
+import * as T from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
+import type { City, CityRect } from "./cityGen";
+import type { CitySurface } from "./citySurface";
+import { REAL_WORLD_RECTS } from "./realWorldFootprint";
+import { hoardingMaterial, hoardingPanelMesh } from "./cityExtraLots";
+
+export interface CityDeadEndCap { id: string; bounds: CityRect }
+
+/** Verified blocked spurs only. A road with a usable connection should be joined
+ * in cityGen instead; don't fence it merely because an endpoint isn't in the graph. */
+export function planCityDeadEndCaps(city: Pick<City,"streets">, surface: Pick<CitySurface,"onSurface">,
+  solids: readonly CityRect[]): CityDeadEndCap[] {
+  const road=city.streets.find(s=>s.id==="st-x-120" && s.points.length===2);
+  if(!road) return [];
+  const [[x,z0],[xEnd,z1]]=road.points;
+  if(Math.abs(x-xEnd)>.02 || Math.abs(x-120)>.1 || Math.min(z0,z1)>-65 || Math.max(z0,z1)<-15) return [];
+  // The south spur off 3/2 visually runs into the original Highlands building.
+  // Guard against future edits: if the building is removed or the street is
+  // successfully rerouted, this no longer qualifies to receive the barrier.
+  const wall=solids.find(r=>r.x0<x-4 && r.x1>x+3 && r.z0>=-38 && r.z0<=-34 && r.z1>-21);
+  if(!wall) return [];
+  const frontage=REAL_WORLD_RECTS.find(r=>r.id==="dai-lo-1");
+  if(!frontage || x<frontage.x0 || x>frontage.x1) return [];
+  // Sit just behind the 3/2 sidewalk, leaving the entire pavement width open.
+  const z=frontage.z1+.62, half=road.widthM/2;
+  if(![-.86,0,.86].every(lane=>surface.onSurface(x+lane*half,z+.32))) return [];
+  if(surface.onSurface(x,wall.z0+.5)) return [];
+  return [{id:"long-q9-highlands-spur",
+    bounds:{x0:x-half-1.6,x1:x+half+1.6,z0:z-.11,z1:z+.11}}];
+}
+
+const modelURL=new URL("./assets/chulong-user-fence.glb",import.meta.url).href;
+const FENCE_HEIGHT=1.98;
+const FENCE_DEPTH=.22;
+const boardURL=new URL("./assets/chulong-construction-reference.png",import.meta.url).href;
+const SIGN_WIDTH=2.06;
+const SCREEN_HEIGHT=3.31;
+const SCREEN_OFFSET=.65;
+const ground=.016;
+
+function mountConstructionNotice(root:T.Object3D,x:number,z:number) {
+  // Map the face of the supplied board, not its legs. The mask retains the
+  // original metal rails and lets the backing show through the open spaces.
+  const crop={x0:90,x1:819,y0:126,y1:570};
+  const c=document.createElement("canvas");
+  c.width=crop.x1-crop.x0;c.height=crop.y1-crop.y0;
+  const ctx=c.getContext("2d");
+  if(!ctx)return;
+  ctx.fillStyle="#fff";
+  const mask=(points:readonly (readonly [number,number])[])=>{
+    ctx.beginPath();
+    for(const [i,[px,py]] of points.entries()){
+      if(i===0)ctx.moveTo(px-crop.x0,py-crop.y0);else ctx.lineTo(px-crop.x0,py-crop.y0);
+    }
+    ctx.closePath();ctx.fill();
+  };
+  mask([[90,126],[819,144],[815,244],[93,231]]);
+  mask([[96,468],[804,475],[799,569],[96,567]]);
+  mask([[93,226],[108,226],[112,476],[96,476]]);
+  mask([[801,237],[814,237],[803,478],[791,478]]);
+  mask([[225,226],[237,227],[237,476],[225,476]]);
+  mask([[453,231],[463,231],[462,476],[452,476]]);
+  mask([[119,438],[212,271],[221,258],[231,253],[241,258],[249,269],[344,432],
+    [347,442],[343,451],[334,456],[129,450],[121,447]]);
+  mask([[347,441],[438,277],[447,264],[457,258],[468,265],[476,277],[561,438],
+    [566,448],[562,456],[550,460],[360,457],[351,453]]);
+  ctx.beginPath();ctx.ellipse(679.4-crop.x0,358.3-crop.y0,117.7,117,0,0,Math.PI*2);ctx.fill();
+  // Alpha maps read the green channel; fill formerly transparent margins black.
+  ctx.globalCompositeOperation="destination-over";
+  ctx.fillStyle="#000";ctx.fillRect(0,0,c.width,c.height);
+  const alphaMap=new T.CanvasTexture(c);
+  const map=new T.TextureLoader().load(boardURL);
+  map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+  const material=new T.MeshStandardMaterial({map,alphaMap,alphaTest:.35,metalness:.08,roughness:.69});
+  const geo=new T.PlaneGeometry(SIGN_WIDTH,SIGN_WIDTH*c.height/c.width);
+  const uv=geo.getAttribute("uv");
+  // The source photo is square; preserve the precise artwork and its original proportions.
+  const cropMap=(u:number,v:number)=>[(crop.x0+u*c.width)/900,1-(crop.y0+(1-v)*c.height)/900] as const;
+  for(let i=0;i<uv.count;i++)uv.setXY(i,...cropMap(uv.getX(i),uv.getY(i)));
+  // The mask occupies the cropped UV space; equivalent to an inverse crop for its map.
+  alphaMap.repeat.set(900/c.width,900/c.height);
+  alphaMap.offset.set(-crop.x0/c.width,-(900-crop.y1)/c.height);
+  const sign=new T.Mesh(geo,material);
+  sign.name="long-q9-construction-notice";
+  sign.position.set(x,ground+2.65,z-.024);
+  sign.rotation.y=Math.PI;
+  root.add(sign);
+}
+
+export function instanceClosedRoadFence(scene:T.Group, bounds:CityRect,software:boolean) {
+  const size=new T.Box3().setFromObject(scene).getSize(new T.Vector3());
+  if (size.x<.2||size.y<.2||size.z<.002)return null;
+  const model = scene.children.find((el):el is T.Mesh=>el instanceof T.Mesh);
+  if(!model)return null;
+  const length=bounds.x1-bounds.x0;
+  const count=Math.ceil(length/(size.x*FENCE_HEIGHT/size.y));
+  const width=length/count;
+  const mesh=new T.InstancedMesh(model.geometry,model.material,count);
+  mesh.name="long-q9-model-fence";
+  mesh.receiveShadow=mesh.castShadow=!software;
+  const matrix=new T.Matrix4();
+  const pivot=(bounds.z0+bounds.z1)/2;
+  for(let i=0;i<count;i++){
+    matrix.makeScale((width+.009)/size.x,FENCE_HEIGHT/size.y,FENCE_DEPTH/size.z);
+    matrix.setPosition(bounds.x0+width*(i+.5),ground,pivot);
+    mesh.setMatrixAt(i,matrix);
+  }
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+export function mountCityDeadEndCaps(parent:T.Object3D, caps:readonly CityDeadEndCap[], software:boolean, register:(r:CityRect)=>void) {
+  if(caps.length===0)return;
+  const root=new T.Group();root.name="saigon-closed-road-spurs";parent.add(root);
+  const mat=hoardingMaterial(software);
+  const pending=caps.map(({id,bounds})=>{
+    register(bounds);
+    const {x0,x1,z0,z1}=bounds,z=(z0+z1)*.5;
+    const rearZ=z+SCREEN_OFFSET;
+    register({x0,x1,z0:rearZ-.077,z1:rearZ+.077});
+    const sheet=new T.Mesh(hoardingPanelMesh(x1-x0,SCREEN_HEIGHT),mat);
+    sheet.name=id+"-rear-hoarding";sheet.position.set(x0,ground,rearZ);
+    sheet.castShadow=sheet.receiveShadow=!software;
+    root.add(sheet);
+    mountConstructionNotice(root,(x0+x1)/2,rearZ);
+    return {bounds};
+  });
+  void new GLTFLoader().loadAsync(modelURL).then(({scene})=>{
+    if(!root.parent){disposeScene(scene);return;}
+    for(const {bounds} of pending){
+      const fence=instanceClosedRoadFence(scene,bounds,software);
+      if(fence)root.add(fence);
+      else {disposeScene(scene);return;}
+    }
+  }).catch(error=>console.warn("[saigon] Fence model unavailable; using rear hoarding",error));
+}

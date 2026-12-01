@@ -1,3 +1,4 @@
+import { D32_PECHONIMEX_MOUTH, d32NorthSidewalkFixtureX, d32SidewalkSpans, onPechonimexMouth } from "./d32PechonimexMouth";
 import * as T from "three";
 import { streetClips } from "../simulation/streetClips";
 import { createHumanRealismRig, upgradeHumanMaterials, type HumanActivity, type HumanRealismRig } from "../simulation/humanRealism";
@@ -186,6 +187,8 @@ export interface SaigonDistrictsOptions {
    * giữa phố, nên `realWorld.ts` tắt nó đi. Mặc định `true` để `/testbus` giữ nguyên như cũ.
    */
   horizon?: boolean;
+  /** The Saigon expansion owns the asphalt beside Pechonimex. Standalone TestBus keeps its original pavement. */
+  cityExpansion?: boolean;
 }
 
 export function buildSaigonDistricts(
@@ -631,8 +634,6 @@ export function buildSaigonDistricts(
 
   // =========================================================================
   // CHUNK 1: ROOM 6.07 NORTH NEIGHBORHOOD — AUTHENTIC VIETNAMESE "NHÀ ỐNG" ROWS
-  // Cleanly positioned in X ∈ [16.0, 44.5], Z ∈ [-63.0, -30.5] (ZERO overlap with
-  // Lý Thái Tổ east shophouses x <= 14.1, Dãy Trọ z >= -19.2, or Đường 3/2 z <= -65.6!)
   // =========================================================================
   const chunkNorthView = new T.Group();
   root.add(chunkNorthView);
@@ -640,13 +641,18 @@ export function buildSaigonDistricts(
   // Inner hẻm concrete alley ground between Row 1 and Row 2 (x: 16..45, z: -52..-38.5)
   plane(chunkNorthView, [30.25, 0.02, -45.25], [29.5, 13.8], concrete, 0, -Math.PI / 2);
 
-  // Row 1: 5 Contiguous Flush-Wall Tube Houses facing +Z (directly outside Room 6.07 window!)
-  const row1Lots: [number, number, number, number, number][] = [
-    [18.6, -34.5, 5.2, 8.6, 8.0],
-    [24.0, -34.5, 5.6, 11.4, 8.0],
-    [29.5, -34.5, 5.4, 7.8, 8.0],
-    [35.2, -34.5, 6.0, 12.2, 8.0],
-    [41.2, -34.5, 6.0, 9.4, 8.0],
+  // Keep the original TestBus view. Only the city expansion has the Tôn Thất Tùng
+  // road at z ≈ -29 here. Set the intact row back to leave its asphalt and sidewalk
+  // free (north curb ≈ -32.60, sidewalk outer edge ≈ -34.20).
+  const row1CenterZ = options.cityExpansion ? -38.8 : -34.5;
+  const row1Depth = 8;
+  const row1FrontZ = row1CenterZ + row1Depth * 0.5;
+  const row1Lots: [number, number, number][] = [
+    [18.6, 5.2, 8.6],
+    [24.0, 5.6, 11.4],
+    [29.5, 5.4, 7.8],
+    [35.2, 6.0, 12.2],
+    [41.2, 6.0, 9.4],
   ];
   // Row 2: 4 Contiguous Commercial Shophouses facing -Z onto Đường 3/2 south sidewalk (z = -65.6)
   const row2Lots: [number, number, number, number, number][] = [
@@ -699,22 +705,23 @@ export function buildSaigonDistricts(
     solids.push(rect(x, z, w, d));
   };
 
-  row1Lots.forEach(([x, z, w, h, d], i) => buildTubeHouse(x, z, w, h, d, "+z", i));
+  row1Lots.forEach(([x, w, h], i) => buildTubeHouse(x, row1CenterZ, w, h, row1Depth, "+z", i));
   row2Lots.forEach(([x, z, w, h, d], i) => buildTubeHouse(x, z, w, h, d, "-z", i + 5));
 
-  // Vietnamese neon shopfront signs bracket-mounted cleanly onto exact Row 1 +Z facades (z = -30.5 + 0.16 = -30.34!)
-  const row1Signs: [string, string, string, string, string, number, number, number][] = [
-    ["PHỞ BÒ 24H", "ĐẶC SẢN HÀ NỘI · SÀI GÒN", "#5a1414", "#fff4cc", "#ff4a36", 18.6, 3.85, -30.34],
-    ["CÀ PHÊ SỮA ĐÁ", "TRÀ ĐÁ · BẠC XỈU 22K", "#103b2e", "#e8ffdf", "#38e89e", 24.0, 3.85, -30.34],
-    ["CƠM TẤM ĐÊM", "SƯỜN BÌ CHẢ · GIAO TẬN NƠI", "#5c330c", "#fff0c4", "#ffaa33", 29.5, 3.85, -30.34],
-    ["CIRCLE K 24/7", "CỬA HÀNG TIỆN LỢI", "#6e1010", "#fff7e6", "#ff3b28", 35.2, 3.85, -30.34],
-    ["HOTEL HÒA BÌNH", "PHÒNG LẠNH · WIFI FREE", "#102854", "#d8ecff", "#48a8ff", 41.2, 6.95, -30.34],
+  // Move each bracket and sign along with its façade.
+  const row1SignZ = row1FrontZ + 0.16;
+  const row1Signs: [string, string, string, string, string, number, number][] = [
+    ["PHỞ BÒ 24H", "ĐẶC SẢN HÀ NỘI · SÀI GÒN", "#5a1414", "#fff4cc", "#ff4a36", 18.6, 3.85],
+    ["CÀ PHÊ SỮA ĐÁ", "TRÀ ĐÁ · BẠC XỈU 22K", "#103b2e", "#e8ffdf", "#38e89e", 24.0, 3.85],
+    ["CƠM TẤM ĐÊM", "SƯỜN BÌ CHẢ · GIAO TẬN NƠI", "#5c330c", "#fff0c4", "#ffaa33", 29.5, 3.85],
+    ["CIRCLE K 24/7", "CỬA HÀNG TIỆN LỢI", "#6e1010", "#fff7e6", "#ff3b28", 35.2, 3.85],
+    ["HOTEL HÒA BÌNH", "PHÒNG LẠNH · WIFI FREE", "#102854", "#d8ecff", "#48a8ff", 41.2, 6.95],
   ];
-  row1Signs.forEach(([t, sub, bg, fg, glow, x, y, z]) => {
+  row1Signs.forEach(([t, sub, bg, fg, glow, x, y]) => {
     const nm = neonSignMat(t, sub, bg, fg, glow);
     dynamicEmissives.push({ mat: nm, base: 0.22, night: 2.2 });
-    box(chunkNorthView, [x, y, z - 0.08], [3.65, 1.08, 0.14], darkMetal, false);
-    plane(chunkNorthView, [x, y, z], [3.54, 0.98], nm);
+    box(chunkNorthView, [x, y, row1SignZ - 0.08], [3.65, 1.08, 0.14], darkMetal, false);
+    plane(chunkNorthView, [x, y, row1SignZ], [3.54, 0.98], nm);
   });
 
   // Authentic overhead Saigon street cables criss-crossing outside Room 6.07 window (between Dãy Trọ roof & Row 1!)
@@ -760,14 +767,18 @@ export function buildSaigonDistricts(
   plane(chunkEastBlvdLod, [64, 0.002, -76], [128, 12.0], roadMat, 0, -Math.PI / 2);
   // Split sidewalks cleanly around X=56 road (x ∈ [50, 62]) and Lý Thái Tổ sidewalk (x <= 6.8)!
   for (const sz of [-84.2, -67.8]) {
-    for (const [x0, x1] of [
-      [6.8, 50.0],
-      [62.0, 128.0],
-    ] as const) {
+    for (const [x0, x1] of d32SidewalkSpans(sz < -76,options.cityExpansion===true)) {
       const wSeg = x1 - x0;
       const cxSeg = (x0 + x1) * 0.5;
       box(chunkEastBlvd, [cxSeg, CURB_HEIGHT * 0.5, sz], [wSeg, CURB_HEIGHT, 4.4], concrete, false);
       plane(chunkEastBlvd, [cxSeg, CURB_HEIGHT + 0.004, sz], [wSeg, 4.4], plazaMat, 0, -Math.PI / 2);
+    }
+  }
+  if(options.cityExpansion){
+    const {x0,x1,z0,z1}=D32_PECHONIMEX_MOUTH;
+    for(const chunk of [chunkEastBlvd,chunkEastBlvdLod]) {
+      const throat=plane(chunk,[(x0+x1)/2,.002,(z0+z1)/2],[x1-x0,z1-z0],roadMat,0,-Math.PI/2);
+      throat.name="d32-pechonimex-asphalt-mouth";
     }
   }
   // Double yellow median & dashed lane markings (interrupted cleanly at X=56 intersection!)
@@ -855,8 +866,12 @@ export function buildSaigonDistricts(
   // Botanical Saigon trees, royal palms & volumetric streetlamps strictly on boulevard sidewalks (never on intersections!)
   for (const x of [12, 18, 25, 32, 38, 44, 70, 77, 86, 95, 102, 110, 118, 125]) {
     addTreeClearOfSignals(chunkEastBlvd, x, -67.8, 1.02, x % 3 === 0);
-    addTreeClearOfSignals(chunkEastBlvd, x, -84.2, 0.98, x % 3 === 1);
-    if (x % 2 === 0) addLampClearOfSignals(chunkEastBlvd, x + 3.2, -83.0, 0, 1, x === 32 || x === 86);
+    const northTreeX=d32NorthSidewalkFixtureX(x,options.cityExpansion===true);
+    if(northTreeX!==null)addTreeClearOfSignals(chunkEastBlvd, northTreeX, -84.2, 0.98, x % 3 === 1);
+    if(x%2===0) {
+      const northLampX=d32NorthSidewalkFixtureX(x+3.2,options.cityExpansion===true);
+      if(northLampX!==null)addLampClearOfSignals(chunkEastBlvd,northLampX,-83.0,0,1,x===32||x===86);
+    }
     addTreeClearOfSignals(chunkEastBlvd, x, -138.8, 1.0, x % 3 === 2);
     if (x % 2 === 0) addLampClearOfSignals(chunkEastBlvd, x + 3.2, -154.0, 0, 1, x === 32 || x === 102);
   }
@@ -2401,9 +2416,11 @@ export function buildSaigonDistricts(
     },
     isWalkableSidewalk(x: number, z: number) {
       if (x >= 4.8 && x <= 31.8 && z >= -19.2 && z <= -6.6) return true;
+      if(options.cityExpansion && onPechonimexMouth(x,z))return false;
       // Blvd 1 & Blvd 2 sidewalks (excluding X ∈ [50, 62] roadway!)
       const notOnHaiTrieu = x < 50.0 || x > 62.0;
-      if (notOnHaiTrieu && x >= 6.8 && x <= 128 && ((z >= -86.4 && z <= -82.0) || (z >= -70.0 && z <= -65.6))) return true;
+      if(x>=6.8&&x<=128&&z>=-70&&z<=-65.6&&(options.cityExpansion||notOnHaiTrieu))return true;
+      if(notOnHaiTrieu&&x>=6.8&&x<=128&&z>=-86.4&&z<=-82)return true;
       if (notOnHaiTrieu && x >= 6.8 && x <= 132 && ((z >= -157.4 && z <= -153.0) || (z >= -141.0 && z <= -136.6))) return true;
       // Đường Hải Triều flanking sidewalks
       if ((x >= 46.0 && x <= 50.0 || x >= 62.0 && x <= 66.0) && ((z >= -136.6 && z <= -86.4) || (z >= -236.0 && z <= -157.4))) return true;

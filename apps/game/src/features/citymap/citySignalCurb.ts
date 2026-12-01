@@ -31,11 +31,12 @@ export function calmetteFarSideSignal(
     (w.a.x - crossing.center.x) * a.heading.dx + (w.a.z - crossing.center.z) * a.heading.dz > 0);
   if (!farCrossing) return;
   const along = (farCrossing.a.x - original.x) * a.heading.dx + (farCrossing.a.z - original.z) * a.heading.dz;
-  for (const gap of [.62, .9, 1.2, 1.55, 2]) {
+  for (const gap of [1.15, 1.3, 1.55, 2]) {
     const forward = along + farCrossing.halfWidth + gap;
     for (const out of [-.25, -.4, -.15, 0, .15]) {
       const x = original.x + a.heading.dx * forward + right.x * out;
       const z = original.z + a.heading.dz * forward + right.z * out;
+      // Keep the surveyed corner position even if a compact zebra shifts or narrows.
       if (canPlace({x,z}) && walks.every(w => distanceToSegment({x,z},w.a,w.b) > w.halfWidth + .42)) {
         return { x, z, out };
       }

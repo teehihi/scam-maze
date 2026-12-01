@@ -1,3 +1,5 @@
+import { PECHONIMEX_CHARGING_STRIP } from "./cityAuthoredSiteBounds";
+export { PECHONIMEX_CHARGING_STRIP } from "./cityAuthoredSiteBounds";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { City, CityRect } from "./cityGen";
@@ -5,7 +7,6 @@ import type { CitySurface } from "./citySurface";
 import { rectHitsRealWorld } from "./realWorldFootprint";
 
 /** Narrow west-side strip visible on the left when approaching the station from D32. */
-export const PECHONIMEX_CHARGING_STRIP = { x0: 128.68, x1: 133.23, z0: -103.38, z1: -86.72 } as const;
 export const CHARGING_BAYS = [
   { slot: "01", x0: 129.25, x1: 132.20, z0: -96.79, z1: -91.59, chargerZ: -94.19 },
   { slot: "02", x0: 129.25, x1: 132.20, z0: -103.03, z1: -97.83, chargerZ: -100.43 },

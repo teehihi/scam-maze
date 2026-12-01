@@ -1,4 +1,5 @@
 import type { CityRect, CityStreet } from "./cityGen";
+import { urbanRoadProfile } from "./roadSpec";
 
 export interface RoadNetworkAnalysis {
   componentCount: number;
@@ -96,11 +97,20 @@ function pointBlocked(a: RoadPoint, b: RoadPoint, width: number, blockers: reado
   return false;
 }
 
+/** Exact bridge between endpoints for a level, orthogonal corridor. Using its
+ * whole width catches thin or just-off-center obstacles between raster samples. */
+function extensionIsBlocked(a:RoadPoint,b:RoadPoint,half:number,blockers:readonly CityRect[]){
+  const eastWest=Math.abs(a.x-b.x)>=Math.abs(a.z-b.z);
+  const r={x0:Math.min(a.x,b.x)-(eastWest?0:half),x1:Math.max(a.x,b.x)+(eastWest?0:half),
+    z0:Math.min(a.z,b.z)-(eastWest?half:0),z1:Math.max(a.z,b.z)+(eastWest?half:0)};
+  return blockers.some(v=>r.x0<v.x1&&r.x1>v.x0&&r.z0<v.z1&&r.z1>v.z0);
+}
+
 /** Extend unconnected orthogonal street ends into the nearest safe intersection. */
 export function connectRoadNetwork(
   input: readonly CityStreet[],
   blockers: readonly CityRect[],
-  options: { maxExtensionMeters?: number; maxConnections?: number; frame?: CityRect; pinnedStarts?: ReadonlySet<string> } = {},
+  options: { maxExtensionMeters?: number; maxConnections?: number; frame?: CityRect; pinnedStarts?: ReadonlySet<string>; pinnedStreets?:ReadonlySet<string>; strictClearance?:boolean } = {},
 ): CityStreet[] {
   const streets = [...input];
   const maxExtensionMeters = options.maxExtensionMeters ?? 120;
@@ -113,7 +123,7 @@ export function connectRoadNetwork(
     let best: { street: CityStreet; end: "start" | "end"; point: [number, number]; score: number } | null = null;
 
     for (const endpoint of analysis.isolatedEndpoints) {
-      if (endpoint.end === "start" && options.pinnedStarts?.has(endpoint.streetId)) continue;
+      if (options.pinnedStreets?.has(endpoint.streetId) || endpoint.end === "start" && options.pinnedStarts?.has(endpoint.streetId)) continue;
       const fromStreet = streets.find((street) => street.id === endpoint.streetId);
       if (!fromStreet || fromStreet.points.length !== 2) continue;
       const from = { x: endpoint.x, z: endpoint.z };
@@ -123,6 +133,7 @@ export function connectRoadNetwork(
       const outwardZ = endpoint.end === "start" ? from.z - opposite[1] : from.z - opposite[1];
       for (const targetStreet of streets) {
         if (targetStreet === fromStreet) continue;
+        if(options.strictClearance && fromStreet.klass!=="alley"&&targetStreet.klass==="alley")continue;
         for (let i = 1; i < targetStreet.points.length; i += 1) {
           const a = targetStreet.points[i - 1];
           const b = targetStreet.points[i];
@@ -141,7 +152,10 @@ export function connectRoadNetwork(
           if (distance < 2 || distance > maxExtensionMeters || dx * outwardX + dz * outwardZ <= 0.5) continue;
           if (options.frame && (point[0] < options.frame.x0 - 2 || point[0] > options.frame.x1 + 2 || point[1] < options.frame.z0 - 2 || point[1] > options.frame.z1 + 2)) continue;
           const width = Math.min(fromStreet.widthM, targetStreet.widthM);
-          if (pointBlocked(from, { x: point[0], z: point[1] }, width, blockers)) continue;
+          const end={x:point[0],z:point[1]};
+          if(options.strictClearance
+            ? extensionIsBlocked(from,end,fromStreet.widthM/2+urbanRoadProfile(fromStreet).sidewalkM,blockers)
+            : pointBlocked(from,end,width,blockers))continue;
           const score = distance + (fromStreet.klass === "alley" ? 3 : 0) - (targetStreet.klass === "avenue" ? 0.4 : 0);
           if (!best || score < best.score) best = { street: fromStreet, end: endpoint.end, point, score };
         }

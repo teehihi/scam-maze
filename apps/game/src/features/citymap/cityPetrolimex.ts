@@ -1,3 +1,5 @@
+import { PETROLIMEX_LOT } from "./cityAuthoredSiteBounds";
+export { PETROLIMEX_LOT } from "./cityAuthoredSiteBounds";
 import { isPcxPumpSocket } from "./cityPcxStation";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -11,7 +13,6 @@ import { rectHitsRealWorld } from "./realWorldFootprint";
 import { FUEL_ISLAND_LAYERS, FUEL_ISLAND_X, FUEL_ISLAND_Z } from "./cityFuelIsland";
 
 /** The first vacant north-side parcel past the authored Đại lộ 3/2 handoff. */
-export const PETROLIMEX_LOT: CityRect = { x0:133.25, x1:149.65, z0:-103.55, z1:-86.43 };
 export const PETROLIMEX_ISLAND_X = FUEL_ISLAND_X;
 export const PETROLIMEX_PUMP_ROWS = [-1.22, 1.22] as const;
 const overlap = (a:CityRect,b:CityRect) => a.x0<b.x1 && a.x1>b.x0 && a.z0<b.z1 && a.z1>b.z0;

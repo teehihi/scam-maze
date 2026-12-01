@@ -7,20 +7,25 @@ const lampURL=new URL("./assets/pool-path-lamp.glb",import.meta.url).href;
 const glassOff=new T.Color("#9babb7"), glassOn=new T.Color("#f3c783");
 const MODEL_LENS_CENTER=2.95; // Metres above the mounting base in the normalized vintage GLB.
 type Post=readonly [x:number,z:number];
+interface LampPlacement {
+  name: string;
+  baseY(x:number,z:number):number;
+}
+const poolPlacement:LampPlacement={name:"residence-pool-model-lamp",baseY:x=>x<224?.083:.18};
 
 /** The decorative optic still shares the position of the deck irradiance and water reflection. */
-export function instancePoolPathLamp(scene:T.Group,posts:readonly Post[],lensHeight:number){
+export function instancePoolPathLamp(scene:T.Group,posts:readonly Post[],lensHeight:number,placement: LampPlacement = poolPlacement){
   const batch=new T.Group();
-  batch.name="residence-pool-model-lamps";
+  batch.name=placement.name+"s";
   const optics:T.MeshStandardMaterial[]=[];
   const pose=new T.Matrix4(), aggregate=new T.Matrix4();
   scene.updateMatrixWorld(true);
   scene.traverse(node=>{
     if(!(node instanceof T.Mesh))return;
     const mesh=new T.InstancedMesh(node.geometry,node.material,posts.length);
-    mesh.name=`residence-pool-model-lamp-${node.name}`;
+    mesh.name=`${placement.name}-${node.name}`;
     for(const [i,[x,z]] of posts.entries()){
-      const pad=x<224?.083:.18;
+      const pad=placement.baseY(x,z);
       pose.makeScale(1,(lensHeight-pad)/MODEL_LENS_CENTER,1);
       pose.setPosition(x,pad,z);
       mesh.setMatrixAt(i,aggregate.multiplyMatrices(pose,node.matrixWorld));
@@ -35,7 +40,7 @@ export function instancePoolPathLamp(scene:T.Group,posts:readonly Post[],lensHei
 }
 
 /** Fetch once in the approach band, not during startup; stages are shared with the other pool models. */
-export function mountPoolPathLampModel(root:T.Group,posts:readonly Post[],lensHeight:number,stage?:StageCityAsset){
+export function mountPoolPathLampModel(root:T.Group,posts:readonly Post[],lensHeight:number,stage?:StageCityAsset,placement: LampPlacement = poolPlacement){
   let requested=false,disposed=false,distance=Infinity,lampAmount=0;
   let optics:T.MeshStandardMaterial[]=[];
   const applyOptics=()=>{
@@ -57,7 +62,7 @@ export function mountPoolPathLampModel(root:T.Group,posts:readonly Post[],lensHe
       requested=true;
       void new GLTFLoader().loadAsync(lampURL).then(({scene})=>{
         if(!alive()){disposeScene(scene);return;}
-        const model=instancePoolPathLamp(scene,posts,lensHeight);
+        const model=instancePoolPathLamp(scene,posts,lensHeight,placement);
         if(!model.optics.length){disposeScene(scene);return;}
         const discard=()=>disposeScene(model.batch);
         const publish=()=>{
@@ -68,7 +73,7 @@ export function mountPoolPathLampModel(root:T.Group,posts:readonly Post[],lensHe
         };
         if(stage)stage(model.batch,publish,discard,()=>distance<128);
         else publish();
-      }).catch(error=>console.warn("[residence] Pool path lamp model unavailable",error));
+      }).catch(error=>console.warn("[residence] Path lamp model unavailable",error));
     },
   };
 }

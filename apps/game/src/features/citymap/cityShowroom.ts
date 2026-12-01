@@ -1,3 +1,5 @@
+import { SHOWROOM_LOT } from "./cityAuthoredSiteBounds";
+export { SHOWROOM_LOT } from "./cityAuthoredSiteBounds";
 import type { StageCityAsset } from "./cityAssetReveal";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -7,7 +9,6 @@ import type { City, CityRect } from "./cityGen";
 import type { CitySurface } from "./citySurface";
 import { rectHitsRealWorld } from "./realWorldFootprint";
 
-export const SHOWROOM_LOT = { x0: 131.2, x1: 149.85, z0: -65.35, z1: -46.92 } as const;
 const FLOOR_Y = .147;
 const assetUrl = (name: string) => `${import.meta.env.BASE_URL}assets/${name}`;
 

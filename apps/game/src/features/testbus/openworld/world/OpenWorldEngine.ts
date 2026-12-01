@@ -1,3 +1,5 @@
+import { onLttSouthShoulder } from "../simulation/lttSouthFrontage";
+import { onPechonimexMouth } from "./d32PechonimexMouth";
 import type { TransitHost } from "../simulation/transit";
 import { placeStreetFurniture } from "../../../khupho/world/streetFurniture";
 import * as T from "three";
@@ -237,6 +239,7 @@ export class OpenWorldEngine {
   private external: ExternalHost | null;
   /** Embedded and the player is in the room: the room drives the camera, this world only runs and draws. */
   private viewMode: boolean;
+  private readonly cityExpansion: boolean;
   /** Embedded: colour + depth of this world, drawn with the room camera, composited under the room. */
   private backdropRT: T.WebGLRenderTarget | null = null;
   private wantBackdrop = false;
@@ -310,6 +313,7 @@ export class OpenWorldEngine {
   public cityBounds: { x0: number; x1: number; z0: number; z1: number } | null = null;
   public citySolids: Solid[] = [];
   /** Optional multilevel extension. Vanilla TestBus retains its original movement and actions. */
+  public cityPedestrianGround:((x:number,z:number)=>number|undefined)|undefined;
   public cityStructure: {
     floorAt(x: number, z: number, y: number): number | undefined;
     resolve(x: number, z: number, feet: T.Vector3): { x: number; z: number } | undefined;
@@ -385,8 +389,6 @@ export class OpenWorldEngine {
   private bootWarmupStage = 0;
   private wasIndoors = true;
   private outdoorWarmupFrames = 0;
-  private lastShadowX = 9999;
-  private lastShadowZ = 9999;
   private readonly _winDayCol = new T.Color(0xfff1dc);
   private readonly _winNightCol = new T.Color(0x8d97c8);
   private readonly _outDayCol = new T.Color(0xfff0d4);
@@ -419,11 +421,13 @@ export class OpenWorldEngine {
     container: HTMLElement,
     onSnapshot?: (snap: OpenWorldSnapshot) => void,
     external?: ExternalHost,
+    cityExpansion = false,
   ) {
     this.container = container;
     this.onSnapshot = onSnapshot;
     this.external = external ?? null;
     this.viewMode = !!external;
+    this.cityExpansion = cityExpansion;
     const initW = container.clientWidth || window.innerWidth;
     const initH = Math.max(1, container.clientHeight || window.innerHeight);
     this.renderer =
@@ -922,7 +926,7 @@ export class OpenWorldEngine {
     this.traffic = new SaigonTrafficManager();
 
     // 5b. FOUNDATIONAL BUS STATION HUB (ĐƯỜNG LÝ THÁI TỔ — EXACT SOURCE HUB + UNIFIED TRAFFIC FLEET)
-    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic);
+    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion });
     this.street.blocks.forEach((blk, idx) => {
       this.streamer.register({
         id: `ly-thai-to-block-${idx}`,
@@ -980,6 +984,7 @@ export class OpenWorldEngine {
       onAssetLoaded,
       this.traffic,
       this.humanPresence,
+      {cityExpansion},
     );
     this.storyNpcs = createStoryNpcDirector(onAssetLoaded, this.humanPresence);
     this.exteriorGroup.add(this.storyNpcs.group);
@@ -1224,7 +1229,7 @@ export class OpenWorldEngine {
       for (const [o, v] of vis) o.visible = v;
       // the real shadow map holds the enlarged box now: rebuild it on the next normal update
       this.indoorShadowDirty = true;
-      this.lastShadowX = 9999;
+      this.atmosphere.sunShadowFrame.invalidate();
     }
   }
 
@@ -1239,6 +1244,8 @@ export class OpenWorldEngine {
   private getFloorHeight(x: number, z: number, curY: number): number {
     const structureFloor = this.cityStructure?.floorAt(x,z,curY);
     if (structureFloor !== undefined) return structureFloor;
+    const pedestrianGround=this.cityPedestrianGround?.(x,z);
+    if(pedestrianGround!==undefined)return pedestrianGround;
     // Seamless staircase ramp zone (X: 14.2 .. 19.2, Z: -14.55 .. -12.55)
     if (x >= STAIR.xBottom - 0.35 && x <= STAIR.xTop + 0.05 && z >= STAIR.z0 - 0.22 && z <= STAIR.z1 + 0.22) {
       const t = T.MathUtils.clamp((x - STAIR.xBottom) / (STAIR.xTop - STAIR.xBottom), 0, 1);
@@ -1247,6 +1254,7 @@ export class OpenWorldEngine {
     if (x >= STAIR.xTop - 0.1 && x <= 31.8 && z >= -19.1 && z <= -12.4 && curY >= 2.15) {
       return FLOOR2_Y;
     }
+    if(this.cityExpansion && (onPechonimexMouth(x,z)||onLttSouthShoulder(x,z)))return 0;
     if (x >= 0 || x <= -12.8 || this.districts.isWalkableSidewalk(x, z)) {
       return CURB_HEIGHT;
     }
@@ -2105,7 +2113,7 @@ export class OpenWorldEngine {
     this.pitch = pitch;
     this.wasIndoors = false;
     this.outdoorWarmupFrames = 6;
-    this.lastShadowX = 9999;
+    this.atmosphere.sunShadowFrame.invalidate();
     // The street's horns, revs and bed (the page has had a user gesture by now: the player walked out).
     this.traffic.audio.unlock();
   }
@@ -2642,12 +2650,9 @@ export class OpenWorldEngine {
       this.districts.setWindowPreviewMode(true);
     }
 
-    // Event-Driven ZERO-STUTTER Shadow Scheduling:
-    // - Indoors: update ONLY on entry & once when door/window animation settles.
-    // - Outdoors: NEVER rebuild shadows every 10 frames! Update ONLY on exit frame 4 OR when walking across a 12m cell!
-    const snapX = Math.round(this.feet.x / 12) * 12;
-    const snapZ = Math.round(this.feet.z / 12) * 12;
-    const crossedCell = snapX !== this.lastShadowX || snapZ !== this.lastShadowZ;
+    // Use the same world anchor as AtmosphereSystem. Camera turns cannot refresh
+    // the atlas, but a new coverage cell or enough solar movement can.
+    const sunFrame = this.atmosphere.sunShadowFrame;
     const roomGeometryMoved =
       Math.abs(this.doorAnim - this.prevDoorAnim) > 0.002 ||
       Math.abs(this.winAnim - this.prevWinAnim) > 0.002 ||
@@ -2668,10 +2673,8 @@ export class OpenWorldEngine {
       this.indoorShadowDirty = true;
       if (this.outdoorWarmupFrames > 0 && this.outdoorWarmupFrames < 4) {
         this.renderer.shadowMap.needsUpdate = false;
-      } else if (this.outdoorWarmupFrames === 4 || crossedCell) {
+      } else if (this.outdoorWarmupFrames === 4 || sunFrame.needsRefresh()) {
         this.renderer.shadowMap.needsUpdate = true;
-        this.lastShadowX = snapX;
-        this.lastShadowZ = snapZ;
       }
     }
 
@@ -2681,11 +2684,14 @@ export class OpenWorldEngine {
       const sm = r.shadowMap;
       this.backdropDrawn = false;
       if (this.wantBackdrop && this.backdropRT) {
-        // The sun moves slowly: refresh this world's shadow maps every few seconds while it is seen.
-        this.backdropShadowT -= dt;
-        if (this.backdropShadowT <= 0) {
-          this.backdropShadowT = 12;
-          sm.needsUpdate = true;
+        // Periodic refresh is only for the indoor window/door backplate; outdoor
+        // coverage and sun-angle updates already come from the frame tracker.
+        if (viewMode) {
+          this.backdropShadowT -= dt;
+          if (this.backdropShadowT <= 0) {
+            this.backdropShadowT = 12;
+            sm.needsUpdate = true;
+          }
         }
         const size = r.getDrawingBufferSize(this._bdSize);
         if (this.backdropRT.width !== size.x || this.backdropRT.height !== size.y) this.backdropRT.setSize(size.x, size.y);
@@ -2713,7 +2719,12 @@ export class OpenWorldEngine {
           rt.scissorTest = true;
           this.camera.setViewOffset(Wf, Hf, x, Hf - y - h, w, h);
           r.setRenderTarget(rt);
+          const updateSun = sm.enabled && sm.needsUpdate;
           r.render(this.scene, this.camera);
+          if (updateSun && !sm.needsUpdate) {
+            if (indoors || viewMode) sunFrame.invalidate();
+            else sunFrame.recordRender();
+          }
           this.camera.clearViewOffset();
           rt.viewport.set(0, 0, W, H);
           rt.scissorTest = false;
@@ -2723,10 +2734,15 @@ export class OpenWorldEngine {
       }
       // Never leave a shadow refresh pending for the room's own render.
       sm.needsUpdate = false;
-    } else if (this.composer) {
-      this.composer.render();
     } else {
-      this.renderer.render(this.scene, this.camera);
+      const sm = this.renderer.shadowMap;
+      const updateSun = sm.enabled && sm.needsUpdate;
+      if (this.composer) this.composer.render();
+      else this.renderer.render(this.scene, this.camera);
+      if (updateSun && !sm.needsUpdate) {
+        if (indoors || viewMode) sunFrame.invalidate();
+        else sunFrame.recordRender();
+      }
     }
 
     if (sealExterior) {

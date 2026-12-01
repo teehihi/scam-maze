@@ -60,10 +60,10 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
   suiteCeilingFill.name="residence-suite-fixed-ceiling-fill";
   suiteCeilingFill.visible=false;
   root.add(indoorFill,suiteCeilingFill);
-  const park=mountResidencePark(root,software,register);
+  const park=mountResidencePark(root,software,register,stage);
   const gate=mountResidenceGate(root,parcel,software);
   const pathLights=mountResidenceGround(root,parcel,m,software,register);
-  const amenities=mountResidenceAmenities(root,m,software,plants.place,register,stage,lowPoolDetail);
+  const amenities=mountResidenceAmenities(root,parcel,m,software,plants.place,register,stage,lowPoolDetail);
   let gateOpen=false, gateMove=0, gateHold=0;
   const fences: CityRect[] = [
     {x0:parcel.x0+.86,x1:GATE.x-GATE.halfWidth,z0:GATE.z-.09,z1:GATE.z+.09},
@@ -226,8 +226,8 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     },
   };
 
-  return { hooks, prefetchPool: amenities.prefetchPool, dispose(){amenities.dispose();suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
-    park.update(night,camera);
+  return { hooks, prefetchPool(camera:T.Vector3){park.prefetch(camera);amenities.prefetchPool(camera);}, dispose(){park.dispose();amenities.dispose();suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
+    park.update(night,camera,sun?.y);
     amenities.update(dt,night,camera,sun,cloud);
     pathLights.update(night);
     plants.update(camera);

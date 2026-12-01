@@ -1,3 +1,5 @@
+import { SAIGON_GROVE_PLAZA, SAIGON_WORK_SITE } from "./cityAuthoredSiteBounds";
+export { SAIGON_GROVE_PLAZA, SAIGON_WORK_SITE } from "./cityAuthoredSiteBounds";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -9,10 +11,8 @@ import { Q10_POCKET_PARK, type ParkModel } from "./cityPocketPark";
 import type { CitySurface, SurfacePoint } from "./citySurface";
 import { rectHitsRealWorld, REAL_WORLD_BUILD_MARGIN_M } from "./realWorldFootprint";
 
-export const SAIGON_GROVE_PLAZA = { x0: 272, x1: 295, z0: -82, z1: -69 } as const;
 export const WORKSITE_FENCE_HEIGHT = 3.25;
 // Keep both the west corner clearance and the rear setback from the Hẻm 109 warehouse.
-export const SAIGON_WORK_SITE = { x0: 354.25, x1: 374.25, z0: -52, z1: -38.25 } as const;
 
 const overlap = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
 const around = (x: number, z: number, dx: number, dz = dx): CityRect =>

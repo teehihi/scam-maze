@@ -32,7 +32,7 @@ describe("Grand Park inspired residence courtyard", () => {
 
   it("lights each outer side warmly without tinting the blue center or adding city spill",()=>{
     expect(RESIDENCE_PARK_OUTER_LAMPS.length).toBeGreaterThanOrEqual(16);
-    for(const [x,z] of [[195.2,55],[220.2,95.6],[202,123],[175,94.75]]){
+    for(const [x,z] of [[195.2,55],[220.2,95.6],[202,123],[178.7,94.75]]){
       const grass=residenceParkWashAt(x,z,"grass");
       expect(grass.r).toBeGreaterThan(.25);
       expect(grass.r-grass.b).toBeGreaterThan(.20);
@@ -61,9 +61,11 @@ describe("Grand Park inspired residence courtyard", () => {
 
   it("keeps four entrances connected and the light garden walkable between its planters", async () => {
     vi.spyOn(THREE.TextureLoader.prototype, "load").mockImplementation(() => new THREE.Texture());
-    vi.spyOn(GLTFLoader.prototype, "loadAsync").mockImplementation(async () => {
+    vi.spyOn(GLTFLoader.prototype, "loadAsync").mockImplementation(async (url) => {
       const scene = new THREE.Group();
-      scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+      if(String(url).includes("pool-path-lamp")) mesh.name="Lantern_Glass";
+      scene.add(mesh);
       return { scene, scenes: [scene], animations: [], cameras: [], asset: {}, parser: {} as never, userData: {} };
     });
     try {
@@ -90,17 +92,24 @@ describe("Grand Park inspired residence courtyard", () => {
       expect(hit(south[0], south[1] - .2, pavement)).toBe(true);
       expect(hit(west[0] + .2, west[1], pavement)).toBe(true);
       expect(hit(east[0] - .2, east[1], pavement)).toBe(true);
-      expect(hit(198, 88, pavement)).toBe(false);
+      expect(hit(198, 88, pavement)).toBe(true);
       expect(hit(198, 88, lawn)).toBe(true);
       const trees = layer.getObjectByName("residence-park-asset-tee-shade-grove") as THREE.InstancedMesh;
       expect(trees.count).toBe(22); // includes six canopies framing the pool
-      const plaza=layer.getObjectByName("residence-light-garden-plaza")!;
-      expect(hit(198,88,plaza)).toBe(true);
-      const floor=plaza as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+      expect(layer.getObjectByName("residence-light-garden-plaza")).toBeUndefined();
+      for (const [x,z] of [[197.98,52.43],[198.13,57.15],[197.54,59.42],[197.51,65.21]]) {
+        ray.set(new THREE.Vector3(x, 3, z), new THREE.Vector3(0,-1,0));
+        expect(ray.intersectObject(pavement,false)).toHaveLength(1);
+      }
+      const floor=pavement as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
       expect(floor.geometry.hasAttribute("uv1")).toBe(true);
       expect(floor.material.emissiveMap?.channel).toBe(1);
       expect(floor.material.emissiveMap?.name).toBe("residence-park-paver-night-field");
-      const dish=layer.getObjectByName("residence-park-dish-lamp-diffusers") as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+      park.prefetch(new THREE.Vector3(197,1.7,88));
+      await vi.waitFor(()=>expect(layer.getObjectByName("residence-park-model-lamp-Lantern_Glass")).toBeTruthy());
+      const lantern=layer.getObjectByName("residence-park-model-lamp-Lantern_Glass") as THREE.InstancedMesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+      expect(lantern.count).toBeGreaterThan(20);
+      expect(layer.getObjectByName("residence-park-dish-lamp-posts")).toBeUndefined();
       const rim=layer.getObjectByName("residence-light-tree-cyan-planter-rims") as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
       const roses=layer.getObjectByName("residence-park-asset-red-rose-bush") as THREE.InstancedMesh;
       const marigolds=layer.getObjectByName("residence-park-asset-marigold-edging-row") as THREE.InstancedMesh;
@@ -120,21 +129,20 @@ describe("Grand Park inspired residence courtyard", () => {
       const soil=layer.getObjectByName("residence-light-tree-garden-infill") as THREE.InstancedMesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
       expect(soil.material.map?.name).toBe("saigon/park/garden-loam-color.webp");
 
-      const halo=layer.getObjectByName("residence-park-warm-dish-halos") as THREE.Points;
+      const halo=layer.getObjectByName("residence-park-warm-lantern-halos") as THREE.Points;
       expect(halo.geometry.getAttribute("position").count).toBeGreaterThan(20);
       expect(halo.visible).toBe(false);
-      expect(dish).toBeTruthy();
       expect(rim).toBeTruthy();
       layer.traverse(o=>expect(o instanceof THREE.Light).toBe(false));
 
-      expect(hit(195,111.8,plaza)).toBe(false);
+      expect(hit(195,111.8,pavement)).toBe(false);
       const solids=residenceLightTreeSolids();
       expect(RESIDENCE_LIGHT_TREE_SITES.length).toBe(10);
       expect(solids).toHaveLength(RESIDENCE_LIGHT_TREE_SITES.length*3);
       const solid=(x:number,z:number)=>solids.some(r=>x>=r.x0&&x<=r.x1&&z>=r.z0&&z<=r.z1);
       expect(solid(198,88)).toBe(false);
       for(const {x,z} of RESIDENCE_LIGHT_TREE_SITES) {
-        expect(hit(x,z,plaza)).toBe(true);
+        expect(hit(x,z,pavement)).toBe(true);
         expect(solid(x,z)).toBe(true);
       }
       const lenses = layer.getObjectByName("residence-park-route-lenses") as THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
@@ -142,13 +150,17 @@ describe("Grand Park inspired residence courtyard", () => {
       park.update(1);
       expect(lenses.material.emissiveIntensity).toBeGreaterThan(1);
       expect(floor.material.emissiveIntensity).toBeGreaterThan(1);
-      expect(dish.material.emissiveIntensity).toBeGreaterThan(3);
+      expect(lantern.material.emissiveIntensity).toBeCloseTo(1.4);
+      park.update(1,undefined,.20);
+      expect(lantern.material.emissiveIntensity).toBe(0);
+      expect(halo.visible).toBe(false);
+      park.update(1);
       expect(halo.visible).toBe(true);
       expect(rim.material.emissiveIntensity).toBeGreaterThan(1);
       park.update(0);
       expect(lenses.material.emissiveIntensity).toBe(0);
       expect(floor.material.emissiveIntensity).toBe(0);
-      expect(dish.material.emissiveIntensity).toBe(0);
+      expect(lantern.material.emissiveIntensity).toBe(0);
       expect(halo.visible).toBe(false);
     } finally {
       vi.restoreAllMocks();
@@ -165,7 +177,7 @@ describe("Grand Park inspired residence courtyard", () => {
       const scene=new THREE.Scene(),layer=new THREE.Group();
       scene.add(layer);
       mountResidencePark(layer,false);
-      const plaza=layer.getObjectByName("residence-light-garden-plaza") as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+      const plaza=layer.getObjectByName("residence-park-pavers") as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
       expect(plaza.material.map?.name).toBe("saigon/park/garden-pavers-color.webp");
       expect(plaza.material.normalMap?.name).toBe("saigon/park/garden-pavers-normal.webp");
       expect(plaza.material.roughnessMap?.name).toBe("saigon/park/garden-pavers-roughness.webp");

@@ -91,6 +91,21 @@ function buildBezierLut(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2): {
   return { lut, lutS, length: Math.max(accum, 0.1) };
 }
 
+function turnaroundHandles(p0: Vec2,p3: Vec2,forward: Vec2,departure: Vec2) {
+  const bulge = Math.max(4.5, Math.hypot(p3.x-p0.x,p3.z-p0.z) * .85);
+  return {
+    p1:{x:p0.x+forward.x*bulge,z:p0.z+forward.z*bulge},
+    p2:{x:p3.x-departure.x*bulge,z:p3.z-departure.z*bulge},
+  };
+}
+
+/** Same U-turn geometry the simulation commits; use it to survey generated road ends. */
+export function sampleCityTurnaround(p0: Vec2,p3: Vec2,forward: Vec2) {
+  const departure={x:-forward.x,z:-forward.z};
+  const {p1,p2}=turnaroundHandles(p0,p3,forward,departure);
+  return buildBezierLut(p0,p1,p2,p3).lut;
+}
+
 export function sampleEdge(edge: RoadEdge, s: number, latOffset = 0): SplineSample {
   const clamped = Math.max(0, Math.min(edge.length, s));
   return {
@@ -314,10 +329,7 @@ export class SaigonRoadGraph {
     let p1: Vec2;
     let p2: Vec2;
     if (kind === "uturn") {
-      // Smooth off-screen turnaround arc beyond road boundary
-      const bulge = Math.max(4.5, chord * 0.85);
-      p1 = { x: p0.x + from.tx * bulge, z: p0.z + from.tz * bulge };
-      p2 = { x: p3.x - to.tx * bulge, z: p3.z - to.tz * bulge };
+      ({p1,p2}=turnaroundHandles(p0,p3,{x:from.tx,z:from.tz},{x:to.tx,z:to.tz}));
     } else if (kind === "straight") {
       const h = chord * 0.35;
       p1 = { x: p0.x + from.tx * h, z: p0.z + from.tz * h };
