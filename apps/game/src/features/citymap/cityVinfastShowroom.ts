@@ -1,3 +1,4 @@
+import type { StageCityAsset } from "./cityAssetReveal";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -101,7 +102,7 @@ function shelterFromRain(scene: T.Scene) {
   };
 }
 
-export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:boolean, register:(r:CityRect)=>void) {
+export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:boolean, register:(r:CityRect)=>void, stage?:StageCityAsset) {
   const restoreRain=shelterFromRain(scene);
   const root=new T.Group();root.name="saigon-vinfast-public-showroom";parent.add(root);
   const body=new T.Group();body.name="vinfast-showroom-architecture";body.position.y=GROUND;root.add(body);
@@ -346,20 +347,30 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
     const normal=new T.Group();normal.add(scene);
     normal.scale.set(cfg.width/size.x,cfg.height/size.y,cfg.length/size.z);
     normal.position.set(-c.x*normal.scale.x,-bounds.min.y*normal.scale.y,-c.z*normal.scale.z);
+    const batch = new T.Group();
+    const solids: CityRect[] = [];
     for(const [i,car] of VINFAST_CARS.entries()){
       if(car.model!==model)continue;
       const stand=new T.Group();stand.name=`vinfast-display-${i+1}-${model}`;stand.add(normal.clone(true));
-      stand.position.set(car.x,.011,car.z);stand.rotation.y=car.yaw;display.add(stand);
+      stand.position.set(car.x,.011,car.z);stand.rotation.y=car.yaw;batch.add(stand);
       const s=Math.abs(Math.sin(car.yaw)),k=Math.abs(Math.cos(car.yaw));
       const hx=(cfg.width*k+cfg.length*s)/2,hz=(cfg.length*k+cfg.width*s)/2;
-      register({x0:car.x-hx,x1:car.x+hx,z0:car.z-hz,z1:car.z+hz});
+      solids.push({x0:car.x-hx,x1:car.x+hx,z0:car.z-hz,z1:car.z+hz});
     }
+    const discard = () => disposeVehicles(batch);
+    const publish = () => {
+      if (gone) { discard(); return; }
+      for (const stand of [...batch.children]) display.add(stand);
+      solids.forEach(register);
+    };
+    if (stage) stage(batch, publish, discard);
+    else publish();
   }
 
   return {
     update(x:number,z:number,night:number){
       const distance=Math.hypot(x-CENTER,z-middleZ);
-      if(!started&&distance<102){
+      if(!started&&distance<155){
         started=true;
         for(const model of new Set(VINFAST_CARS.map(car=>car.model))){
           void loadVehicle(model).catch(e=>{if(!gone)console.warn("[saigon] VinFast showroom vehicle unavailable",e);});

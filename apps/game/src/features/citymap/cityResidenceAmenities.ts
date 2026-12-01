@@ -1,3 +1,4 @@
+import type { StageCityAsset } from "./cityAssetReveal";
 import { mountPoolApproachLights, mountPoolWalk } from "./cityResidenceAccess";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -58,7 +59,7 @@ function steelLadder(root:T.Object3D,x:number,z:number,m:T.Material,yaw=0){
   if(merged)group.add(new T.Mesh(merged,m));
 }
 
-function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register:(r:CityRect)=>void){
+function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register:(r:CityRect)=>void,stage?:StageCityAsset){
   const root=new T.Group();root.name="residence-malibu-ground-pools";parent.add(root);
   const {deck,main,kids}=P;
   const shell=m.lobbyWalk.clone();shell.color.set("#f0e9da");
@@ -110,14 +111,14 @@ function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register
   steelLadder(root,242.68,61.87,ladderSteel,-Math.PI/2);
   mountPoolIslands(root,shell,software);
   const updateSplash=mountPoolSplash(root,software);
-  const updateFurnishing=mountResidencePoolFurnishing(root,register,software);
+  const updateFurnishing=mountResidencePoolFurnishing(root,register,software,stage);
   sign(root,"HỒ BƠI  ·  SÔNG XANH",237.1,1.30,40.6,4.35,.50,0);
   batch(root,"residence-pool-plinth",shell,[[237.1,.66,40.87,4.66,1.32,.33]]);
   for(const s of RESIDENCE_POOL_SOLIDS)register(s);
-  return {root,update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);updatePoolPosts(dark);updateSplash(t,dark,distance);updateFurnishing(distance);}};
+  return {root,prefetch:updateFurnishing,update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);updatePoolPosts(dark);updateSplash(t,dark,distance);}};
 }
 
-function mountGarage(parent:T.Object3D,m:Materials,software:boolean){
+function mountGarage(parent:T.Object3D,m:Materials,software:boolean,stage?:StageCityAsset){
   const area=new T.Group();area.name="residence-basement-portal";parent.add(area);
   const root=new T.Group();root.name="residence-basement-b1";area.add(root);
   const {box,ramp,y}=G;
@@ -297,12 +298,17 @@ function mountGarage(parent:T.Object3D,m:Materials,software:boolean){
         normal.scale.set(model.width/size.x,model.height/size.y,model.length/size.z);
         normal.position.set(-c.x*normal.scale.x,-bounds.min.y*normal.scale.y,-c.z*normal.scale.z);
         normal.add(scene);
+        const fleet = new T.Group();
         for(const i of indices){
           const [x,z]=RESIDENCE_GARAGE_CARS[i];
           const car=new T.Group();car.name="residence-b1-resident-vehicle";car.position.set(x,y+.012,z);
           car.rotation.y=x<tx?Math.PI/2:-Math.PI/2;
-          car.add(normal.clone(true));root.add(car);
+          car.add(normal.clone(true));fleet.add(car);
         }
+        const discard = () => disposeScene(fleet);
+        const publish = () => area.parent?.parent ? root.add(fleet) : discard();
+        if (stage) stage(fleet, publish, discard);
+        else publish();
       }).catch(error=>console.warn("[residence] Garage vehicle unavailable",file,error));
     }
   }
@@ -311,9 +317,9 @@ function mountGarage(parent:T.Object3D,m:Materials,software:boolean){
     area.visible=Math.hypot(dx,dz)<(software?67:108);
     root.visible=area.visible&&camera.y<4.3&&Math.hypot(dx,dz)<24;
     pl.visible=root.visible&&camera.y<1.22;
-    const enteringRamp=camera.y<3.3&&camera.z>=ramp.z0-4&&camera.z<=ramp.z1+5
-      &&camera.x>=ramp.x0-4&&camera.x<=ramp.x1+4;
-    if(root.visible&&!requested&&(enteringRamp||camera.y<.50&&dx===0&&dz===0))bringCars();
+    const approachingRamp=camera.y<5&&camera.z>=ramp.z0-12&&camera.z<=ramp.z1+28
+      &&camera.x>=ramp.x0-16&&camera.x<=ramp.x1+16;
+    if(!requested&&(approachingRamp||root.visible&&camera.y<.50&&dx===0&&dz===0))bringCars();
   }};
 }
 
@@ -333,16 +339,18 @@ function mountResidenceDriveMarkings(parent:T.Object3D){
   batch(group,"residence-driveway-crosswalk-safety",mark("#d9d8cc"),crossing);
 }
 
-export function mountResidenceAmenities(parent:T.Object3D,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void) {
-  const pool=mountGroundPool(parent,m,software,register);
-  const garage=mountGarage(parent,m,software);
+export function mountResidenceAmenities(parent:T.Object3D,m:Materials,software:boolean,_plant:PlaceResidencePlant,register:(r:CityRect)=>void,stage?:StageCityAsset) {
+  const pool=mountGroundPool(parent,m,software,register,stage);
+  const garage=mountGarage(parent,m,software,stage);
   mountResidenceDriveMarkings(parent);
   let elapsed=0;
   return { update(dt:number,night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     const {deck}=P;const dx=Math.max(deck.x0-camera.x,0,camera.x-deck.x1);
     const dz=Math.max(deck.z0-camera.z,0,camera.z-deck.z1);
-    pool.root.visible=Math.hypot(dx,dz)<(software?58:112);
-    if(pool.root.visible){elapsed=(elapsed+dt)%1800;pool.update(elapsed,night,Math.hypot(dx,dz),sun,cloud);}
+    const distance=Math.hypot(dx,dz);
+    pool.prefetch(distance);
+    pool.root.visible=distance<(software?58:112);
+    if(pool.root.visible){elapsed=(elapsed+dt)%1800;pool.update(elapsed,night,distance,sun,cloud);}
     garage.update(night,camera);
   }};
 }

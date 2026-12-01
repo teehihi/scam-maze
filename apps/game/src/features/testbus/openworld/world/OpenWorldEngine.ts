@@ -1132,6 +1132,11 @@ export class OpenWorldEngine {
    * HDR composer target, so warming programs against the default framebuffer compiled variants that were never used
    * and every material then linked lazily on first sight (the freezes when turning a corner).
    */
+  public warmStreamedPrograms(object: T.Object3D) {
+    if (this.disposed || this.renderer.getContext().isContextLost()) return;
+    this.compileToMainTarget(() => this.renderer.compile(object, this.camera, this.scene));
+  }
+
   private compileToMainTarget(fn: () => void) {
     const target = this.backdropRT ?? (this.composer ? this.composer.readBuffer : null);
     const prev = this.renderer.getRenderTarget();

@@ -1,3 +1,4 @@
+import type { StageCityAsset } from "./cityAssetReveal";
 import { createResidenceSuiteAssets } from "./cityResidenceSuiteAssets";
 import { mountResidenceAmenities } from "./cityResidenceAmenities";
 import { garageCheckpoint, garageCollision, garageFloorAt } from "./cityResidenceAmenitiesPlan";
@@ -35,13 +36,13 @@ function closestFacing(targets:Target[],feet:T.Vector3,yaw:number,pitch:number) 
   return best;
 }
 
-export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:boolean, register:(r:CityRect)=>void) {
+export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:boolean, register:(r:CityRect)=>void, stage?:StageCityAsset) {
   const root=new T.Group();root.name="saigon-song-xanh-residences";
   parent.add(root);
   const m=residenceMaterials(software);
-  const plants=createResidencePlants(root);
-  const lobby=createResidenceLobby(root);
-  const suiteAssets=createResidenceSuiteAssets(root);
+  const plants=createResidencePlants(root,stage);
+  const lobby=createResidenceLobby(root,stage);
+  const suiteAssets=createResidenceSuiteAssets(root,stage);
   const towers=RESIDENCE_TOWERS.map(spec=>({
     spec, view:mountTower(root,spec,m,software,plants.place,lobby.register,suiteAssets.populate),
     lift:new ResidenceLift(),
@@ -62,7 +63,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
   const park=mountResidencePark(root,software,register);
   const gate=mountResidenceGate(root,parcel,software);
   const pathLights=mountResidenceGround(root,parcel,m,software,register);
-  const amenities=mountResidenceAmenities(root,m,software,plants.place,register);
+  const amenities=mountResidenceAmenities(root,m,software,plants.place,register,stage);
   let gateOpen=false, gateMove=0, gateHold=0;
   const fences: CityRect[] = [
     {x0:parcel.x0+.86,x1:GATE.x-GATE.halfWidth,z0:GATE.z-.09,z1:GATE.z+.09},
@@ -225,11 +226,12 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     },
   };
 
-  return { hooks, dispose(){suiteAssets.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
+  return { hooks, dispose(){suiteAssets.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     park.update(night,camera);
     amenities.update(dt,night,camera,sun,cloud);
     pathLights.update(night);
     plants.update(camera);
+    if (camera.y < 12 && towers.some(({spec}) => Math.hypot(camera.x-spec.x,camera.z-spec.z)<62)) lobby.prefetch();
     lobby.update(camera);
     lobbyPeople.update(dt,camera);
     gate.update(dt,gateOpen,night);
@@ -269,7 +271,10 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
       const cabinTravel=insideThisCab&&(t.lift.mode==="travel"||t.lift.mode==="closing"&&t.lift.door<.06);
       // Prepare the destination while the doors enclose the view so the landing does
       // not compete with input/render when it first comes into view.
-      if(cabinTravel&&t.lift.mode==="travel")t.view.ensureLevel(t.lift.destination.id);
+      if(cabinTravel&&t.lift.mode==="travel") {
+        t.view.ensureLevel(t.lift.destination.id);
+        if(t.lift.destination.id===12||t.lift.destination.id===24) suiteAssets.prefetch();
+      }
       t.view.car.visible=insideThisCab || a<visibleThreshold && Math.abs(camera.y-1.62-cabinY)<4;
       t.view.car.position.y=cabinY;
       t.view.carLeft.position.x=-t.lift.door*1.30;t.view.carRight.position.x=t.lift.door*1.30;
