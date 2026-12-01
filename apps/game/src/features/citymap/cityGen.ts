@@ -16,7 +16,7 @@ import { retireLttRearFrontage } from "./cityLttRearFrontage";
 //     từ chính hình học này — không cộng đại số các hình chữ nhật (lần đầu cộng ra 72% mái trên
 //     khung 47% đi được, vô nghĩa).
 import { planApartmentClearance, surveyApartmentParcel, type CityApartmentClearance } from "./cityApartmentClearance";
-import { AUTHORED_LOT_RESERVATIONS } from "./cityAuthoredSiteBounds";
+import { AUTHORED_LOT_RESERVATIONS, Q10_POCKET_PARK } from "./cityAuthoredSiteBounds";
 import { cityPlan, type CityPlan } from "./cityPlan.ts";
 import { CITY_AVENUE_WIDTH, CITY_MINOR_WIDTH, CITY_RING_WIDTH, CITY_STREET_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_SIDEWALK_M, D32_EAST_WIDTH_M } from "./roadSpec.ts";
 import { VINFAST_LOT } from "./vinfastShowroomSite";
@@ -460,6 +460,9 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   } : undefined;
   const strictRoads=options.urbanStandardization===true;
   const authoredLots = strictRoads && realWorldOn ? AUTHORED_LOT_RESERVATIONS : [];
+  // This landscape layers over walkable park parcels, so protect it from
+  // streets and solid lots but do not exclude the underlying park turf.
+  const pocketPark = strictRoads && realWorldOn ? Q10_POCKET_PARK : undefined;
   const random = rng(seedOverride ?? PLAN.seed);
   const frame: CityRect = PLAN.frame;
   const compression = PLAN.compression;
@@ -972,7 +975,8 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   let rejectedRealWorld = 0;
   let urbanRoadPlan:UrbanStreetPlan|undefined;
   const hitsAuthoredLot = (r:CityRect) => authoredLots.some(site=>overlaps(r,site));
-  const parcelClear=(r:CityRect)=>!urbanRoadPlan?.clearance(r)&&!hitsAuthoredLot(r);
+  const hitsPocketPark = (r: CityRect) => Boolean(pocketPark && overlaps(r, pocketPark));
+  const parcelClear=(r:CityRect)=>!urbanRoadPlan?.clearance(r)&&!hitsAuthoredLot(r)&&!hitsPocketPark(r);
   const fitPlannedFootprint=(b:Omit<CityBuilding,"id">):CityRect|null=>{
     if(!urbanRoadPlan || b.anchor || b.walkable || b.kind==="bridge")return b;
     if(parcelClear(b))return b;
@@ -1308,7 +1312,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     ? surveyApartmentParcel(streets, [...water, ...protectedSolidRects, ...coreReservations], rectIntersectsStreetAsphalt)?.parcel
     : undefined;
   const roadBlockers=[...water,...protectedSolidRects,...(strictRoads&&realWorldOn?REAL_WORLD_RECTS:[]),
-    ...authoredLots,...(apartmentSite?[apartmentSite]:[])];
+    ...authoredLots,...(pocketPark?[pocketPark]:[]),...(apartmentSite?[apartmentSite]:[])];
   const repairedRoadEnds=connectRoadNetwork(streets,roadBlockers,{
     frame,pinnedStarts:new Set([D32_EAST_LINK_ID]),strictClearance:strictRoads,pinnedStreets:strictRoads?authoringRoads:undefined,
   });
