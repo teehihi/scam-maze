@@ -17,16 +17,14 @@ import { ROOM_ANCHOR } from "./boardingHouse";
 import { CURB_HEIGHT } from "../simulation/boarding";
 // The main road, and the market.
 import { CHO_LON_X, CHO_LON_Z, ROAD_MAX, ROAD_MIN } from "./choLon";
+import { BINH_TAY } from "./binhTayMarket";
 import { ROUTE } from "../simulation/transit";
 
 /** The iron gate of khu trọ 462/14, from `boardingHouse.ts` — the street end of the alley. */
 const GATE_X = 13.25;
-/** The market's own frontage lane, west of the stalls (`LANE_X = CHO_LON_X - DEPTH - 1.6`). */
-const DEPTH = 5.6;
-const LANE_X = CHO_LON_X - DEPTH - 1.6;
-/** The market runs this far along the road. */
-const MARKET_Z0 = -104;
-const MARKET_Z1 = -152;
+/** The survey uses the market's east entrance façade, not a fictitious service lane. */
+const MARKET_Z0 = BINH_TAY.z1;
+const MARKET_Z1 = BINH_TAY.z0;
 
 describe("the route from the boarding house to the market", () => {
   it("starts upstairs in room 6.07, two storeys above the courtyard", () => {
@@ -57,13 +55,13 @@ describe("the route from the boarding house to the market", () => {
     expect(width).toBeCloseTo(12.32, 1);
     // The market is on the far (west) side, past the lane in front of it.
     expect(CHO_LON_X).toBeLessThan(ROAD_MIN);
-    expect(LANE_X).toBeLessThan(ROAD_MIN);
+    expect(BINH_TAY.x1).toBeLessThan(ROAD_MIN);
   });
 
   it("is a walk, not a drive: under 200 m end to end", () => {
     const alley = Math.abs(GATE_X - ROAD_MAX);
     const alongRoad = Math.abs(MARKET_Z0 - ROOM_ANCHOR.z);
-    const crossing = Math.abs(ROAD_MAX - ROAD_MIN) + Math.abs(LANE_X - ROAD_MIN);
+    const crossing = Math.abs(ROAD_MAX - ROAD_MIN) + Math.abs(BINH_TAY.x1 - ROAD_MIN);
     const total = alley + alongRoad + crossing;
     expect(total).toBeGreaterThan(100);
     expect(total).toBeLessThan(200);
@@ -141,7 +139,7 @@ describe("getting off the bus outside the market", () => {
     // 16.76 m of kerb, footway, two lanes and a median — and the passenger crosses all of it.
     // The market's own edge, not its centre: `CHO_LON_X` is the centre line of the block, and the
     // forecourt column line stands 1.4 m east of it at FRONT_X + 1.4.
-    const marketEdge = CHO_LON_X + 1.4;
+    const marketEdge = BINH_TAY.x1;
     const toMarketEdge = Math.abs(ROUTE.curbX - marketEdge);
     expect(toMarketEdge).toBeGreaterThan(15);
     expect(toMarketEdge).toBeLessThan(18);
@@ -152,6 +150,6 @@ describe("getting off the bus outside the market", () => {
   it("no longer pretends a bus can shorten that crossing by changing lanes", () => {
     // The -12.2 version I wrote made the walk 6.9 m and looked marvellous in a frame. It also put
     // the bus in the opposing lane. Distance is not an optimisation target here.
-    expect(Math.abs(ROUTE.curbX - (CHO_LON_X + 1.4))).toBeGreaterThan(10);
+    expect(Math.abs(ROUTE.curbX - BINH_TAY.x1)).toBeGreaterThan(10);
   });
 });

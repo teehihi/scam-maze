@@ -37,6 +37,10 @@ export interface GlbMastArmSignalOptions {
  */
 export const LENS_PUSH = 0.05;
 
+// Correct the oversized scan around its road-aligned origin. Scale only the
+// upright, not the arm span or the overhead heads positioned by the lane graph.
+const MAST_XZ_SCALE = .64;
+const MAST_Y_SCALE = 6.2 / 6.6;
 const PANEL_SIZE = { w: 0.32, h: 0.34 };
 /** Share of the countdown face the digit panel fills. */
 const PANEL_FILL = 0.92;
@@ -111,6 +115,8 @@ export function createGlbMastArmSignal(template: TrafficSignalTemplate, opts: Gl
   group.name = "MastArmSignalGlb";
 
   const pole = node(template, SIGNAL_NODES.pole).clone(true);
+  pole.scale.set(pole.scale.x*MAST_XZ_SCALE,pole.scale.y*MAST_Y_SCALE,pole.scale.z*MAST_XZ_SCALE);
+  pole.position.set(pole.position.x*MAST_XZ_SCALE,pole.position.y*MAST_Y_SCALE,pole.position.z*MAST_XZ_SCALE);
   group.add(pole);
 
   // The native arm is a straight pipe starting on the pole axis: stretch it along X to the graph's arm length.
@@ -125,6 +131,8 @@ export function createGlbMastArmSignal(template: TrafficSignalTemplate, opts: Gl
   const countdownPanels: T.Mesh[] = [];
 
   const lower = node(template, SIGNAL_NODES.headLow).clone(true);
+  lower.position.x *= .80;
+  lower.position.z *= .80;
   assignLamps(lower, SIGNAL_NODES.headLow, lamps);
   group.add(lower);
   heads.push(lower);

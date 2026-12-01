@@ -2,10 +2,10 @@ import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import type { CityRect } from "./cityGen";
 
-const BANK_MESH = /^residence-(facade-|architecture-batch|park-asset-|pool-perimeter-natural-beds|pool-real-lamp-|pool-limestone-deck|pool-coping|pool-umbrella-)/;
+const BANK_MESH = /^residence-(facade-|architecture-batch|park-asset-|pool-perimeter-natural-beds|pool-real-lamp-|pool-limestone-deck|pool-coping|pool-sun-shelf-coping|pool-umbrella|pool-palm|pool-island-)/;
 const period = 1000 / 9;
 
-type Surface = T.Mesh<T.PlaneGeometry, T.ShaderMaterial>;
+type Surface = T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
 
 export function isPoolReflectionView(bounds: CityRect, view: T.Vector3, surfaceY: number) {
   return view.y > surfaceY + .06 && view.y < surfaceY + 12 &&

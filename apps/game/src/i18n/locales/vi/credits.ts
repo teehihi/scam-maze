@@ -18,6 +18,9 @@ const credits: LocaleShape<typeof en> = {
     project: { category: "Thiết kế trò chơi, cốt truyện & kỹ thuật" },
   },
   items: {
+    binhTayVegetables: { notes: "Tách hai cụm rau, chỉnh kích thước theo sạp và nén GLB bằng Meshopt, texture bằng WebP." },
+    binhTayMeatStall: { notes: "Tách một sạp thịt, chỉnh kích thước theo gian hàng và nén GLB bằng Meshopt, texture bằng WebP." },
+    binhTayWardrobeRack: { notes: "Tách một giá treo đồ, chỉnh kích thước theo sạp vải và nén GLB bằng Meshopt, texture bằng WebP." },
     menuStreetScene: {
       notes:
         "Con phố khu dân cư Việt Nam chi tiết bằng 3D với nhà phố, đường chân trời Sài Gòn (Landmark 81, Bitexco), xe bánh mì, xe điện và người đi bộ địa phương.",

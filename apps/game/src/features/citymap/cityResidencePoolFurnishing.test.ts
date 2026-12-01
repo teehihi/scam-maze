@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { POOL_POSTS, POOL_WALK } from "./cityResidenceAccess";
-import { RESIDENCE_POOL, RESIDENCE_POOL_SOLIDS } from "./cityResidenceAmenitiesPlan";
+import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, RESIDENCE_POOL_SOLIDS } from "./cityResidenceAmenitiesPlan";
 import { RESIDENCE_POOL_FURNITURE, poolFurnitureBounds } from "./cityResidencePoolFurnishing";
 import type { CityRect } from "./cityGen";
 
@@ -10,7 +10,7 @@ const intersects = (a:CityRect,b:CityRect) =>
 describe("Sông Xanh pool furnishing", () => {
   it("keeps the modeled props on the deck without overlapping the basins or one another",()=>{
     const {deck} = RESIDENCE_POOL;
-    const bounds = RESIDENCE_POOL_FURNITURE.map(poolFurnitureBounds);
+    const bounds = RESIDENCE_POOL_FURNITURE.filter(p=>p.kind!=="palm").map(poolFurnitureBounds);
     for (const [i,b] of bounds.entries()){
       expect(b.x0).toBeGreaterThanOrEqual(deck.x0);
       expect(b.x1).toBeLessThanOrEqual(deck.x1);
@@ -33,6 +33,20 @@ describe("Sông Xanh pool furnishing", () => {
     }
   });
 
+  it("plants one stocky date palm on each distinct circular island",()=>{
+    const palms=RESIDENCE_POOL_FURNITURE.filter(piece=>piece.kind==="palm");
+    expect(palms).toHaveLength(2);
+    for(const [index,plant] of RESIDENCE_POOL_ISLANDS.entries()){
+      expect(plant.copingY).toBeGreaterThan(plant.soilY);
+      expect(plant.radius*2).toBeGreaterThan(3);
+      expect(plant.radius*2).toBeLessThan(3.5);
+      const b=poolFurnitureBounds(palms[index]);
+      for(const x of [b.x0,b.x1])for(const z of [b.z0,b.z1])
+        expect(Math.hypot(x-plant.x,z-plant.z)).toBeLessThan(plant.radius-.14);
+    }
+    expect(RESIDENCE_POOL_FURNITURE.filter(piece=>piece.kind==="umbrella")).toHaveLength(3);
+  });
+
   it("uses eight 1.9 m loungers and four planter styles",()=>{
     const loungers = RESIDENCE_POOL_FURNITURE.filter(({kind})=>kind==="lounger");
     expect(loungers).toHaveLength(8);
@@ -41,6 +55,6 @@ describe("Sông Xanh pool furnishing", () => {
       expect(b.x1-b.x0).toBeCloseTo(1.9);
       expect(b.z1-b.z0).toBeCloseTo(.72);
     }
-    expect(new Set(RESIDENCE_POOL_FURNITURE.filter(({kind})=>kind!=="lounger").map(({kind})=>kind)).size).toBe(4);
+    expect(new Set(RESIDENCE_POOL_FURNITURE.filter(({kind})=>["planter","monstera","snake","aspidistra"].includes(kind)).map(({kind})=>kind)).size).toBe(4);
   });
 });

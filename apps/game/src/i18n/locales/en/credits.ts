@@ -20,6 +20,9 @@ const credits = {
     project: { category: "Game Design, Narrative & Engineering" },
   },
   items: {
+    binhTayVegetables: { notes: "Two arrangements separated, scaled to fit the stalls, and compressed to Meshopt GLB and WebP." },
+    binhTayMeatStall: { notes: "One stall isolated, scaled to its bay, and compressed to Meshopt GLB and WebP." },
+    binhTayWardrobeRack: { notes: "One rack isolated, fitted to a textile stall, and compressed to Meshopt GLB and WebP." },
     menuStreetScene: {
       notes:
         "Detailed 3D Vietnamese neighborhood street with shophouses ('nhà phố'), Saigon skyline (Landmark 81, Bitexco), Bánh Mì street carts, electric vehicles, and local pedestrians.",

@@ -3,7 +3,7 @@ import { generateCity, type City, type CityRect, type CityStreet } from "./cityG
 import { buildCitySurface } from "./citySurface";
 import { buildCityMesh } from "./cityMesh";
 import { extendTrafficGraph } from "./cityTraffic";
-import { buildStreetSignPole, layoutStreetNameSigns, streetSignName } from "./cityStreetNameSigns";
+import { buildStreetSignPole, layoutAuthoredStreetNameSigns, layoutStreetNameSigns, streetSignName } from "./cityStreetNameSigns";
 import { D32_PED_CROSSING_ID } from "./roadSpec";
 import { SaigonRoadGraph } from "../testbus/openworld/traffic/roadGraph";
 
@@ -45,15 +45,18 @@ describe("Saigon corner street signs", () => {
     }
   });
 
-  it("uses one pole carrying both road names, behind the curb and above neither asphalt reservation", () => {
+  it("covers all four corners with two plates per pole, in the curbside furnishing strip and off reserved asphalt", () => {
     const { graph,surface } = makeCorner();
     const [s,...others] = layoutStreetNameSigns(graph,["sign-qa","sign-qa-right","sign-qa-up"],surface);
-    expect(others).toEqual([]);
+    expect(others).toHaveLength(3);
+    expect(others[0].x).toBeLessThan(510);
+    expect(others[0].z).toBeLessThan(-260);
+    expect(new Set([s,...others].map(p=>`${Math.sign(p.x-510)}:${Math.sign(p.z+260)}`)).size).toBe(4);
     expect(s.blades).toEqual([
       {name:"3/2",axis:"ew",direction:1},
       {name:"NGUYỄN THỊ MINH KHAI",axis:"ns",direction:1},
     ]);
-    expect(s.x - graph.intersections.get("sign-qa")!.center.x - 3.6).toBeGreaterThan(1.1);
+    expect(s.x - graph.intersections.get("sign-qa")!.center.x - 3.6).toBeCloseTo(.85,5);
     expect(surface.onSidewalkFootprint(s.footprint)).toBe(true);
     expect(surface.intersectsReservation(s.footprint)).toBe(false);
   });
@@ -85,7 +88,7 @@ describe("Saigon corner street signs", () => {
       expect(g.boundingBox!.min.y).toBeCloseTo(top,5);
       expect(g.boundingBox!.max.y-top).toBeGreaterThan(.35);
       expect((g.boundingBox!.min.x+g.boundingBox!.max.x)/2).toBeCloseTo(25,5);
-      expect(g.boundingBox!.max.x-g.boundingBox!.min.x).toBeCloseTo(.09,5);
+      expect(g.boundingBox!.max.x-g.boundingBox!.min.x).toBeCloseTo(.10,5);
       const uv = g.attributes.uv;
       const vertical = Array.from({ length:uv.count },(_,n)=>uv.getY(n));
       expect(Math.min(...vertical)).toBeCloseTo(textureBoundary,5);
@@ -98,8 +101,38 @@ describe("Saigon corner street signs", () => {
       top=g.boundingBox!.max.y;
       g.dispose();
     }
-    const upperPlateTop = .159+2.76+.39/2;
+    const upperPlateTop = .159+2.86+.40/2;
     expect(top-upperPlateTop).toBeCloseTo(.015,5);
+  });
+
+  it("adds each named authored corner without adding a midblock or turnaround sign",()=>{
+    const graph=new SaigonRoadGraph();
+    const ordered=[...graph.intersections.values()].filter(j=>!j.midblockPedOnly&&!j.id.startsWith("END_"));
+    const signs=layoutAuthoredStreetNameSigns(graph,()=>true,[]);
+    expect(signs).toHaveLength(12);
+    expect([...new Set(signs.map(s=>s.junctionId))].sort()).toEqual(ordered.map(j=>j.id).sort());
+    expect([...new Map(signs.map(s=>[s.junctionId,s])).values()].map(s=>s.blades.map(b=>b.name))).toEqual([
+      ["3/2","LÝ THÁI TỔ"],["ĐIỆN BIÊN PHỦ","LÝ THÁI TỔ"],
+      ["3/2","HẢI TRIỀU"],["ĐIỆN BIÊN PHỦ","HẢI TRIỀU"],["VINHOMES CENTRAL PARK","VEN SÔNG SÀI GÒN"],
+    ]);
+    const centerCurbs=[-82,-70,-153,-141,-82,-82,-153,-141,-153,-141,-300,-312];
+    const bitexco=signs.filter(s=>s.junctionId==="J_HT_DBP");
+    expect(new Set(bitexco.map(p=>`${Math.sign(p.x-56)}:${Math.sign(p.z+147)}`)).size).toBe(4);
+    signs.forEach((sign,i)=>{
+      expect(Math.abs(sign.z-centerCurbs[i])).toBeGreaterThanOrEqual(.84);
+      expect(Math.abs(sign.z-centerCurbs[i])).toBeLessThanOrEqual(1.5);
+    });
+    expect(signs.filter(s=>s.junctionId==="J_LTT_32"&&s.z>-76)[0].x).toBeLessThan(6.8);
+    for(const sign of signs)for(const {a,b,halfWidth} of graph.crosswalks.values()){
+      const dx=b.x-a.x,dz=b.z-a.z;
+      const t=Math.max(0,Math.min(1,((sign.x-a.x)*dx+(sign.z-a.z)*dz)/(dx*dx+dz*dz)));
+      expect(Math.hypot(sign.x-a.x-t*dx,sign.z-a.z-t*dz)).toBeGreaterThanOrEqual(halfWidth+.65);
+    }
+    const blocked=signs[0].footprint;
+    const fallbacks=layoutAuthoredStreetNameSigns(graph,()=>true,[blocked]);
+    expect(fallbacks).toHaveLength(signs.length);
+    expect(overlaps(fallbacks[0].footprint,blocked)).toBe(false);
+    expect(layoutAuthoredStreetNameSigns(graph,()=>false,[]).map(s=>s.junctionId)).toEqual(["J_LTT_32"]);
   });
 
   it("places a useful number on the production city graph without asphalt, park or building overlap", () => {
@@ -118,7 +151,11 @@ describe("Saigon corner street signs", () => {
         .map(s=>({id:s.junctionId,x:s.x,z:s.z,roads:s.blades.map(b=>b.name)})));
     }
     expect(signs.length).toBeGreaterThan(25);
-    expect(new Set(signs.map(s=>s.junctionId)).size).toBe(signs.length);
+    const coverage = new Map<string,number>();
+    for(const {junctionId} of signs)coverage.set(junctionId,(coverage.get(junctionId)??0)+1);
+    expect(coverage.size).toBeGreaterThanOrEqual(39);
+    expect([...coverage.values()].filter(n=>n>=2).length).toBeGreaterThan(15);
+    expect(Math.max(...coverage.values())).toBe(4);
     expect(signs.some(s=>s.junctionId===D32_PED_CROSSING_ID)).toBe(false);
     for (const s of signs) {
       expect(surface.onSidewalkFootprint(s.footprint),s.junctionId).toBe(true);

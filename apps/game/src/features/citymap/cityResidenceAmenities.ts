@@ -5,12 +5,14 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import type { CityRect } from "./cityGen";
-import { garageRampY, RESIDENCE_GARAGE as G, RESIDENCE_GARAGE_CARS, RESIDENCE_POOL as P, RESIDENCE_POOL_SOLIDS } from "./cityResidenceAmenitiesPlan";
-import { residenceRectOutsideHole } from "./cityResidencePlan";
+import { garageRampY, RESIDENCE_GARAGE as G, RESIDENCE_GARAGE_CARS, RESIDENCE_POOL as P, RESIDENCE_POOL_ENTRY as ENTRY, RESIDENCE_POOL_SOLIDS } from "./cityResidenceAmenitiesPlan";
 import { VEHICLES } from "./cityShowroom";
 import { GARAGE_STRIP_COLUMNS, GARAGE_STRIP_ROWS, garageFinishes } from "./cityResidenceGarageMaterials";
 import { residenceSign, type residenceMaterials } from "./cityResidenceVisual";
 import type { PlaceResidencePlant } from "./cityResidencePlants";
+import { growPoolOutline, poolEntryStairs, poolGroundGeometry, poolOutlineShape, poolWestOpenRing } from "./cityResidencePoolShape";
+import { mountPoolSplash } from "./cityResidencePoolSplash";
+import { mountPoolIslands } from "./cityResidencePoolIslands";
 import { mountResidencePoolWater } from "./cityResidencePoolWater";
 import { mountResidencePoolFurnishing } from "./cityResidencePoolFurnishing";
 
@@ -59,45 +61,60 @@ function steelLadder(root:T.Object3D,x:number,z:number,m:T.Material,yaw=0){
 function mountGroundPool(parent:T.Object3D,m:Materials,software:boolean,register:(r:CityRect)=>void){
   const root=new T.Group();root.name="residence-malibu-ground-pools";parent.add(root);
   const {deck,main,kids}=P;
-  const shell=m.lobbyWalk.clone();shell.color.set("#d8c4a1");
-  shell.envMapIntensity=.35;shell.roughness=.49;shell.clearcoat=.12;
-  const paver=m.mortar.clone();paver.color.set("#c9bba5");paver.roughness=.84;
+  const shell=m.lobbyWalk.clone();shell.color.set("#f0e9da");
+  shell.envMapIntensity=.29;shell.roughness=.71;shell.clearcoat=.07;
+  const paver=m.mortar.clone();paver.color.set("#cfcebe");paver.roughness=.84;
   const updatePoolPosts=mountPoolApproachLights(root,paver,software,register);
   mountPoolWalk(root,paver,shell);
-  // The deck is one continuous textured slab with real openings at each coping.
-  for(const r of residenceRectOutsideHole(deck,main).flatMap(a=>residenceRectOutsideHole(a,kids)))
-    flat(root,"residence-pool-limestone-deck",r,.19,paver,5.7).receiveShadow=!software;
-  const fascia=m.lobbyDarkMarble.clone();fascia.color.set("#72979a");fascia.roughness=.48;fascia.clearcoat=.15;
+  const deckShape=poolOutlineShape({...deck,radius:0},[main]);
+  const terrace=new T.Mesh(poolGroundGeometry(deckShape,5.7),paver);
+  terrace.position.y=.19;terrace.name="residence-pool-limestone-deck";
+  terrace.receiveShadow=!software;root.add(terrace);
+  const fascia=m.lobbyDarkMarble.clone();fascia.color.set("#91ada6");fascia.roughness=.59;fascia.clearcoat=.08;
   const updateWater=mountResidencePoolWater(root,[main,kids],software);
   const ladderSteel=new T.MeshStandardMaterial({color:"#c5cdd0",metalness:.68,roughness:.28,envMapIntensity:.85});
-  const edging:Piece[]=[],wall:Piece[]=[],grates:Piece[]=[];
-  for(const [i,r] of [main,kids].entries()){
-    const [x,z]=center(r),w=r.x1-r.x0,d=r.z1-r.z0;
-    const rim=.31;
-    for(const side of [-1,1]){
-      edging.push([x+side*(w+rim)/2,.203,z,rim,.085,d], [x,.203,z+side*(d+rim)/2,w+rim*2,.085,rim]);
-      wall.push([x+side*(w-.04)/2,.107,z,.05,.16,d],[x,.107,z+side*(d-.04)/2,w,.16,.05]);
-      grates.push([x+side*(w/2+.38),.201,z,.062,.012,d+.60]);
+  const ring=(r:typeof main,outer:number,inner:number,h:number,y:number,bevel=0)=>{
+    const o=growPoolOutline(r,outer),i=growPoolOutline(r,inner);
+    const profile=poolWestOpenRing(o,i,ENTRY.z-ENTRY.halfWidth,ENTRY.z+ENTRY.halfWidth);
+    const g=new T.ExtrudeGeometry(profile,{
+      depth:h,bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2,curveSegments:7,
+    }).rotateX(-Math.PI/2).translate(0,y,0);
+    // Pale finish keeps a physical scale on the horizontal coping.
+    const pos=g.getAttribute("position"),uv=g.getAttribute("uv"),normal=g.getAttribute("normal");
+    for(let i=0;i<uv.count;i++){
+      const vertical=Math.abs(normal.getY(i))<.7;
+      uv.setXY(i,(vertical?(Math.abs(normal.getX(i))>.55?pos.getZ(i):pos.getX(i)):pos.getX(i))*.61,
+        (vertical?pos.getY(i):pos.getZ(i))*.61);
     }
-    steelLadder(root,r.x1+.32,i===0?64:73.8,ladderSteel,-Math.PI/2);
+    return g;
+  };
+  const rims=[
+    ring(main,.238,.002,.23,.18,.017),
+    ring(main,.275,-.021,.074,.377,.024),
+  ];
+  const walls=[ring(main,.003,-.035,.338,.035)];
+  const shelfRim=[ring(kids,.235,-.018,.169,.193,.018)];
+  const grates=[poolGroundGeometry(poolWestOpenRing(growPoolOutline(main,.402),growPoolOutline(main,.349),
+    ENTRY.z-ENTRY.halfWidth,ENTRY.z+ENTRY.halfWidth)).translate(0,.201,0)];
+  for(const [geometries,name,material] of [
+    [rims,"residence-pool-coping",shell],[walls,"residence-pool-ceramic-edge",fascia],
+    [shelfRim,"residence-pool-sun-shelf-coping",shell],[grates,"residence-pool-overflow-drain",m.dark],
+  ] as const){
+    const geometry=mergeGeometries(geometries);
+    geometries.forEach(g=>g.dispose());
+    if(geometry){const edge=new T.Mesh(geometry,material);edge.name=name;edge.receiveShadow=!software;root.add(edge);}
   }
-  batch(root,"residence-pool-coping",shell,edging);
-  batch(root,"residence-pool-ceramic-edge",fascia,wall);
-  batch(root,"residence-pool-overflow-drain",m.dark,grates);
-  // Entry steps are seen under the top landing; contrasting risers and stainless rails.
-  const steps:Piece[]=Array.from({length:4},(_,i)=>[236.4,.156+i*.016,42.25-i*.22,2.52,.038,.27]);
-  batch(root,"residence-pool-entry-steps",shell,steps);
-  const shadePosts:Piece[]=[];
-  const updateFurnishing=mountResidencePoolFurnishing(root,register);
-  const umbrellas=new T.ConeGeometry(1,1,9,1,true);
-  const umbrellasMat=m.linen.clone();umbrellasMat.side=T.DoubleSide;umbrellasMat.color.set("#e2c290");
-  for(const z of [45.2,53.85,62.45])shadePosts.push([246.6,1.28,z,.066,2.24,.066]);
-  batch(root,"residence-pool-umbrella-posts",m.bronze,shadePosts,new T.CylinderGeometry(.5,.5,1,8));
-  batch(root,"residence-pool-umbrella-canvas",umbrellasMat,[45.2,53.85,62.45].map(z=>[246.6,2.52,z,1.75,.46,1.75]),umbrellas);
+  const stepTrim=fascia.clone();stepTrim.color.set("#688e88");stepTrim.roughness=.66;
+  const entry=new T.Mesh(poolEntryStairs(main,kids,ENTRY),[paver,stepTrim]);
+  entry.name="residence-pool-shelf-entry";entry.receiveShadow=!software;root.add(entry);
+  steelLadder(root,242.68,61.87,ladderSteel,-Math.PI/2);
+  mountPoolIslands(root,shell,software);
+  const updateSplash=mountPoolSplash(root,software);
+  const updateFurnishing=mountResidencePoolFurnishing(root,register,software);
   sign(root,"HỒ BƠI  ·  SÔNG XANH",237.1,1.30,40.6,4.35,.50,0);
   batch(root,"residence-pool-plinth",shell,[[237.1,.66,40.87,4.66,1.32,.33]]);
   for(const s of RESIDENCE_POOL_SOLIDS)register(s);
-  return {root,update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);updatePoolPosts(dark);updateFurnishing(distance);}};
+  return {root,update(t:number,dark:number,distance:number,sun?:T.Vector3,cloud?:number){updateWater(t,dark,sun,cloud);updatePoolPosts(dark);updateSplash(t,dark,distance);updateFurnishing(distance);}};
 }
 
 function mountGarage(parent:T.Object3D,m:Materials,software:boolean){

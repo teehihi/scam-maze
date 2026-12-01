@@ -3,6 +3,9 @@ export type CreditGroupId = "environments" | "vehicles" | "music" | "audio" | "p
 
 /** Stable IDs used for translation keys (`credits:items.<id>.notes`). */
 export type CreditItemId =
+  | "binhTayMeatStall"
+  | "binhTayVegetables"
+  | "binhTayWardrobeRack"
   | "menuStreetScene"
   | "lowPolyCity"
   | "lowPolyCityGameReady"
@@ -46,6 +49,27 @@ export const GAME_CREDITS: CreditGroup[] = [
     id: "environments",
     category: "3D World Environments & Architecture",
     items: [
+      {
+        id: "binhTayVegetables", name: "Vietnamese Vegetable Market",
+        creator: "Khoa Nguyen (@ngdkh)",
+        sourceUrl: "https://sketchfab.com/3d-models/vietnamese-vegetable-market-a3c935d758624c8f866bc27776f86712",
+        license: "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        notes: "Two arrangements separated, scaled to fit the stalls, and compressed to Meshopt GLB and WebP. License: https://creativecommons.org/licenses/by/4.0/.",
+      },
+      {
+        id: "binhTayMeatStall", name: "Vietnamese Meat Market stall",
+        creator: "Khoa Nguyen (@ngdkh)",
+        sourceUrl: "https://sketchfab.com/3d-models/vietnamese-meat-market-stall-0cd04f3c727347d9899b52b9b88be871",
+        license: "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        notes: "One stall isolated, scaled to its bay, and compressed to Meshopt GLB and WebP.",
+      },
+      {
+        id: "binhTayWardrobeRack", name: "Wardrobe Rack",
+        creator: "Khoa Nguyen (@ngdkh)",
+        sourceUrl: "https://sketchfab.com/3d-models/wardrobe-rack-6cf5500314b34485b88e72d9a53b4855",
+        license: "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        notes: "One rack isolated, fitted to a textile stall, and compressed to Meshopt GLB and WebP. License: https://creativecommons.org/licenses/by/4.0/.",
+      },
       {
         id: "menuStreetScene",
         name: "Unity-Authored Vietnamese Urban Street Scene (MenuBG.glb)",
