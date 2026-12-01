@@ -25,7 +25,7 @@ it("streams one looping track, restores volume on the same source and stops clea
   music.update(0, false, false);
   expect(ctx.createMediaElementSource).not.toHaveBeenCalled();
   music.update(1, false, false);
-  expect(track).toMatchObject({ loop: true, src: "/assets/audio/menu_music.mp3" });
+  expect(track).toMatchObject({ loop: true, src: "/assets/audio/soundtrack/trick-or-trust.mp3" });
   expect(level.connect).toHaveBeenCalledWith(out);
   await Promise.resolve(); await Promise.resolve();
   window.dispatchEvent(new Event("pointerdown"));
@@ -53,11 +53,11 @@ it("previews, switches and turns off without allocating a second audio source or
   music.setStation("off");
   music.update(.5, true, false);
   expect(ctx.createMediaElementSource).not.toHaveBeenCalled();
-  music.setStation("riverside");
-  expect(track.src).toContain("riverside.mp3");
+  music.setStation("blueHours");
+  expect(track.src).toContain("blue-hours.mp3");
   expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(.0288, 1, .9);
-  music.setStation("nightDrive");
-  expect(track.src).toContain("night-drive.mp3");
+  music.setStation("welcomeToScammaze");
+  expect(track.src).toContain("welcome-to-the-scammaze.mp3");
   expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(.0288, 1, .9);
   expect(track.play).toHaveBeenCalledTimes(2);
   expect(ctx.createMediaElementSource).toHaveBeenCalledOnce();
@@ -65,5 +65,40 @@ it("previews, switches and turns off without allocating a second audio source or
   expect(track.removeAttribute).toHaveBeenCalledWith("src");
   music.resume();
   expect(track.play).toHaveBeenCalledTimes(2);
+  music.dispose();
+});
+
+it("plays the chase cue independently of radio selection and resumes the same song position", () => {
+  const track = { src: "", currentTime: 0, paused: true, play: vi.fn().mockResolvedValue(undefined),
+    pause: vi.fn(), load: vi.fn(), removeAttribute: vi.fn() };
+  vi.stubGlobal("Audio", class { constructor() { return track; } });
+  const level = { gain: { value: 0, setTargetAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() };
+  const element = { connect: vi.fn(() => level), disconnect: vi.fn() };
+  const ctx = { currentTime: 1, createGain: () => level, createMediaElementSource: vi.fn(() => element) };
+  const music = new BackgroundMusic(ctx as unknown as AudioContext, {} as AudioNode);
+  music.setStation("blueHours");
+  music.update(1, false, false);
+  track.currentTime = 31;
+  music.setChase(true);
+  expect(track.src).toContain("running-from-sth.mp3");
+  const plays = track.play.mock.calls.length;
+  music.setChase(true);
+  expect(track.play).toHaveBeenCalledTimes(plays);
+  music.update(0, false, false);
+  expect(track.pause).toHaveBeenCalled();
+  track.currentTime = 7;
+  music.setChase(false);
+  expect(track.src).toContain("blue-hours.mp3");
+  expect(track.currentTime).toBe(31);
+  expect(track.play).toHaveBeenCalledTimes(plays);
+  music.update(1, false, false);
+  expect(track.play).toHaveBeenCalledTimes(plays + 1);
+
+  music.setStation("off");
+  music.setChase(true);
+  expect(track.src).toContain("running-from-sth.mp3");
+  music.setChase(false);
+  expect(track.removeAttribute).toHaveBeenCalledWith("src");
+  expect(ctx.createMediaElementSource).toHaveBeenCalledOnce();
   music.dispose();
 });

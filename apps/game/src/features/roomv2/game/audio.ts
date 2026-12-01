@@ -84,6 +84,7 @@ export class AudioEngine {
   private rainFilter?: BiquadFilterNode;
   private music?: BackgroundMusic;
   private musicVolume = 0;
+  private chaseMusic = false;
   private station: RadioStation = DEFAULT_RADIO_STATION;
   timers: number[] = [];
 
@@ -149,6 +150,7 @@ export class AudioEngine {
     const out = this.listener.getInput();
     this.music = new BackgroundMusic(this.ctx, out);
     this.music.setStation(this.station);
+    this.music.setChase(this.chaseMusic);
     this.cityDuck = this.gain(1);
     this.cityDuck.connect(out);
 
@@ -374,6 +376,10 @@ export class AudioEngine {
   setBackgroundMusicStation(station: RadioStation) {
     this.station = station;
     this.music?.setStation(station);
+  }
+  setChaseMusic(active: boolean) {
+    this.chaseMusic = active;
+    this.music?.setChase(active);
   }
   setBackgroundMusicVolume(volume: number) {
     this.musicVolume = volume;

@@ -1,44 +1,22 @@
-import type englishRadio from "../../../i18n/locales/en/chapter1/radio";
+const audio = `${import.meta.env.BASE_URL}assets/audio/soundtrack/`;
 
-const audio = `${import.meta.env.BASE_URL}assets/audio/`;
+export const DOG_CHASE_CUE = `${audio}running-from-sth.mp3`;
 
-/** Temporary recordings and covers can be replaced independently when the final playlist arrives.
- * Store named credits verbatim and localize only the generic or demo labels. */
-type RadioLocaleKey = "radio.synthPerformance" | `radio.tracks.${keyof typeof englishRadio.radio.tracks}`;
-export type RadioLabel = string | { readonly key: RadioLocaleKey };
+function radioTrack<Id extends string>(id: Id, title: string, file: string, author: string, performer: string | null = null) {
+  return { id, title, src: `${audio}${file}.mp3`, cover: `${audio}${file}.webp`, author, performer };
+}
+
+/** Credits are authored names, shared by both localizations. */
 export const RADIO_STATIONS = [
-  {
-    id: "afterRain",
-    title: { key: "radio.tracks.afterRain" },
-    src: `${audio}menu_music.mp3`,
-    cover: new URL("./radio/covers/after-rain.svg", import.meta.url).href,
-    author: null,
-    performer: null,
-    temporary: false,
-  },
-  {
-    id: "nightDrive",
-    title: { key: "radio.tracks.nightDrive" },
-    src: new URL("./radio/night-drive.mp3", import.meta.url).href,
-    cover: new URL("./radio/covers/night-drive.svg", import.meta.url).href,
-    author: "SCAMMAZE",
-    performer: { key: "radio.synthPerformance" },
-    temporary: true,
-  },
-  {
-    id: "riverside",
-    title: { key: "radio.tracks.riverside" },
-    src: new URL("./radio/riverside.mp3", import.meta.url).href,
-    cover: new URL("./radio/covers/riverside.svg", import.meta.url).href,
-    author: "SCAMMAZE",
-    performer: { key: "radio.synthPerformance" },
-    temporary: true,
-  },
+  radioTrack("trickOrTrust", "Trick or Trust", "trick-or-trust", "Men Le"),
+  radioTrack("welcomeToScammaze", "Welcome to the SCAMMAZE", "welcome-to-the-scammaze", "Men Le"),
+  radioTrack("blueHours", "Blue Hours", "blue-hours", "Men Le"),
+  radioTrack("nuocHoa", "Nước Hoa", "nuoc-hoa", "Nart, Diizy, Lay", "Nart, Diizy, Lay, Kiper T"),
 ] as const;
 
 export type RadioTrack = typeof RADIO_STATIONS[number];
 export type RadioStation = RadioTrack["id"] | "off";
-export const DEFAULT_RADIO_STATION: RadioTrack["id"] = "afterRain";
+export const DEFAULT_RADIO_STATION: RadioTrack["id"] = "trickOrTrust";
 const STORAGE_KEY = "scammaze-radio-station";
 
 export function radioStationFromStorage(): RadioStation {

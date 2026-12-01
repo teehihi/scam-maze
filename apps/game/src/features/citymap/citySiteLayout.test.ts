@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AUTHORED_LOT_RESERVATIONS, SAIGON_GROVE_PLAZA } from "./cityAuthoredSiteBounds";
+import { AUTHORED_LOT_RESERVATIONS, Q10_POCKET_PARK, SAIGON_GROVE_PLAZA } from "./cityAuthoredSiteBounds";
 import { clearanceOverlaps, surveyApartmentParcel } from "./cityApartmentClearance";
 import { generateCity, rectIntersectsStreetAsphalt, type City, type CityRect } from "./cityGen";
 import { buildCitySurface, type CitySurface, type SurfacePoint } from "./citySurface";
+import { buildSaigonLayout } from "./cityLayoutData";
+import { buildQ10PocketPark } from "./cityPocketPark";
 import { REAL_WORLD_RECTS, REAL_WORLD_TOWERS } from "./realWorldFootprint";
 import { D32_EAST_LINK_ID } from "./roadSpec";
 
@@ -18,10 +20,7 @@ describe("map planning respects actual rendered street surfaces and authored par
   let city: City;
   let surface: CitySurface;
   beforeAll(() => {
-    city = generateCity(undefined, {
-      realWorld: true, apartmentClearance: true, reserveVinfastShowroom: true,
-      urbanStandardization: true, lttSouthSetback: true,
-    });
+    city = buildSaigonLayout([]);
     surface = buildCitySurface(city);
   }, 30000);
 
@@ -41,6 +40,24 @@ describe("map planning respects actual rendered street surfaces and authored par
       expect(city.buildings.some(b => clearanceOverlaps(site, b))).toBe(false);
       expect(pavedArea(site)).toBeLessThan(.001);
     }
+  });
+
+  it("keeps the original Q10 park across from the showroom in the live layout", () => {
+    expect(city.buildings.filter(b => !b.walkable && clearanceOverlaps(b, Q10_POCKET_PARK))).toEqual([]);
+    expect(city.buildings.some(b => b.walkable && b.anchor === "tao-dan" && clearanceOverlaps(b, Q10_POCKET_PARK))).toBe(true);
+    expect(pavedArea(Q10_POCKET_PARK)).toBeLessThan(.001);
+
+    const parkSurface = buildCitySurface(city, { coreAttached: true });
+    const park = buildQ10PocketPark(city, parkSurface);
+    expect(park.lawn).toHaveLength(1);
+    expect(park.paths.flat().some(([x,z]) => x < 192 && z > -86.4)).toBe(true);
+    expect(park.paths.flat().some(([x,z]) => x > 236 && z > -86.4)).toBe(true);
+    expect(park.trees.length).toBeGreaterThanOrEqual(7);
+    expect(park.models.filter(m => m.kind === "park-bench")).toHaveLength(4);
+    expect(park.models.filter(m => m.kind === "street-lamp")).toHaveLength(5);
+    expect(park.models.some(m => m.kind === "playground-slide-tower")).toBe(true);
+    expect(park.models.some(m => m.kind === "playground-two-seat-swing")).toBe(true);
+    expect(park.solids.every(r => !parkSurface.intersectsReservation(r))).toBe(true);
   });
 
   it("keeps Bình Tây, landmarks, chapter venues, and Sông Xanh independent of generated lots", () => {

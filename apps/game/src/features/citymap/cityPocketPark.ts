@@ -3,7 +3,8 @@ import type { City, CityRect } from "./cityGen";
 import type { Part } from "./cityMesh";
 import type { CitySurface, SurfacePoint } from "./citySurface";
 
-export const Q10_POCKET_PARK: CityRect = { x0: 182.5, x1: 244.5, z0: -111.2, z1: -86.4 };
+import { Q10_POCKET_PARK } from "./cityAuthoredSiteBounds";
+export { Q10_POCKET_PARK } from "./cityAuthoredSiteBounds";
 const overlap = (a: CityRect, b: CityRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
 const footprint = (x: number, z: number, rx: number, rz = rx): CityRect =>
   ({ x0: x - rx, x1: x + rx, z0: z - rz, z1: z + rz });

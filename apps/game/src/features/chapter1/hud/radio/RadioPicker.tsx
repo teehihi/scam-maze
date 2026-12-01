@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, VolumeX, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { RADIO_STATIONS, nextRadioStation, type RadioLabel, type RadioStation } from "../../../roomv2/game/radioTracks";
+import { RADIO_STATIONS, nextRadioStation, type RadioStation } from "../../../roomv2/game/radioTracks";
 import "./radioPicker.css";
 
 interface Props {
@@ -14,7 +14,6 @@ interface Props {
 
 export function RadioPicker({ station, saved, muted, onSelect, onConfirm, onCancel }: Props) {
   const { t } = useTranslation("chapter1");
-  const label = (value: RadioLabel | null) => value === null ? t("radio.unknownCredit") : typeof value === "string" ? value : t(value.key);
   const current = RADIO_STATIONS.find(({ id }) => id === station);
   const visualFocus = current?.id ?? (saved === "off" ? undefined : saved) ?? RADIO_STATIONS[0].id;
   const focusIndex = RADIO_STATIONS.findIndex(({ id }) => id === visualFocus);
@@ -36,7 +35,7 @@ export function RadioPicker({ station, saved, muted, onSelect, onConfirm, onCanc
             <button
               key={slot}
               type="button"
-              aria-label={label(track.title)}
+              aria-label={track.title}
               aria-pressed={track.id === station}
               onClick={() => onSelect(track.id)}
               className={`chapter-radio__cover ${track.id === station ? "chapter-radio__cover--active" : ""}`}
@@ -47,13 +46,12 @@ export function RadioPicker({ station, saved, muted, onSelect, onConfirm, onCanc
           <button type="button" aria-label={t("radio.next")} className="chapter-radio__arrow" onClick={() => onSelect(nextRadioStation(station, 1))}><ChevronRight size={24} aria-hidden="true" /></button>
         </div>
         <div aria-live="polite" aria-atomic="true" className="chapter-radio__now">
-          <span className="chapter-radio__title" data-testid="chapter-radio-station">{current ? label(current.title) : t("radio.off")}</span>
+          <span className="chapter-radio__title" data-testid="chapter-radio-station">{current ? current.title : t("radio.off")}</span>
           {current ? (
             <>
-              <p className="chapter-radio__credit"><span>{t("radio.author")}</span>{label(current.author)}</p>
-              <p className="chapter-radio__credit"><span>{t("radio.performer")}</span>{label(current.performer)}</p>
+              <p className="chapter-radio__credit"><span>{t("radio.author")}</span>{current.author}</p>
+              {current.performer && <p className="chapter-radio__credit"><span>{t("radio.performer")}</span>{current.performer}</p>}
               {muted && <span className="chapter-radio__state">{t("radio.muted")}</span>}
-              {!muted && current.temporary && <span className="chapter-radio__state">{t("radio.temporary")}</span>}
             </>
           ) : <p className="chapter-radio__credit">{t("radio.ambience")}</p>}
         </div>
