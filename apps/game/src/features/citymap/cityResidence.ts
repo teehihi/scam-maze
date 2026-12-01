@@ -1,6 +1,6 @@
 import type { StageCityAsset } from "./cityAssetReveal";
 import { createResidenceSuiteAssets } from "./cityResidenceSuiteAssets";
-import { mountResidenceAmenities } from "./cityResidenceAmenities";
+import { prepareResidenceAmenities } from "./cityResidenceAmenities";
 import { garageCheckpoint, garageCollision, garageFloorAt } from "./cityResidenceAmenitiesPlan";
 import { createResidenceLobbyPeople } from "./cityResidenceLobbyPeople";
 import { createResidenceLobby } from "./cityResidenceLobby";
@@ -12,7 +12,7 @@ import type { CityRect } from "./cityGen";
 import { GATE, BATHROOM_DOOR, bathroomDoorBlocks, LOCAL_CABIN, LIFT_COP, AUTHORED_LIFT_COP, RESIDENCE_LEVELS, RESIDENCE_TOWERS, RESIDENCE_UNITS, STOREFRONTS, UNIT_LAMP, LOGGIA_DOOR, easeLoggiaSlide, loggiaThreshold, stepLoggiaSlide, ResidenceLift, canStandInTower, isIn, levelAt, unitAt, type Level, type ResidenceUnitId } from "./cityResidencePlan";
 import { mountTower, mountResidenceGround, residenceMaterials } from "./cityResidenceVisual";
 import { createResidenceFixtureAssets } from "./cityResidenceFixtureAssets";
-import { mountResidencePark } from "./cityResidencePark";
+import { prepareResidencePark } from "./cityResidencePark";
 import { residencePlazaSeatAt } from "./cityResidencePlazaBenches";
 import { mountResidenceGate, RESIDENCE_GUARD_POINT, RESIDENCE_GATE_BOOTH } from "./cityResidenceGate";
 
@@ -38,22 +38,65 @@ function closestFacing(targets:Target[],feet:T.Vector3,yaw:number,pitch:number) 
 }
 
 export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:boolean, register:(r:CityRect)=>void, stage?:StageCityAsset, lowPoolDetail=false) {
+  const work=buildCityResidenceStages(parent,parcel,software,register,stage,lowPoolDetail);
+  for(;;){
+    const step=work.next();
+    if(step.done)return step.value;
+  }
+}
+
+/** Coalesce cheap sections into one frame, but stop after an already completed section spends the build budget. */
+const RESIDENCE_BUILD_SLICE_MS = 8;
+export function* prepareCityResidence(parent:T.Object3D, parcel:CityRect, software:boolean, register:(r:CityRect)=>void, stage?:StageCityAsset, lowPoolDetail=false) {
+  const sections=buildCityResidenceStages(parent,parcel,software,register,stage,lowPoolDetail);
+  let completed=false;
+  try {
+    let started=performance.now();
+    for(;;){
+      const section=sections.next();
+      if(section.done){completed=true;return section.value;}
+      if(performance.now()-started>=RESIDENCE_BUILD_SLICE_MS){
+        yield;
+        started=performance.now();
+      }
+    }
+  } finally {
+    if(!completed)sections.return(undefined as never);
+  }
+}
+
+function* buildCityResidenceStages(parent:T.Object3D, parcel:CityRect, software:boolean, register:(r:CityRect)=>void, stage?:StageCityAsset, lowPoolDetail=false) {
   const root=new T.Group();root.name="saigon-song-xanh-residences";
   parent.add(root);
+  const pendingCleanup: (()=>void)[]=[];
+  let transferred=false;
+  try {
   const m=residenceMaterials(software);
+  pendingCleanup.push(()=>{m.cabWall.map?.dispose();m.cabWall.dispose();m.cabFloor.map?.dispose();m.cabFloor.normalMap?.dispose();m.cabFloor.dispose();});
+  yield;
   const plants=createResidencePlants(root,stage);
   const lobby=createResidenceLobby(root,stage);
+  pendingCleanup.push(()=>lobby.dispose());
   const suiteAssets=createResidenceSuiteAssets(root,stage);
+  pendingCleanup.push(()=>suiteAssets.dispose());
   const fixtures=createResidenceFixtureAssets(root,stage);
-  const towers=RESIDENCE_TOWERS.map(spec=>({
+  pendingCleanup.push(()=>fixtures.dispose());
+  type TowerSpec=(typeof RESIDENCE_TOWERS)[number];
+  const makeTower=(spec:TowerSpec)=>({
     spec, view:mountTower(root,spec,m,software,plants.place,lobby.register,suiteAssets.populate,fixtures),
     lift:new ResidenceLift(),
     apartments: new Map([12,24].map(level=>[level,Object.fromEntries(RESIDENCE_UNITS.map(u=>
       [u.id,{door:false,lamp:true,balcony:false,balconySlide:0,bathOpen:false,bathAngle:0}])) as Record<ResidenceUnitId,ApartmentState>])) ,
     shops:{} as Record<string,boolean>,
     lastDisplay:"",
-  }));
+  });
+  const towers: ReturnType<typeof makeTower>[]=[];
+  for(const spec of RESIDENCE_TOWERS){
+    towers.push(makeTower(spec));
+    yield;
+  }
   const lobbyPeople=createResidenceLobbyPeople(software);
+  pendingCleanup.push(()=>lobbyPeople.dispose());
   const lobbyResidents=new Set<typeof towers[number]>();
   // Shared lights only; place them at actual openings/fixtures inside the active suite.
   const indoorFill=new T.PointLight("#fff1df",0,17,2);
@@ -62,10 +105,15 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
   suiteCeilingFill.name="residence-suite-fixed-ceiling-fill";
   suiteCeilingFill.visible=false;
   root.add(indoorFill,suiteCeilingFill);
-  const park=mountResidencePark(root,software,register,stage);
+  const park=yield* prepareResidencePark(root,software,register,stage);
+  pendingCleanup.push(()=>park.dispose());
+  yield;
   const gate=mountResidenceGate(root,parcel,software);
   const pathLights=mountResidenceGround(root,parcel,m,software,register);
-  const amenities=mountResidenceAmenities(root,parcel,m,software,plants.place,register,stage,lowPoolDetail);
+  yield;
+  const amenities=yield* prepareResidenceAmenities(root,parcel,m,software,plants.place,register,stage,lowPoolDetail);
+  pendingCleanup.push(()=>amenities.dispose());
+  yield;
   let gateOpen=false, gateMove=0, gateHold=0;
   const fences: CityRect[] = [
     {x0:parcel.x0+.86,x1:GATE.x-GATE.halfWidth,z0:GATE.z-.09,z1:GATE.z+.09},
@@ -243,6 +291,7 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
     },
   };
 
+  transferred=true;
   return { hooks, prefetchPool(camera:T.Vector3){park.prefetch(camera);amenities.prefetchPool(camera);}, dispose(){park.dispose();amenities.dispose();suiteAssets.dispose();fixtures.dispose();m.cabWall.map?.dispose();m.cabWall.dispose();m.cabFloor.map?.dispose();m.cabFloor.normalMap?.dispose();m.cabFloor.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     park.update(night,camera,sun?.y);
     amenities.update(dt,night,camera,sun,cloud);
@@ -353,4 +402,8 @@ export function mountCityResidence(parent:T.Object3D, parcel:CityRect, software:
       }
     }
   }};
+  } finally {
+    // The owning mount disposes the detached scene graph even if this build never finished.
+    if(!transferred)for(const cleanup of pendingCleanup.reverse())cleanup();
+  }
 }

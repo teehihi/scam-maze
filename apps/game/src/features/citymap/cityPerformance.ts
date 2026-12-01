@@ -1,5 +1,7 @@
 /** Dev-only Saigon telemetry. No animation loop, no scene traversal, and no blocking GPU reads. */
+import { CityRenderAttribution } from "./cityRenderAttribution";
 const FRAME_LIMIT = 4096;
+const MAX_BENCHMARK_FRAME_LIMIT = 65536;
 const MAX_EVENTS = 160;
 const GPU_SAMPLE_EVERY = 10;
 const GPU_MAX_PENDING = 4;
@@ -8,7 +10,7 @@ class Recent<T> {
   private values: T[] = [];
   private cursor = 0;
   dropped = 0;
-  private readonly capacity: number;
+  private capacity: number;
   constructor(capacity: number) { this.capacity = capacity; }
   push(value: T) {
     if (this.values.length < this.capacity) { this.values.push(value); return; }
@@ -17,7 +19,7 @@ class Recent<T> {
     this.dropped++;
   }
   list(): T[] { return [...this.values.slice(this.cursor), ...this.values.slice(0,this.cursor)]; }
-  clear() { this.values = []; this.cursor = 0; this.dropped = 0; }
+  clear(capacity = this.capacity) { this.values = []; this.cursor = 0; this.dropped = 0; this.capacity = capacity; }
 }
 
 /** Median is interpolated; tail percentiles use the nearest observed rank. Empty does not mean zero cost. */
@@ -136,6 +138,7 @@ export class CityPerformance {
   };
   private renderer: RendererCounters | null = null;
   private gpuTimer?: ReturnType<typeof createNonBlockingGpuTimer>;
+  private attribution?: CityRenderAttribution;
   private observer?: PerformanceObserver;
   private lastFrame: number | undefined;
   private docHidden = false;
@@ -144,10 +147,12 @@ export class CityPerformance {
   private loaderQueue = { downloads: null as QueueValue, decodes: null as QueueValue, uploads: null as QueueValue, chunkHydrations: null as QueueValue };
   private readonly visibilityChanged = () => { this.lastFrame = undefined; this.docHidden = this.env.hidden(); };
 
+  readonly renderAttributionEnabled: boolean;
   private readonly env: ProfilerEnvironment;
   private readonly traceStage?: (stage: Span) => void;
   constructor(env: ProfilerEnvironment = browserEnvironment, observe = typeof document !== "undefined",
-    privateStageTrace?: (stage: Span) => void) {
+    privateStageTrace?: (stage: Span) => void, renderAttributionEnabled = false) {
+    this.renderAttributionEnabled = renderAttributionEnabled;
     this.env = env;
     this.traceStage = privateStageTrace;
     this.since = this.windowStart = env.now();
@@ -186,9 +191,22 @@ export class CityPerformance {
     this.visitedRenderers.add(renderer);
     if (!this.gpuTimer) this.gpuTimer = createNonBlockingGpuTimer(context, ms => this.gpu.push(ms));
   }
+  attachRenderAttribution(...args: ConstructorParameters<typeof CityRenderAttribution>) {
+    if (!this.renderAttributionEnabled) return;
+    this.attribution?.dispose();
+    this.attribution = new CityRenderAttribution(...args);
+    return this.attribution;
+  }
+  startRenderAttribution(...args: Parameters<CityRenderAttribution["start"]>) {
+    if (!this.docHidden) return this.attribution?.start(...args);
+    return undefined;
+  }
   rendererDetached(renderer: object) {
     this.visitedRenderers.delete(renderer);
-    if (this.visitedRenderers.size === 0) { this.gpuTimer?.dispose(); this.gpuTimer = undefined; }
+    if (this.visitedRenderers.size === 0) {
+      this.gpuTimer?.dispose(); this.gpuTimer = undefined;
+      this.attribution?.dispose(); this.attribution = undefined;
+    }
   }
   recordHydration(queuedAt: number, startedAt: number, finishedAt: number, result: "ok" | "failed" | "aborted") {
     if (startedAt < this.windowStart) return; // No mixed sample across benchmark windows.
@@ -210,16 +228,22 @@ export class CityPerformance {
     if (start >= this.windowStart && duration >= 50) this.tasks.push({label,startMs:start-this.since,durationMs:duration});
   }
   mark(label: string) { this.runMarks.push({label,elapsedMs:this.now()-this.since}); }
-  resetWindow() {
+  resetWindow(retainedFrames = FRAME_LIMIT) {
+    // A benchmark may explicitly request a longer dev-only window (e.g. 60 s at 120 Hz).
+    // The original 4096 limit remains the default for the HUD and historical benchmark.
+    const capacity = Number.isSafeInteger(retainedFrames)
+      ? Math.max(FRAME_LIMIT, Math.min(MAX_BENCHMARK_FRAME_LIMIT, retainedFrames)) : FRAME_LIMIT;
     this.lastFrame = undefined;
     this.windowStart = this.now();
-    this.frame.clear(); this.simulation.clear(); this.traffic.clear(); this.submission.clear(); this.gpu.clear(); this.tasks.clear(); this.runMarks.clear();
-    this.frameCounts.clear(); this.hydrationWait.clear(); this.hydrationWork.clear();
+    this.frame.clear(capacity); this.simulation.clear(capacity); this.traffic.clear(capacity);
+    this.submission.clear(capacity); this.gpu.clear(capacity); this.frameCounts.clear(capacity);
+    this.tasks.clear(); this.runMarks.clear(); this.hydrationWait.clear(); this.hydrationWork.clear();
     this.hydrationCompleted = this.hydrationFailed = this.hydrationAborted = 0;
     Object.values(this.events).forEach(series => series.clear());
     this.gpuTimer?.reset();
+    this.attribution?.reset();
   }
-  report() {
+  report(includeAttribution = true) {
     const frames = this.frame.list();
     const frameTime = summarizeTimings(frames);
     const renderFrames = this.frameCounts.list();
@@ -237,6 +261,7 @@ export class CityPerformance {
         work: Object.fromEntries(Object.entries(this.events).map(([key,series]) => [key,summarizeTimings(series.list())])),
       },
       gpu: { timerQuerySupported: Boolean(this.gpuTimer), mainRender: summarizeTimings(this.gpu.list()) },
+      renderAttribution: includeAttribution ? this.attribution?.report() ?? null : null,
       heapBytes: this.env.heapBytes(),
       renderer: this.renderer && {...this.renderer},
       rendererWindow: renderFrames.length ? Object.fromEntries((["calls","triangles","geometries","textures"] as const).map(metric => {
@@ -256,6 +281,7 @@ export class CityPerformance {
   dispose() {
     this.observer?.disconnect(); this.gpuTimer?.dispose(); this.gpuTimer = undefined;
     this.visitedRenderers.clear();
+    this.attribution?.dispose(); this.attribution = undefined;
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange",this.visibilityChanged);
   }
 }

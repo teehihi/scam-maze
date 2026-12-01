@@ -1054,6 +1054,20 @@ export class OpenWorldEngine {
     this.warmupCam.lookAt(35, 0, -145);
     this.warmupCam.updateMatrixWorld(true);
 
+    if (import.meta.env.DEV && perf?.renderAttributionEnabled) {
+      const attribution = perf.attachRenderAttribution(this.renderer, {
+        world: this.scene, mainCamera: this.camera, warmupCamera: this.warmupCam,
+        windowTarget: this.cityRT, backdropTarget: this.backdropRT ?? undefined,
+      });
+      attribution?.tag(this.atmosphere.skyMesh,"world","atmosphere","physical-sky");
+      attribution?.tag(this.apartment.root,"room-607","interior-furniture","room-607");
+      attribution?.tag(this.boardingHouse.root,"residential-streets","residential-buildings","authored-boarding-house");
+      attribution?.tag(this.bus.root,"ltt-bus-route","vehicles","bus-06");
+      for (const block of this.street.blocks) {
+        attribution?.tag(block.group,"residential-streets","residential-buildings","authored-residential-frontage");
+        attribution?.tag(block.far,"residential-streets","residential-buildings","authored-residential-far");
+      }
+    }
     // PHASE 0 ZERO-STUTTER BOOT PIPELINE:
     // Static ancestors: with matrixAutoUpdate on, every frame flags the whole subtree for a world-matrix recompute
     // (about 8% of frame CPU on the street). Both groups stay at identity, so freeze them.
@@ -1080,38 +1094,43 @@ export class OpenWorldEngine {
       b.group.visible = true;
       b.far.visible = true;
     });
-    if (external) {
-      // Chapter 1 already renders its own Room 6.07; the detached room and its light
-      // set never appear here. Prepare just the exterior's actual shader variants.
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      this.renderer.shadowMap.needsUpdate = true;
-      this.renderer.setRenderTarget(this.warmupRT);
-      this.renderer.render(this.scene, this.warmupCam);
-      this.renderer.setRenderTarget(null);
-      this.renderer.shadowMap.needsUpdate = true;
-    } else {
-      const firstPane = this.apartment.glassPanes[0];
-      const savedPaneMat = firstPane?.material;
-      if (firstPane) firstPane.material = this.exteriorGlassMat;
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
-      this.roomLightsGroup.visible = false;
-      if (firstPane) firstPane.material = this.exteriorGlassMat;
-      this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-      // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
-      // the first shadow refresh on the street does not link them on demand.
-      for (const lightsOn of [false, true]) {
-        this.roomLightsGroup.visible = lightsOn;
+    const bootAttribution = import.meta.env.DEV ? perf?.startRenderAttribution("startup") : undefined;
+    try {
+      if (external) {
+        // Chapter 1 already renders its own Room 6.07; the detached room and its light
+        // set never appear here. Prepare just the exterior's actual shader variants.
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
         this.renderer.shadowMap.needsUpdate = true;
         this.renderer.setRenderTarget(this.warmupRT);
         this.renderer.render(this.scene, this.warmupCam);
         this.renderer.setRenderTarget(null);
+        this.renderer.shadowMap.needsUpdate = true;
+      } else {
+        const firstPane = this.apartment.glassPanes[0];
+        const savedPaneMat = firstPane?.material;
+        if (firstPane) firstPane.material = this.exteriorGlassMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
+        this.roomLightsGroup.visible = false;
+        if (firstPane) firstPane.material = this.exteriorGlassMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
+        // the first shadow refresh on the street does not link them on demand.
+        for (const lightsOn of [false, true]) {
+          this.roomLightsGroup.visible = lightsOn;
+          this.renderer.shadowMap.needsUpdate = true;
+          this.renderer.setRenderTarget(this.warmupRT);
+          this.renderer.render(this.scene, this.warmupCam);
+          this.renderer.setRenderTarget(null);
+        }
+        this.renderer.shadowMap.needsUpdate = true;
+        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+        this.roomLightsGroup.visible = true;
       }
-      this.renderer.shadowMap.needsUpdate = true;
-      if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-      this.roomLightsGroup.visible = true;
+    } finally {
+      bootAttribution?.();
     }
 
     if (phaseStart !== undefined) {
@@ -2239,7 +2258,22 @@ export class OpenWorldEngine {
   private extWindowInView = true;
   private shadowProgramsDirty = true;
 
+  /** One optional diagnostic sample covering main and auxiliary draws in this callback. */
   private frame(dt: number) {
+    const finish = import.meta.env.DEV ? this.perf?.startRenderAttribution("runtime") : undefined;
+    if (!finish) return this.runFrame(dt);
+    try { this.runFrame(dt); } finally { finish(); }
+  }
+
+  public get renderAttributionEnabled() {
+    return import.meta.env.DEV && this.perf?.renderAttributionEnabled === true;
+  }
+
+  public startGeometryRenderAttribution() {
+    return import.meta.env.DEV ? this.perf?.startRenderAttribution("background","geometry-warmup") : undefined;
+  }
+
+  private runFrame(dt: number) {
     const perf = this.perf;
     const updateStart = perf?.frameStart();
     const viewMode = this.viewMode;
@@ -2993,9 +3027,11 @@ export class OpenWorldEngine {
   }
 
   private cleanupListeners: () => void = () => {};
+  private releaseDebugHandle?: () => void;
 
   private exposeDebugHandle() {
-    (window as unknown as Record<string, unknown>).__saigonWorld = {
+    const host = window as Window & { __saigonWorld?: unknown };
+    const handle = {
       moveTo: (wp: LandmarkWaypoint) => this.moveToWaypoint(wp),
       setPos: (x: number, y: number, z: number, yaw?: number, pitch?: number) => {
         this.onBus = false;
@@ -3021,6 +3057,10 @@ export class OpenWorldEngine {
         weather: this.atmosphere.state.weather,
         timeOfDay: this.atmosphere.state.timeOfDay,
       }),
+    };
+    host.__saigonWorld = handle;
+    this.releaseDebugHandle = () => {
+      if (host.__saigonWorld === handle) delete host.__saigonWorld;
     };
   }
 
@@ -3060,6 +3100,8 @@ export class OpenWorldEngine {
 
   public dispose() {
     this.disposed = true;
+    this.releaseDebugHandle?.();
+    this.releaseDebugHandle = undefined;
     this.perf?.rendererDetached(this.renderer);
     this.unsubPbrWarmup?.();
     cancelAnimationFrame(this.raf);

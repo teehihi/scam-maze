@@ -67,3 +67,53 @@ describe("Sông Xanh distance tiers", () => {
     expect(build).not.toHaveBeenCalled();
   });
 });
+
+describe("Sông Xanh progressive staging", () => {
+  function staged() {
+    const queue = new Set<() => void>();
+    let count=0;
+    const buildStep = vi.fn(()=>++count>=3);
+    const build = vi.fn(()=>{ while (!buildStep()) {} });
+    const showDetail = vi.fn();
+    const stream = createResidenceStreaming({parcel,build,buildStep,showDetail,schedule(task) {
+      queue.add(task);
+      return () => {queue.delete(task);};
+    }});
+    function frame() {
+      for(const task of [...queue]) {queue.delete(task);task();}
+    }
+    return {queue,build,buildStep,showDetail,stream,frame};
+  }
+
+  it("runs one stage per scheduled slot and keeps the exterior proxy until real detail is committed", () => {
+    const {stream,frame,build,buildStep,showDetail}=staged();
+    expect(stream.update(10,150)).toBe(false);
+    expect(stream.pending).toBe(true);
+    frame();
+    expect(buildStep).toHaveBeenCalledTimes(1);
+    expect(stream.update(35,150)).toBe(false);
+    frame();
+    expect(buildStep).toHaveBeenCalledTimes(2);
+    expect(showDetail).not.toHaveBeenCalled();
+    frame();
+    expect(stream.pending).toBe(false);
+    expect(stream.update(35,150)).toBe(true);
+    expect(build).not.toHaveBeenCalled();
+    expect(showDetail).toHaveBeenCalledOnce();
+  });
+
+  it("pauses an abandoned approach and completes the same pending work before validating a saved spawn", () => {
+    const {stream,frame,build,buildStep,showDetail,queue}=staged();
+    stream.update(10,150);
+    frame();
+    stream.update(-200,150);
+    expect(stream.pending).toBe(false);
+    expect(queue.size).toBe(0);
+    frame();
+    expect(buildStep).toHaveBeenCalledTimes(1);
+    stream.prepare(150,150);
+    expect(build).toHaveBeenCalledOnce();
+    expect(buildStep).toHaveBeenCalledTimes(3);
+    expect(showDetail).toHaveBeenCalledWith(true);
+  });
+});

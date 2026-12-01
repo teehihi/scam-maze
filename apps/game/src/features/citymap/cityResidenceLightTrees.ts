@@ -308,6 +308,11 @@ function discs(parent:T.Group,name:string,geo:T.BufferGeometry,material:T.MeshSt
 }
 
 export function mountResidenceLightTrees(parent:T.Group,sites:readonly ResidenceLightTreeSite[],software:boolean) {
+  const work=prepareResidenceLightTrees(parent,sites,software);
+  for(;;){const next=work.next();if(next.done)return next.value;}
+}
+
+export function* prepareResidenceLightTrees(parent:T.Group,sites:readonly ResidenceLightTreeSite[],software:boolean) {
   const root=new T.Group();root.name="residence-park-light-tree-grove";parent.add(root);
   const clock:Clock={uNight:{value:0},uTime:{value:0}};
   const metal=new T.MeshStandardMaterial({color:"#ffffff",vertexColors:true,roughness:.39,metalness:.54,envMapIntensity:.84});
@@ -336,13 +341,16 @@ export function mountResidenceLightTrees(parent:T.Group,sites:readonly Residence
   // Open vertical diffuser band; no solid luminous disk over the plants.
   const rimGeo=new T.CylinderGeometry(1,1,1,software?28:48,1,true);
   discs(root,"residence-light-tree-cyan-planter-rims",rimGeo,planterRim,bed(.109,.014,.043));
-  const variants=sites.map((site,index)=>{
+  const variants: {site:ResidenceLightTreeSite;index:number;stand:T.Group;
+    cache:Map<Level,ReturnType<typeof buildTree>>;current:Level}[]=[];
+  for(const [index,site] of sites.entries()){
     const stand=new T.Group();stand.name=`residence-light-tree-${index}`;root.add(stand);
     const cache=new Map<Level,ReturnType<typeof buildTree>>();
     const far=buildTree(site,index,0,metal,ribbonMaterial,dotMaterial);
     stand.add(far.group);cache.set(0,far);
-    return {site,index,stand,cache,current:0 as Level};
-  });
+    variants.push({site,index,stand,cache,current:0});
+    if(index%2===1 && index+1<sites.length)yield;
+  }
   const start=performance.now();
   return {
     update(nightFactor:number,camera?:V){

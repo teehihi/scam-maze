@@ -2,6 +2,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { STREET_PROPS_GLB } from "../../../../config/assetPaths";
+import { batchRetailOpaqueParts } from "./retailOpaqueBatch";
 
 /**
  * The owner's street props (the same file and scales as the neighborhood, `khupho/world/streetProps.ts`):
@@ -39,7 +40,7 @@ export async function placeStreetProps(
     return;
   }
   const templates = new Map<StreetPropNode, T.Object3D>();
-  for (const node of Object.keys(SCALE) as StreetPropNode[]) {
+  for (const node of new Set(placements.map((placement) => placement.node))) {
     const holder = gltf.scene.getObjectByName(node);
     if (!holder) {
       console.warn(`[openworld] street prop "${node}" not found in ${STREET_PROPS_GLB}`);
@@ -61,6 +62,7 @@ export async function placeStreetProps(
     // Footprint centred on the pivot, standing on the ground.
     const box = new T.Box3().setFromObject(holder);
     const center = box.getCenter(new T.Vector3());
+    if (node === "Prop_BanhMi") batchRetailOpaqueParts(holder);
     holder.position.set(-center.x, -box.min.y, -center.z);
     const pivot = new T.Group();
     pivot.add(holder);
@@ -72,6 +74,7 @@ export async function placeStreetProps(
     if (!template) continue;
     const copy = template.clone(true);
     copy.name = p.node;
+    if (import.meta.env.DEV) copy.userData.renderAsset = p.node;
     copy.position.set(p.x, p.y, p.z);
     copy.rotation.y = p.yaw;
     parent.add(copy);

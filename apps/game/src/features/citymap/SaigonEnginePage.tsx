@@ -144,7 +144,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           const trace = qs.get("perfTrace") === "1"
             ? (span: { label: string; startMs: number; durationMs: number }) => console.debug("[saigon-perf-stage]", JSON.stringify(span))
             : undefined;
-          perf = new CityPerformance(undefined, true, trace);
+          perf = new CityPerformance(undefined, true, trace, qs.get("perfAttribution") === "1");
           perf.mark("Saigon route entered");
         }
         const propsStart = perf?.now();
@@ -218,13 +218,13 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           engine.outdoorRoot.add(surfaceOverlay);
         }
 
-        const readPerfReport = perf ? () => {
+        const readPerfReport = perf ? (includeAttribution = true) => {
           const streaming = expansion?.getStreamingPerf();
           if (streaming) perf!.setQueues({
             uploads: streaming.gpu.pending,
             chunkHydrations: streaming.hydration.queued + streaming.hydration.inFlight,
           });
-          return { ...perf!.report(), streaming, layout: preparedCity ? {
+          return { ...perf!.report(includeAttribution), streaming, layout: preparedCity ? {
             execution: preparedCity.execution, computeMs: preparedCity.computeMs, restoreMs: preparedCity.restoreMs,
             workerStartupAndTransitMs: preparedCity.workerStartupAndTransitMs, phases: preparedCity.phases,
           } : undefined };
@@ -253,7 +253,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           engine,
           ...(perf ? { performance: {
             report: readPerfReport,
-            resetWindow: () => perf!.resetWindow(),
+            resetWindow: (retainedFrames?: number) => perf!.resetWindow(retainedFrames),
             mark: (label: string) => perf!.mark(label),
             benchmarkSites: { residence: city.apartmentClearance?.parcel ?? null },
           } } : {}),
@@ -357,7 +357,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           diagnosticsTimer = window.setInterval(captureStats, 1_000);
         }
         setStatus("");
-        if (perf) {
+        if (perf && qs.get("perfHud") !== "0") {
           const activePerf = perf;
           const download = () => {
             const blob = new Blob([JSON.stringify(readPerfReport?.() ?? activePerf.report(),null,2)],{ type:"application/json" });
@@ -366,7 +366,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             link.href = url; link.download = "saigon-performance.json"; link.click();
             setTimeout(() => URL.revokeObjectURL(url),1000);
           };
-          const refresh = () => setPerfHud({ report:readPerfReport?.() ?? activePerf.report(),exportJson:download });
+          const refresh = () => setPerfHud({ report:readPerfReport?.(false) ?? activePerf.report(false),exportJson:download });
           refresh(); perfTimer = window.setInterval(refresh,1000);
         }
         // The preview engine still owns rendering; the shared mount only ticks decoration.

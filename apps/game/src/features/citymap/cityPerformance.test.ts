@@ -48,6 +48,20 @@ describe("Saigon development profiler", () => {
     expect(slowestOnePercentFps([...Array(198).fill(16),25,75])).toBe(20);
   });
 
+  it("retains a full opt-in 60 s window at 120 Hz, then restores the original cap", () => {
+    let now = 0;
+    const perf = new CityPerformance({ now:()=>now,hidden:()=>false,heapBytes:()=>null },false);
+    perf.resetWindow(9000);
+    for (let i=0;i<=7200;i++) { now=i*1000/120; perf.frameStart(); }
+    expect(perf.report().frameTime?.count).toBe(7200);
+    expect(perf.report().framesEvicted).toBe(0);
+    expect(perf.report().fps).toBeCloseTo(120);
+    perf.resetWindow();
+    for (let i=1;i<=5000;i++) { now+=16; perf.frameStart(); }
+    expect(perf.report().frameTime?.count).toBe(4096);
+    expect(perf.report().framesEvicted).toBe(903);
+  });
+
   it("reports observed hydration latency, work outcomes, and window-local counters", () => {
     let now=1;
     const perf = new CityPerformance({ now:()=>now,hidden:()=>false,heapBytes:()=>null },false);

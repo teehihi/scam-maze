@@ -928,13 +928,16 @@ function authoredCabControls(car:T.Group,kit:T.Group,m:M) {
 }
 
 function landingLiftFinish(floor:T.Group,m:M,id:number) {
+  // These static opaque parts share a floor and material; keep the call button,
+  // its labels and both animated door leaves separate.
+  const trim=new Batch();
   // Polished portals and narrow ribbed bronze header from the hall reference.
   for(const side of [-1,1]){
-    block(floor,m.porcelain,side*1.63,1.43,.125,.34,2.79,.25);
-    block(floor,m.elevatorTrim,side*1.438,1.37,.265,.050,2.70,.044);
+    trim.put(m.porcelain,side*1.63,1.43,.125,.34,2.79,.25);
+    trim.put(m.elevatorTrim,side*1.438,1.37,.265,.050,2.70,.044);
   }
-  block(floor,m.elevatorMetal,0,2.74,.245,2.88,.203,.09);
-  for(let i=0;i<34;i++)block(floor,m.elevatorTrim,-1.379+i*.0836,2.754,.30,.023,.168,.023);
+  trim.put(m.elevatorMetal,0,2.74,.245,2.88,.203,.09);
+  for(let i=0;i<34;i++)trim.put(m.elevatorTrim,-1.379+i*.0836,2.754,.30,.023,.168,.023);
   // Small marker is all the call station needs; gameplay continues to use [E].
   const station=new T.Group();station.name="residence-elevator-compact-call";
   station.position.set(1.93,1.29,.286);station.scale.setScalar(.60);floor.add(station);
@@ -943,7 +946,8 @@ function landingLiftFinish(floor:T.Group,m:M,id:number) {
   const callGeo=new T.CylinderGeometry(.053,.053,.022,24).rotateX(Math.PI/2);
   const call=new T.Mesh(callGeo,m.elevatorTrim);call.position.set(0,0,.043);station.add(call);
   label(station,"↑",.080,.040,0,-.001,.056);
-  block(floor,m.elevatorTrim,0,.011,.19,2.66,.032,.24);
+  trim.put(m.elevatorTrim,0,.011,.19,2.66,.032,.24);
+  trim.flush(floor,false,"residence-elevator-landing-trim");
 }
 
 function swimmingRoof(b:Batch,m:M) {

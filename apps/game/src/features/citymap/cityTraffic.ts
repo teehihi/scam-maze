@@ -1006,6 +1006,7 @@ export async function spawnCityVehicles(
     const root = new THREE.Group();
     root.name = `city-vehicle-${spawned}`;
     const template = category === 'moto' ? selectCityScooter(cityScooters, motorcycles) : undefined;
+    if (import.meta.env.DEV) root.userData.renderAsset = template?.name ?? selected.url.split("/").at(-1);
     const withMtp = Boolean(template?.mtpChassis && isCityMtpScooterSlot(motorcycles, motoBudget) && (namedRiders.get(template.name) ?? 0) < 2);
     const custom = template ? cloneCityScooter(template, withMtp) : null;
     const chassis = custom?.chassis ?? selected.chassis.clone(true);

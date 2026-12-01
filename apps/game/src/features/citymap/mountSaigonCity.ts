@@ -10,7 +10,7 @@ import { installSaigonDaySky } from "./saigonDaySky";
 import { buildSaigonLayout } from "./cityLayoutData";
 import { prepareSaigonLayout, type PreparedSaigonCity } from "./cityLayoutWorker";
 import { mountCityExtraLots } from "./cityExtraLots";
-import { mountCityResidence } from "./cityResidence";
+import { prepareCityResidence, type mountCityResidence } from "./cityResidence";
 import { createResidenceStreaming, mountResidenceSkyline } from "./cityResidenceStreaming";
 import { mountApartmentClearance } from "./cityApartmentClearanceVisual";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
@@ -97,8 +97,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   const previousStructure = engine.cityStructure;
   const previousCityPedestrianGround=engine.cityPedestrianGround;
   let residence: ReturnType<typeof mountCityResidence> | undefined;
+  let cancelResidenceBuild: (()=>void) | undefined;
   let residenceStream: ReturnType<typeof createResidenceStreaming> | undefined;
   let residenceBuildMs = 0;
+  let residenceMaxBuildSliceMs = 0;
   let residenceSkyline: ReturnType<typeof mountResidenceSkyline> | undefined;
   let residenceDetail: THREE.Group | undefined;
   const legacySkyline = engine.scene.getObjectByName("hcmc-skyline-horizon");
@@ -123,7 +125,10 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   const assetReveal = createCityAssetReveal({
     contextLost: () => engine.renderer.getContext().isContextLost(),
     texture: texture => engine.renderer.initTexture(texture),
-    geometry: geometryWarmup.upload,
+    geometry: engine.renderAttributionEnabled ? geometry => {
+      const finish = engine.startGeometryRenderAttribution();
+      try { geometryWarmup.upload(geometry); } finally { finish?.(); }
+    } : geometryWarmup.upload,
     programs: object => engine.warmStreamedPrograms(object),
   });
   let trafficStaticsReady = false;
@@ -147,6 +152,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     vinfast?.dispose();
     vinfastStaff?.dispose();
     residenceStream?.dispose();
+    cancelResidenceBuild?.();
     residence?.dispose();
     // Hidden detail is detached so even Three's matrix traversal skips it.
     // Attach for unified disposal (the district owns these resources on scene exit).
@@ -296,25 +302,44 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const detail = new THREE.Group();
         detail.name = "residence-detail-tier";
         residenceDetail = detail;
+        const pendingResidenceSolids: {x0:number;x1:number;z0:number;z1:number}[]=[];
+        const residenceWork=prepareCityResidence(detail,parcel,software,r=>pendingResidenceSolids.push(r),assetReveal.stage,options.lowPoolDetail);
+        cancelResidenceBuild=()=>residenceWork.return(undefined as never);
+        const buildResidenceStep=()=>{
+          const started=performance.now();
+          const next=residenceWork.next();
+          const elapsed=performance.now()-started;
+          residenceBuildMs+=elapsed;
+          residenceMaxBuildSliceMs=Math.max(residenceMaxBuildSliceMs,elapsed);
+          if(!next.done)return false;
+          residence=next.value;
+          cancelResidenceBuild=undefined;
+          for(const solid of pendingResidenceSolids)registerLotSolid(solid);
+          pendingResidenceSolids.length=0;
+          engine.cityStructure=residence.hooks;
+          if(trafficStaticsReady)updateTrafficStatics();
+          return true;
+        };
         residenceStream = createResidenceStreaming({
           parcel,
           schedule: (task) => {
-            if (typeof window.requestIdleCallback === "function") {
-              const id=window.requestIdleCallback(task, { timeout: 2250 });
-              return () => window.cancelIdleCallback(id);
-            }
-            const id=window.setTimeout(task, 32);
-            return () => window.clearTimeout(id);
+            // At most one residence stage per presented frame, then give foreground work first use
+            // of the frame. The deadline avoids starving a short stage while the player approaches.
+            let idle: number | undefined, timer: number | undefined;
+            const frame=window.requestAnimationFrame(()=>{
+              if (typeof window.requestIdleCallback === "function") {
+                idle=window.requestIdleCallback(task,{timeout:220});
+              } else timer=window.setTimeout(task,0);
+            });
+            return () => {
+              window.cancelAnimationFrame(frame);
+              if(idle!==undefined)window.cancelIdleCallback(idle);
+              if(timer!==undefined)window.clearTimeout(timer);
+            };
           },
-          build: () => {
-            const started = performance.now();
-            residence = mountCityResidence(detail,parcel,software,registerLotSolid,assetReveal.stage,options.lowPoolDetail);
-            engine.cityStructure = residence.hooks;
-            // Initial setup shares one registration below. Late district mounts
-            // must also attach their new obstacles to the traffic simulator.
-            if (trafficStaticsReady) updateTrafficStatics();
-            residenceBuildMs = performance.now() - started;
-          },
+          // A direct spawn or doorway reached before prefetch ended must still have collision before entry.
+          build: () => { while(!buildResidenceStep()) { /* complete during critical preparation */ } },
+          buildStep: buildResidenceStep,
           showDetail: (visible) => {
             skyline.root.visible = !visible;
             if (visible) root.add(detail);
@@ -589,7 +614,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       getResidenceStreamStats: () => ({
         built: residenceStream?.built ?? false,
         detailed: residenceStream?.detailed ?? false,
+        pending: residenceStream?.pending ?? false,
         buildMs: Math.round(residenceBuildMs),
+        maxBuildSliceMs: Math.round(residenceMaxBuildSliceMs),
       }),
       update(dt: number, elapsedSeconds: number, rawFrameSeconds = dt) {
         if (cancelled) return;
