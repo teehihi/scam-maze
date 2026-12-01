@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { POOL_LAMP_LENS_Y, POOL_POSTS, mountPoolApproachLights } from "./cityResidenceAccess";
+import { POOL_LAMP_LENS_Y, POOL_POSTS, mountPoolApproachLights, poolLanternAmount } from "./cityResidenceAccess";
 import { instancePoolPathLamp, mountPoolPathLampModel } from "./cityResidencePoolLamp";
 
 const readLamp=()=>{
@@ -57,9 +57,21 @@ describe("Sông Xanh pool path fixture",()=>{
     expect(load).toHaveBeenCalledOnce();
     expect(stage).toHaveBeenCalledOnce();
     const optic=root.getObjectByName("residence-pool-model-lamp-Lantern_Glass") as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
-    expect(optic.material.emissiveIntensity).toBeCloseTo(.78);
+    expect(optic.material.emissiveIntensity).toBeCloseTo(.7);
+    model.update(0);
+    expect(optic.material.emissiveIntensity).toBe(0);
+    expect(optic.material.color.getHexString()).toBe("9babb7");
     model.update(1);
-    expect(optic.material.emissiveIntensity).toBeCloseTo(1.48);
+    expect(optic.material.color.getHexString()).toBe("f3c783");
+    expect(optic.material.emissiveIntensity).toBeCloseTo(1.4);
+  });
+
+  it("never illuminates the deck in daylight and fades in after sundown",()=>{
+    expect(poolLanternAmount(0,1)).toBe(0);
+    expect(poolLanternAmount(1,.08)).toBe(0);
+    expect(poolLanternAmount(1,0)).toBe(0);
+    expect(poolLanternAmount(.3,-.09)).toBeGreaterThan(0);
+    expect(poolLanternAmount(1,-.3)).toBe(1);
   });
 
   it("registers base-width collisions before any browser asset is available",()=>{

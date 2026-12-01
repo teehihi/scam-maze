@@ -4,6 +4,7 @@ import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import type { StageCityAsset } from "./cityAssetReveal";
 
 const lampURL=new URL("./assets/pool-path-lamp.glb",import.meta.url).href;
+const glassOff=new T.Color("#9babb7"), glassOn=new T.Color("#f3c783");
 const MODEL_LENS_CENTER=2.95; // Metres above the mounting base in the normalized vintage GLB.
 type Post=readonly [x:number,z:number];
 
@@ -35,14 +36,20 @@ export function instancePoolPathLamp(scene:T.Group,posts:readonly Post[],lensHei
 
 /** Fetch once in the approach band, not during startup; stages are shared with the other pool models. */
 export function mountPoolPathLampModel(root:T.Group,posts:readonly Post[],lensHeight:number,stage?:StageCityAsset){
-  let requested=false,disposed=false,distance=Infinity,glow=.08;
+  let requested=false,disposed=false,distance=Infinity,lampAmount=0;
   let optics:T.MeshStandardMaterial[]=[];
+  const applyOptics=()=>{
+    for(const optic of optics){
+      optic.color.copy(glassOff).lerp(glassOn,lampAmount);
+      optic.emissiveIntensity=lampAmount*1.4;
+    }
+  };
   const alive=()=>!disposed && !!root.parent;
   return {
     dispose(){disposed=true;optics=[];},
-    update(lampAmount:number) {
-      glow=.08+lampAmount*1.4;
-      for(const optic of optics)optic.emissiveIntensity=glow;
+    update(amount:number) {
+      lampAmount=T.MathUtils.clamp(amount,0,1);
+      applyOptics();
     },
     prefetch(currentDistance:number,height:number) {
       distance=height<16?currentDistance:Infinity;
@@ -56,7 +63,7 @@ export function mountPoolPathLampModel(root:T.Group,posts:readonly Post[],lensHe
         const publish=()=>{
           if(!alive()){discard();return;}
           optics=model.optics;
-          for(const optic of optics)optic.emissiveIntensity=glow;
+          applyOptics();
           root.add(model.batch);
         };
         if(stage)stage(model.batch,publish,discard,()=>distance<128);

@@ -112,6 +112,11 @@ function poolLampField(){
   return map;
 }
 
+export function poolLanternAmount(night:number,sunY:number){
+  // Overcast is still daytime. The fittings only light once the sun is below the horizon.
+  return (1-T.MathUtils.smoothstep(sunY,-.18,0))*T.MathUtils.smoothstep(night,0,.65);
+}
+
 export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMaterial,software:boolean,register:(r:CityRect)=>void,stage?:StageCityAsset){
   const model=mountPoolPathLampModel(root,POOL_POSTS,POOL_LAMP_LENS_Y,stage);
   const field=poolLampField(), lamps={value:0}, skyBounce={value:0}, shadowSoftness={value:0};
@@ -166,9 +171,7 @@ export function mountPoolApproachLights(root:T.Group,ground:T.MeshStandardMateri
   };
   for(const [x,z] of POOL_POSTS)register({x0:x-.25,x1:x+.25,z0:z-.25,z1:z+.25});
   return {prefetch:model.prefetch,dispose:model.dispose,update(night:number, sunY=1, cloud=.0){
-    // Practical lights start filling in before sunset, also on a dark overcast evening.
-    const dusk=1-T.MathUtils.smoothstep(sunY,.06,.30);
-    lamps.value=Math.max(T.MathUtils.smoothstep(night,.08,.74),dusk*(.24+.16*T.MathUtils.clamp(cloud,0,1)));
+    lamps.value=poolLanternAmount(night,sunY);
     skyBounce.value=(1-night)*(.027+.065*T.MathUtils.clamp(cloud,0,1));
     shadowSoftness.value=(1-T.MathUtils.smoothstep(night,.08,.52))*
       T.MathUtils.smoothstep(sunY,.01,.22)*T.MathUtils.lerp(1,1.36,T.MathUtils.clamp(cloud,0,1));
