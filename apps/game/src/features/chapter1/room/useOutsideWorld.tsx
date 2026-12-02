@@ -18,6 +18,7 @@ import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/st
 import type { GameLocale } from "@scammaze/shared-types";
 import { i18n, useGameLocale } from "../../../i18n";
 import { mission02VoiceUrl } from "../voice/mission02Voice";
+import { mission01LinhVoiceUrl } from "../voice/mission01LinhVoice";
 import { lineVoiceKey, playLineVoice, stopLineVoice } from "../device/lineVoice";
 import { useTranslation } from "react-i18next";
 import type { DogEncounterHud } from "./saigonDog/dogEncounter";
@@ -319,7 +320,7 @@ export function useStreetVoice(
     if (!soundOn) return undefined;
     if (lineKey === null && barkVoiceId === null) return undefined;
     const voiceId = lineKey === null ? barkVoiceId : dialogueVoiceId;
-    const clipUrl = mission02VoiceUrl(voiceId, locale, englishFallback);
+    const clipUrl = mission02VoiceUrl(voiceId, locale, englishFallback) ?? mission01LinhVoiceUrl(voiceId, locale, englishFallback);
     if (clipUrl === null) return undefined;
     const key = lineKey === null ? `street-bark:${voiceId}` : `street-line:${lineKey}`;
     void playLineVoice(key, "", locale, clipUrl, { synthetic: false });

@@ -1,5 +1,6 @@
 import type { ChapterState, DeviceItemDef } from "../types";
 import type { LocalizedPair, StoryNpcDialogueTurn, StoryNpcReplyOption, StoryNpcRuntimeContext } from "./storyCast";
+import { MISSION01_LINH_VOICE_IDS } from "./linhVoiceIds";
 
 export const STREET_PEER_ITEM = {
   minh: "street.minh",
@@ -147,6 +148,13 @@ export function contextualizeChapterStreetPeer(
   const deposited = Boolean(ctx.flags.easyMoneyDeposited);
   const followUp = prior && (!deposited || prior === "linh_stop" || prior === "linh_report")
     ? linhFollowUps[prior] : undefined;
+  const followUpVoiceId = followUp
+    ? prior === "linh_stop" ? MISSION01_LINH_VOICE_IDS.followUpStop
+      : prior === "linh_report" ? MISSION01_LINH_VOICE_IDS.followUpReport
+        : prior === "linh_ask_how" ? MISSION01_LINH_VOICE_IDS.followUpAskHow
+          : prior === "linh_pushback" ? MISSION01_LINH_VOICE_IDS.followUpPushback
+            : prior === "linh_leave" ? MISSION01_LINH_VOICE_IDS.followUpLeave : undefined
+    : undefined;
   const opening = followUp ?? (
     deposited ? peers.linhPhone !== "none"
       ? pair("Alex, vụ việc làm mình nhắn đó... giờ bên đó đòi mình nạp thêm để mở khóa đơn VIP, mà admin im luôn.", "Alex, about that job we messaged about… now they want another deposit to unlock VIP tasks, and the admin has gone silent.")
@@ -157,28 +165,51 @@ export function contextualizeChapterStreetPeer(
         ? pair("Ê Alex! Bạn nói bận làm khóa luận nên mình không nhắc kèo nữa. Mà cái app giờ vẫn chưa cho mình rút tiền á.", "Hey Alex! You said you were busy with the thesis, so I haven't brought up the gig again. The app still won't let me withdraw, though.")
         : pair("Ê Alex, mình có thử cái app đánh giá sản phẩm. Đơn đầu hiện thưởng 50 nghìn; mình đang coi có rút được tiền thiệt không.", "Hey Alex, I tried an app that pays for product reviews. The first task showed a 50,000 reward; I'm trying to see if I can actually withdraw it."));
   const replies = turn.replies.map((reply) => {
-    if (deposited && reply.id === "linh_leave") return { ...reply, id: "linh_report" };
+    if (deposited && reply.id === "linh_leave") return {
+      ...reply,
+      id: "linh_report",
+      voiceId: MISSION01_LINH_VOICE_IDS.thanksReport,
+    };
+    if (deposited && reply.id === "linh_stop") return { ...reply, voiceId: MISSION01_LINH_VOICE_IDS.regret };
     if (!deposited && reply.id === "linh_pushback") return {
       ...reply,
       response: peers.linhPhone === "details"
         ? pair("Ừ, thấy thưởng 50 nghìn trong app mình tưởng ổn. Tiền ứng vẫn bị treo, chắc mình không nạp thêm nữa.", "Yeah, I saw the 50,000 reward in the app and thought it was fine. My deposit is still stuck. I shouldn't send any more.")
         : pair("Bạn nói nghe cũng có lý. App hiện thưởng 50 nghìn chứ mình đâu biết tiền có về ngân hàng thiệt không.", "You've got a point. The app showed a 50,000 reward, but I don't know if it will actually reach my bank."),
       nextMood: "guarded" as const,
+      voiceId: peers.linhPhone === "details"
+        ? MISSION01_LINH_VOICE_IDS.depositHesitation
+        : MISSION01_LINH_VOICE_IDS.pushback,
     };
     if (peers.linhPhone === "details" && !deposited && reply.id === "linh_ask_how") return {
       ...reply,
       label: pair("Sau khi ứng tiền, họ cho rút được đồng nào chưa?", "Did you manage to withdraw anything after paying?"),
       response: pair("Chưa được đồng nào. Họ bảo đợi duyệt, rồi nhắn mình làm thêm đơn mới. Mình chưa nạp thêm.", "Not a thing. They said to wait for approval, then told me to do another task. I haven't sent more."),
+      voiceId: MISSION01_LINH_VOICE_IDS.noWithdrawal,
     };
+    if (!deposited && reply.id === "linh_ask_how") return { ...reply, voiceId: MISSION01_LINH_VOICE_IDS.askHow };
+    if (!deposited && reply.id === "linh_leave") return { ...reply, voiceId: MISSION01_LINH_VOICE_IDS.leave };
     return reply;
   });
+  const openingVoiceId = followUpVoiceId ?? (
+    deposited ? peers.linhPhone !== "none"
+      ? MISSION01_LINH_VOICE_IDS.depositPressureFollowUp
+      : MISSION01_LINH_VOICE_IDS.depositPressure
+      : peers.linhPhone === "details"
+        ? MISSION01_LINH_VOICE_IDS.phoneDetails
+        : peers.linhPhone === "declined"
+          ? MISSION01_LINH_VOICE_IDS.phoneDeclined
+          : MISSION01_LINH_VOICE_IDS.opening
+  );
   return {
     ...turn,
     ambientBark: peers.linhPhone === "declined" || prior === "linh_leave"
       ? pair("Ê Alex, đi đâu đó?", "Hey Alex, where are you headed?")
       : pair("Ê Alex! Cho mình nói chút được không?", "Hey Alex! Got a second?"),
-    ambientVoiceId: undefined,
-    openingVoiceId: undefined,
+    ambientVoiceId: peers.linhPhone === "declined" || prior === "linh_leave"
+      ? MISSION01_LINH_VOICE_IDS.leavingBark
+      : MISSION01_LINH_VOICE_IDS.openingBark,
+    openingVoiceId,
     lines: [southernAddress(opening ?? turn.ambientBark)],
     replies: replies.filter((reply) => !(peers.linhReplies?.includes(reply.id) ?? (reply.id === prior))).map(localizePeerReply),
   };

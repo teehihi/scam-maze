@@ -1,0 +1,22 @@
+/** Stable voice IDs for the 19 recorded lines in Linh's Mission 01 street conversation. */
+export const MISSION01_LINH_VOICE_IDS = {
+  openingBark: "m01.linh.01",
+  opening: "m01.linh.02",
+  askHow: "m01.linh.03",
+  pushback: "m01.linh.04",
+  leave: "m01.linh.05",
+  leavingBark: "m01.linh.06",
+  followUpLeave: "m01.linh.07",
+  followUpStop: "m01.linh.08",
+  followUpReport: "m01.linh.09",
+  followUpAskHow: "m01.linh.10",
+  followUpPushback: "m01.linh.11",
+  phoneDetails: "m01.linh.12",
+  noWithdrawal: "m01.linh.13",
+  depositHesitation: "m01.linh.14",
+  phoneDeclined: "m01.linh.15",
+  depositPressure: "m01.linh.16",
+  regret: "m01.linh.17",
+  thanksReport: "m01.linh.18",
+  depositPressureFollowUp: "m01.linh.19",
+} as const;
