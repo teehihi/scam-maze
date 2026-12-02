@@ -16,6 +16,7 @@ import { boundsAt, makeClearanceIndex } from "./cityRoadFurnitureClearance";
 import type { CityTrafficExtension } from "./cityTraffic";
 import { inRealWorld } from "./realWorldFootprint";
 import { humanoPreviewMode, CityHumanoPreview, type HumanoTemplate } from "./cityHumanoPreview";
+import { CityEgyptianGameplay, configuredEgyptianGameplayFiles, makeEgyptianGameplaySlots, type EgyptianGameplayTemplate } from "./cityEgyptianGameplay";
 import { allowEgyptianPreview, CityEgyptianPreview, EGYPTIAN_PREVIEW_FILE } from "./cityEgyptianPreview";
 
 const CURB_HEIGHT = 0.17;
@@ -113,6 +114,7 @@ interface ResidentVisual {
   root: THREE.Group;
   motion: CityResidentMotion;
   humano: HumanoTemplate | null;
+  egyptianAsset?: string;
 }
 
 
@@ -431,6 +433,7 @@ export class CityPedestrianPopulation {
   private readonly collisionRoot = new THREE.Group();
   private readonly realNpcVisuals = new Map<string, ResidentVisual>();
   private humanoPreview: CityHumanoPreview | null = null;
+  private egyptianGameplay: CityEgyptianGameplay | null = null;
   private egyptianPreview: CityEgyptianPreview | null = null;
   private residentTemplates: ResidentTemplate[] = [];
   private sunglasses: CityNpcSunglasses | null = null;
@@ -483,7 +486,13 @@ export class CityPedestrianPopulation {
         && allowEgyptianPreview(import.meta.env.DEV, location)) {
       this.egyptianPreview = new CityEgyptianPreview(new GLTFLoader());
     }
-    if (this.npcVisualsEnabled) void this.loadResidentTemplates();
+    if (this.npcVisualsEnabled) {
+      const files = configuredEgyptianGameplayFiles(import.meta.env.DEV, typeof location === "undefined" ? "" : location.hostname);
+      if (files.length && !this.egyptianPreview) {
+        this.egyptianGameplay = new CityEgyptianGameplay(new GLTFLoader(), makeEgyptianGameplaySlots(this.plan.spawns, files));
+      }
+      void this.loadResidentTemplates();
+    }
   }
 
   get count(): number {
@@ -559,6 +568,7 @@ export class CityPedestrianPopulation {
     this.residentTemplates = [];
     this.humanoPreview?.dispose();
     this.egyptianPreview?.dispose();
+    this.egyptianGameplay?.dispose();
     this.sunglasses?.dispose();
     this.traffic.pedestrians.registerStaticObstacles([]);
     this.root.removeFromParent();
@@ -634,10 +644,12 @@ export class CityPedestrianPopulation {
       let visual = this.realNpcVisuals.get(agent.id);
       const moving = (agent.sidewalkIntent?.speed ?? 0) > 0;
       const running = this.ambient?.isRushing(agent.id) ?? false;
-      const egyptian = this.egyptianPreview?.forResident(agent.id);
+      const gameplayEgyptian = this.egyptianGameplay?.forResident(agent.id);
+      const egyptian = gameplayEgyptian ?? this.egyptianPreview?.forResident(agent.id);
+      const egyptianAsset = gameplayEgyptian?.file ?? (egyptian ? EGYPTIAN_PREVIEW_FILE : undefined);
       const humano = egyptian ? null : this.humanoPreview?.forResident(agent.id, moving, running) ?? null;
-      if (!visual || visual.humano !== humano || Boolean(egyptian) !== (visual.root.userData.asset === EGYPTIAN_PREVIEW_FILE)) {
-        const created = this.createResidentVisual(agent, humano, egyptian);
+      if (!visual || visual.humano !== humano || visual.egyptianAsset !== egyptianAsset) {
+        const created = this.createResidentVisual(agent, humano, egyptian, egyptianAsset);
         if (!created) continue;
         if (visual) this.releaseResidentVisual(visual);
         visual = created;
@@ -669,7 +681,8 @@ export class CityPedestrianPopulation {
   }
 
   private createResidentVisual(agent: SmartPedestrianAgent, humano: HumanoTemplate | null,
-    egyptian: ReturnType<CityEgyptianPreview["forResident"]>): ResidentVisual | null {
+    egyptian: EgyptianGameplayTemplate | ReturnType<CityEgyptianPreview["forResident"]>,
+    egyptianAsset?: string): ResidentVisual | null {
     const vendor = agent.activity === "vendor";
     const allowed = this.residentTemplates.filter((template) => vendor || (template.clips.walk && template.clips.idle));
     const matching = allowed.filter((template) => template.vendor === vendor);
@@ -698,7 +711,7 @@ export class CityPedestrianPopulation {
 
     const root = new THREE.Group();
     root.name = `city-real-npc-${agent.id}`;
-    root.userData.asset = egyptian ? EGYPTIAN_PREVIEW_FILE : humano?.scene.name ?? template.key;
+    root.userData.asset = egyptianAsset ?? humano?.scene.name ?? template.key;
     root.position.set(agent.x, CURB_HEIGHT, agent.z);
     root.rotation.y = agent.yaw;
     if (!egyptian && !humano && wearsCitySunglasses(template.key)) this.sunglasses?.fit(model);
@@ -709,12 +722,13 @@ export class CityPedestrianPopulation {
     return {
       root,
       humano,
+      egyptianAsset,
       motion: new CityResidentMotion(
         mixer, egyptian?.walk ?? (humano ? humano.walk : template.clips.walk),
         egyptian?.idle ?? (humano ? humano.idle : template.clips.idle),
-        egyptian ? 0.317 * targetHeight : Math.max(0.25, template.clips.walkSpeedAt(targetHeight)),
+        egyptian ? (egyptianAsset === EGYPTIAN_PREVIEW_FILE ? 0.317 : 0.247) * targetHeight : Math.max(0.25, template.clips.walkSpeedAt(targetHeight)),
         (seed % 97) / 97,
-        egyptian ? {} : humano ? { talk: humano.talk }
+        egyptian ? { talk: makeResidentNodClip(model) } : humano ? { talk: humano.talk }
           : { jog: template.clips.jog, talk: template.clips.talk ?? makeResidentNodClip(model) },
       ),
     };

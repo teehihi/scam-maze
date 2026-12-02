@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInitialState } from "../game/narrative/reducer";
 import type { ChapterSession } from "../game/chapters/chapterSession";
@@ -32,6 +32,7 @@ const harness = vi.hoisted(() => ({
   /** True: a built room is waiting (the background preloader finished). False: preloading is not available. */
   preloadedRoomReady: false as boolean,
   resumeCheckpointControls: vi.fn(),
+  firstFrame: null as Promise<void> | null,
 }));
 
 // The engines cannot run in jsdom: a stub page renders the overlay it is given and reports a fake
@@ -41,7 +42,8 @@ vi.mock("../features/roomv2", () => ({
     harness.roomProps = { story: props.story, embedded: props.embedded, options: props.options, hasOverlay: props.overlay !== undefined };
     React.useEffect(() => {
       props.onReady?.({ audio: { setMuted: () => undefined }, setCursorMode: () => undefined, lock: () => undefined,
-        resumeCheckpointControls: harness.resumeCheckpointControls });
+        resumeCheckpointControls: harness.resumeCheckpointControls,
+        waitForCheckpointFrame: harness.firstFrame ? () => harness.firstFrame : undefined });
       props.onUI?.({ started: true, ended: null, locked: false, cursorMode: false });
     }, []);
     return (
@@ -168,6 +170,7 @@ beforeEach(() => {
   harness.preloadedRoomReady = false;
   harness.roomProps = null;
   harness.layerProps = null;
+  harness.firstFrame = null;
 });
 
 afterEach(() => {
@@ -214,6 +217,7 @@ describe("App chapter routing", () => {
     // The saved game adopts the room even without the legacy query parameter.
     expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
     expect(harness.layerProps?.session.origin).toBe("saved-game");
+    expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
   });
 
   it("reveals the same already-staged room instance when Continue finishes", async () => {
@@ -300,15 +304,24 @@ describe("App chapter routing", () => {
     expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
   });
 
-  it("opens the room straight from the menu, with no loading screen, when the room is already built", async () => {
+  it("skips the loading bar on a warm New Game but covers input until the actual room frame", async () => {
+    let reportFirstFrame!: () => void;
+    harness.firstFrame = new Promise<void>((resolve) => { reportFirstFrame = resolve; });
     harness.preloadedRoomReady = true;
     window.history.replaceState(null, "", "/");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
     expect(screen.queryByTestId("chapter-loading")).toBeNull();
-    expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
+    const layer = await screen.findByTestId("chapter-layer-stub");
+    expect(await screen.findByRole("heading", { name: "Before you play" })).toBeTruthy();
     expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
     expect(harness.layerProps?.session.progress).toBeUndefined();
+    expect(layer.getAttribute("data-engine-ready")).toBe("false");
+
+    await act(async () => { reportFirstFrame(); });
+    await waitFor(() => expect(screen.queryByTestId("new-game-disclaimer")).toBeNull());
+    expect(screen.getByTestId("chapter-layer-stub")).toBe(layer);
+    expect(layer.getAttribute("data-engine-ready")).toBe("true");
   });
   it("returns to the menu when the loading flow is left", () => {
     render(<App />);
