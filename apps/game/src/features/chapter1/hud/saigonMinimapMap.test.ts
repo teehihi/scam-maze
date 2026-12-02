@@ -55,6 +55,7 @@ describe("Saigon minimap", () => {
     const parcel = rect(128.95,260.54,15.1708,153.6852);
     const map=createSaigonMinimapMap({...base,apartmentClearance:{parcel} as City["apartmentClearance"]},null,[]);
     const view=map.neighborhood(196,79,90);
+    expect(map.areaLabels?.find(({key})=>key==="residence")).toEqual({key:"residence",x:(parcel.x0+parcel.x1)/2,z:(parcel.z0+parcel.z1)/2});
     for (const {x,z} of RESIDENCE_TOWERS) {
       expect([...view.building].some(poly=>inside(poly,x,z))).toBe(true);
     }

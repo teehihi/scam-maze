@@ -1,4 +1,5 @@
 import type { SaigonRoadGraph } from "../../testbus/openworld/traffic/roadGraph";
+import { PETROLIMEX_LOT } from "../../citymap/cityAuthoredSiteBounds";
 import type { RoadEdge } from "../../testbus/openworld/traffic/types";
 
 export type NavPoint = { x: number; z: number };
@@ -7,9 +8,11 @@ export type SaigonRoute = { points: NavPoint[]; meters: number; destination: Nav
 type Snap = { edge: RoadEdge; t: number; p: NavPoint; gap: number };
 const BUI_THI_XUAN = { x: 120, z: -73 }; // Reachable 3/2 frontage, not the closed curb cut.
 export const NAV_PLACES = [
-  { label: "Bùi Thị Xuân · gần chú Long", point: BUI_THI_XUAN },
-  { label: "Landmark 81", point: { x: 26, z: -311 } },
-  { label: "VinFast", point: { x: 153, z: -74.7 } },
+  { key: "long", point: BUI_THI_XUAN },
+  { key: "landmark", point: { x: 26, z: -311 } },
+  { key: "vinfast", point: { x: 153, z: -74.7 } },
+  { key: "fuel", point: { x: (PETROLIMEX_LOT.x0+PETROLIMEX_LOT.x1)/2, z: -79 },
+    marker: { x: (PETROLIMEX_LOT.x0+PETROLIMEX_LOT.x1)/2, z: (PETROLIMEX_LOT.z0+PETROLIMEX_LOT.z1)/2 } },
 ] as const;
 
 const distance = (a: NavPoint,b: NavPoint) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -134,10 +137,20 @@ export function mapStreetName(graph:NavGraph|undefined,p:NavPoint,maxGap=22):str
   return name;
 }
 
+const comparableStreet=(name:string)=>name.replace(/^Đường\s+/u,"");
+
 type View={x0:number;z0:number;x1:number;z1:number};
 type StreetLabel={name:string;x:number;z:number;angle:number;span:number};
 export function mapStreetLabels(graph:NavGraph|undefined,view:View,worldPerPixel:number):StreetLabel[] {
   const byName=new Map<string,StreetLabel>();
+  const namedEdges=new Map<string,RoadEdge[]>();
+  for(const edge of graph?.edges.values()??[]) {
+    const name=streetName(edge);
+    if(!name)continue;
+    const key=comparableStreet(name),list=namedEdges.get(key)??[];
+    if(!namedEdges.has(key))namedEdges.set(key,list);
+    list.push(edge);
+  }
   const pad=22*worldPerPixel;
   for(const edge of graph?.edges.values()??[]) {
     const name=streetName(edge);
@@ -157,10 +170,21 @@ export function mapStreetLabels(graph:NavGraph|undefined,view:View,worldPerPixel
     }
     if(hi<=lo)continue;
     const span=(hi-lo)*Math.hypot(dx,dz);
-    if(span<(name.length*6.6+12)*worldPerPixel||span<=(byName.get(name)?.span??0))continue;
+    const key=comparableStreet(name);
+    if(span<(name.length*6.6+12)*worldPerPixel||span<=(byName.get(key)?.span??0))continue;
     const t=(lo+hi)/2;
     const raw=Math.atan2(dz,dx)*180/Math.PI;
-    byName.set(name,{name,span,x:edge.start.x+t*dx,z:edge.start.z+t*dz,
+    const center={x:edge.start.x+t*dx,z:edge.start.z+t*dz};
+    // The graph tracks lanes; center lettering between matching opposite lanes.
+    let peer:NavPoint|undefined,bestGap=Math.min(24,(edge.width??7)*1.8);
+    for(const other of namedEdges.get(key)??[]) {
+      if(other===edge)continue;
+      const ox=other.end.x-other.start.x,oz=other.end.z-other.start.z;
+      if(dx*ox+dz*oz>=-.97*Math.hypot(dx,dz)*Math.hypot(ox,oz))continue;
+      const hit=snap(other,center);
+      if(hit.t>0 && hit.t<1 && hit.gap<bestGap){bestGap=hit.gap;peer=hit.p;}
+    }
+    byName.set(key,{name,span,x:peer?(peer.x+center.x)/2:center.x,z:peer?(peer.z+center.z)/2:center.z,
       angle:raw>90?raw-180:raw<-90?raw+180:raw});
   }
   const placed:StreetLabel[]=[];

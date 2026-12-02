@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
 import { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
@@ -103,6 +104,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
   const [status, setStatus] = useState("Đang dựng Sài Gòn…");
   const [radar,setRadar]=useState<SaigonRadarData|null>(null);
   const nav=useSaigonNavigation(radar,radar!==null);
+  const {t}=useTranslation("chapter1");
   const showNavigationRef=useRef(false);
   showNavigationRef.current=nav.open||nav.destination!==null;
   const [error, setError] = useState<string | null>(null);
@@ -577,7 +579,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
       )}
       {nav.open && radar && <SaigonNavigation radar={radar} nav={nav} />}
       {!nav.open && nav.route && radar && <div className="pointer-events-none absolute bottom-4 right-4 z-30">
-        <SaigonMinimap radar={{...radar,navigation:nav.route}} label="Dẫn đường Sài Gòn" />
+        <SaigonMinimap radar={{...radar,navigation:nav.route}} label={t("map.minimap")} />
       </div>}
       {onBackToMenu && (
         <button

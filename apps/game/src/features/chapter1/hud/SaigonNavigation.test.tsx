@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyLocale } from "../../../i18n";
 import { SaigonNavigation, useSaigonNavigation } from "./SaigonNavigation";
 import type { SaigonRadarData } from "./SaigonMinimap";
 import { createSaigonMinimapMap } from "./saigonMinimapMap";
@@ -18,6 +19,9 @@ function StreetMap() {
     {nav.route&&<output data-testid="active-route">{Math.round(nav.route.meters)}</output>}</>;
 }
 
+beforeEach(()=>applyLocale("vi"));
+afterEach(()=>applyLocale("en"));
+
 describe("Saigon map waypoint",()=>{
   it("opens with M, marks the named destination, keeps the route when closed, and clears it",()=>{
     render(<StreetMap />);
@@ -26,11 +30,13 @@ describe("Saigon map waypoint",()=>{
     fireEvent.keyDown(window,{code:"KeyM"});
     expect(screen.getByRole("dialog",{name:"Bản đồ Sài Gòn"})).toBeTruthy();
     expect(screen.getByRole("heading",{name:"Đường 3/2"})).toBeTruthy();
+    expect(screen.getByTestId("street-labels").textContent).toContain("Đường 3/2");
+    fireEvent.change(screen.getByRole("slider"),{target:{value:"1"}});
     expect(screen.queryByTestId("street-labels")).toBeNull();
     const svg=screen.getByLabelText(/Đường phố, vị trí người chơi/) as unknown as SVGSVGElement;
     Object.defineProperty(svg,"getScreenCTM",{value:()=>({a:1,inverse:()=>({})})});
     const old=globalThis.DOMPoint;
-    globalThis.DOMPoint=class { constructor(public x:number,public y:number){} matrixTransform(){return this;} } as unknown as typeof DOMPoint;
+    globalThis.DOMPoint=class { x:number; y:number; constructor(x:number,y:number){this.x=x;this.y=y;} matrixTransform(){return this;} } as unknown as typeof DOMPoint;
     const pointer=(type:string)=>fireEvent(svg,new MouseEvent(type,{clientX:120,clientY:-60,button:0,bubbles:true}));
     pointer("pointerdown");pointer("pointerup");
     expect(screen.getByTestId("active-route").textContent).toBe("118");
@@ -38,6 +44,7 @@ describe("Saigon map waypoint",()=>{
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByTestId("active-route")).toBeTruthy();
     fireEvent.keyDown(window,{code:"KeyM"});
+    fireEvent.change(screen.getByRole("slider"),{target:{value:"1"}});
     const reopen=screen.getByLabelText(/Đường phố, vị trí người chơi/);
     Object.defineProperty(reopen,"getScreenCTM",{value:()=>({a:1,inverse:()=>({})})});
     for (const type of ["pointerdown","pointerup"]) fireEvent(reopen,new MouseEvent(type,{clientX:120,clientY:-60,button:0,bubbles:true}));
@@ -48,11 +55,38 @@ describe("Saigon map waypoint",()=>{
   it("shows nearby named streets only after zooming in",()=>{
     render(<StreetMap/>);
     fireEvent.keyDown(window,{code:"KeyM"});
+    expect(screen.getByRole("slider")).toHaveProperty("value","4");
+    fireEvent.change(screen.getByRole("slider"),{target:{value:"1"}});
     expect(screen.queryByTestId("street-labels")).toBeNull();
     fireEvent.change(screen.getByRole("slider"),{target:{value:"5"}});
     expect(screen.getByTestId("street-labels").textContent).toContain("Đường 3/2");
     fireEvent.click(screen.getByRole("button",{name:"Đóng bản đồ"}));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("localizes controls and routes to a preset without changing proper street names",()=>{
+    applyLocale("en");
+    render(<StreetMap/>);
+    fireEvent.keyDown(window,{code:"KeyM"});
+    expect(screen.getByRole("dialog",{name:"Saigon map"})).toBeTruthy();
+    expect(screen.getByRole("heading",{name:"Đường 3/2"})).toBeTruthy();
+    fireEvent.change(screen.getByRole("slider",{name:"Map zoom"}),{target:{value:"2"}});
+    fireEvent.click(screen.getByRole("button",{name:/Route to Bùi Thị Xuân/}));
+    expect(screen.getByTestId("active-route").textContent).toBe("118");
+    expect(screen.getByText(/near Uncle Long · 118 m/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Remove pin"}));
+    expect(screen.queryByTestId("active-route")).toBeNull();
+  });
+
+  it("zooms both ways with the wheel",()=>{
+    render(<StreetMap/>);
+    fireEvent.keyDown(window,{code:"KeyM"});
+    const slider=screen.getByRole("slider") as HTMLInputElement;
+    const svg=screen.getByLabelText(/Đường phố, vị trí người chơi/);
+    fireEvent.wheel(svg,{deltaY:-100});
+    expect(Number(slider.value)).toBeGreaterThan(4);
+    fireEvent.wheel(svg,{deltaY:200});
+    expect(Number(slider.value)).toBeLessThan(4);
   });
 
   it("does not route against a one-way road or bridge disconnected roads",()=>{
