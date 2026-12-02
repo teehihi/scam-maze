@@ -55,8 +55,8 @@ describe("Mission 02 recorded voice map", () => {
     }
   });
 
-  it("does not invent a clip for an authored but unrecorded interview line", () => {
-    expect(hasMission02Voice("m02.coba.interview.transfer_check")).toBe(false);
+  it("plays Cô Ba's Vietnamese interview recording without inventing an English clip", () => {
+    expect(hasMission02Voice("m02.coba.interview.transfer_check")).toBe(true);
     expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "en")).toBeNull();
   });
 

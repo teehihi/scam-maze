@@ -1004,6 +1004,7 @@ function resolveBaseStoryNpcDialogue(
           role: npc.role,
           missionBadge: "M02 · INTERVIEW DONE",
           openingVoiceId: "m02.coba.after.opening",
+          ambientVoiceId: "m02.coba.after.ambient",
           mood: "supportive",
           ambientBark: {
             en: "Thank you, Alex. Send me the chapter when it is finished.",
@@ -1062,6 +1063,7 @@ function resolveBaseStoryNpcDialogue(
           role: npc.role,
           missionBadge: "M02 · INTERVIEW",
           openingVoiceId: "m02.coba.interview.opening",
+          ambientVoiceId: "m02.coba.interview.ambient",
           mood: "supportive",
           ambientBark: {
             en: "Take your notes out when you are ready. I have the shop records here.",
@@ -1132,6 +1134,7 @@ function resolveBaseStoryNpcDialogue(
           role: npc.role,
           missionBadge: "M02 · RESCHEDULED INTERVIEW",
           openingVoiceId: "m02.coba.rescheduled.opening",
+          ambientVoiceId: "m02.coba.rescheduled.ambient",
           mood: "supportive",
           ambientBark: {
             en: "You made it back. We can do the interview now, before the market closes.",
@@ -1189,11 +1192,16 @@ function resolveBaseStoryNpcDialogue(
           : { en: "I had to open the stall. Message me first, and I'll tell you if I can make time later.", vi: "Cô phải mở sạp rồi. Cháu nhắn cô trước nha, để cô coi lát nữa còn sắp xếp được không." };
         return {
           npcId, speaker: npc.name, role: npc.role, missionBadge: "M02 · MISSED APPOINTMENT",
-          mood: "calm", ambientBark: line, lines: [line],
+          mood: "calm",
+          ambientBark: line,
+          ambientVoiceId: f.interviewCanceled ? "m02.coba.canceled.opening" : undefined,
+          openingVoiceId: f.interviewCanceled ? "m02.coba.canceled.opening" : undefined,
+          lines: [line],
           replies: [{
             id: "coba_acknowledge_missed", tone: "leave", nextMood: "calm",
             label: f.interviewCanceled ? { en: "I understand.", vi: "Dạ, cháu hiểu rồi." } : { en: "I'll send you a message.", vi: "Dạ, để cháu nhắn cô." },
             response: f.interviewCanceled ? { en: "Thank you for understanding.", vi: "Cảm ơn cháu thông cảm nha." } : { en: "Okay, I'll check when I have a moment.", vi: "Ừ, lát rảnh cô coi nha cháu." },
+            voiceId: f.interviewCanceled ? "m02.coba.canceled.thanks" : undefined,
           }],
         };
       }
@@ -1205,6 +1213,7 @@ function resolveBaseStoryNpcDialogue(
         role: npc.role,
         missionBadge: "M02 · MARKET OFFICE",
         openingVoiceId: "m02.coba.waiting.opening",
+        ambientVoiceId: "m02.coba.waiting.ambient",
         mood: "calm",
         ambientBark: {
           en: "Alex, is that you? The market office entrance is on this side.",

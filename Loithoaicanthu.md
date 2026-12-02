@@ -85,39 +85,39 @@
 
 ### Cô Ba
 
-- Alex phải không cháu? Cửa chính văn phòng chợ ở phía này nè. - Đối thoại - **Chưa**
-- Cháu tới phỏng vấn lúc 11:30 phải không? Vào cửa chính nhé, đừng đi hẻm. - Đối thoại - **Chưa**
-- Qua mấy quầy đổi tiền, cái cửa rộng có bảng màu xanh. Không phải con hẻm nhỏ bên trái đâu. - Đối thoại - **Chưa**
-- Vậy thì tốt. Cô sẽ đứng ở cửa chính với sổ tiệm. - Đối thoại - **Chưa**
-- Cây viết và mấy câu hỏi của cháu. Cô có sổ sách ba tháng gần đây rồi. - Đối thoại - **Chưa**
-- Cháu lấy sổ ra khi sẵn sàng nhé. Cô có sổ tiệm ở đây rồi. - Đối thoại - **Chưa**
-- Cháu ngồi đây cho đủ sáng. Cần gì cho bài thì hỏi cô. - Đối thoại - **Chưa**
-- Cô kiểm tra số tiền trên app ngân hàng của mình, đối chiếu tên người gửi rồi chờ số dư cập nhật. Ảnh chụp màn hình không phải là tiền về. - Đối thoại - **Chưa**
-- Đầu tiên cô tạm dừng giao hàng. Sau đó kiểm tra tài khoản, xác nhận số tiền, rồi chỉ giao khi tiền đã hiện trong tài khoản. - Đối thoại - **Chưa**
-- Cô không tranh cãi chuyện đó. Cô dừng giao dịch, bảo khách kiểm tra với ngân hàng của họ, rồi gọi ngân hàng của cô nếu giao dịch vẫn chưa rõ. - Đối thoại - **Chưa**
+- Alex phải không cháu? Cửa chính văn phòng chợ ở phía này nè. - Đối thoại - **Đã ghi âm**
+- Cháu tới phỏng vấn lúc 11:30 phải không? Vào cửa chính nhé, đừng đi hẻm. - Đối thoại - **Đã ghi âm**
+- Qua mấy quầy đổi tiền, cái cửa rộng có bảng màu xanh. Không phải con hẻm nhỏ bên trái đâu. - Đối thoại - **Đã ghi âm**
+- Vậy thì tốt. Cô sẽ đứng ở cửa chính với sổ tiệm. - Đối thoại - **Đã ghi âm**
+- Cây viết và mấy câu hỏi của cháu. Cô có sổ sách ba tháng gần đây rồi. - Đối thoại - **Đã ghi âm**
+- Cháu lấy sổ ra khi sẵn sàng nhé. Cô có sổ tiệm ở đây rồi. - Đối thoại - **Đã ghi âm**
+- Cháu ngồi đây cho đủ sáng. Cần gì cho bài thì hỏi cô. - Đối thoại - **Đã ghi âm**
+- Cô kiểm tra số tiền trên app ngân hàng của mình, đối chiếu tên người gửi rồi chờ số dư cập nhật. Ảnh chụp màn hình không phải là tiền về. - Đối thoại - **Đã ghi âm**
+- Đầu tiên cô tạm dừng giao hàng. Sau đó kiểm tra tài khoản, xác nhận số tiền, rồi chỉ giao khi tiền đã hiện trong tài khoản. - Đối thoại - **Đã ghi âm**
+- Cô không tranh cãi chuyện đó. Cô dừng giao dịch, bảo khách kiểm tra với ngân hàng của họ, rồi gọi ngân hàng của cô nếu giao dịch vẫn chưa rõ. - Đối thoại - **Đã ghi âm**
 - Cháu tới rồi thì mình làm luôn được. Nếu cần hôm khác thì gọi trước khi tới. - Đối thoại - **Chưa**
 - Cô phải mở sạp rồi. Cháu nhắn cô trước nha, để cô coi lát nữa còn sắp xếp được không. - Đối thoại - **Chưa**
 - Cô phải mở sạp rồi. Cháu nhắn cô trước nha, để cô coi lát nữa còn sắp xếp được không. - Đối thoại - **Chưa**
 - Ừ, lát rảnh cô coi nha cháu. - Đối thoại - **Chưa**
-- Cháu quay lại rồi. Mình phỏng vấn luôn nhé, trước khi chợ đóng cửa. - Đối thoại - **Chưa**
-- Cháu quay lại rồi. Ngồi xuống đi — hôm nay mình vẫn phỏng vấn được. - Đối thoại - **Chưa**
-- Không có gì. Mình tập trung nhé: cô kiểm tra giao dịch thế nào trước khi giao hàng? - Đối thoại - **Chưa**
-- Đúng rồi, cửa chính. Đừng đi vào hẻm; nhân viên chợ sẽ hướng dẫn cháu ra. - Đối thoại - **Chưa**
-- Được thôi. Lần sau cháu gọi trước để cô giữ giờ nhé. - Đối thoại - **Chưa**
-- Cháu lấy sổ ra khi sẵn sàng nhé. Cô có sổ tiệm ở đây rồi. - Đối thoại - **Chưa**
-- Cháu ngồi đây cho đủ sáng. Cần gì cho bài thì hỏi cô. - Đối thoại - **Chưa**
-- Cô kiểm tra số tiền trên app ngân hàng của mình, đối chiếu tên người gửi rồi chờ số dư cập nhật. Ảnh chụp màn hình không phải là tiền về. - Đối thoại - **Chưa**
-- Đầu tiên cô tạm dừng giao hàng. Sau đó kiểm tra tài khoản, xác nhận số tiền, rồi chỉ giao khi tiền đã hiện trong tài khoản. - Đối thoại - **Chưa**
-- Cô không tranh cãi chuyện đó. Cô dừng giao dịch, bảo khách kiểm tra với ngân hàng của họ, rồi gọi ngân hàng của cô nếu giao dịch vẫn chưa rõ. - Đối thoại - **Chưa**
+- Cháu quay lại rồi. Mình phỏng vấn luôn nhé, trước khi chợ đóng cửa. - Đối thoại - **Đã ghi âm**
+- Cháu quay lại rồi. Ngồi xuống đi — hôm nay mình vẫn phỏng vấn được. - Đối thoại - **Đã ghi âm**
+- Không có gì. Mình tập trung nhé: cô kiểm tra giao dịch thế nào trước khi giao hàng? - Đối thoại - **Đã ghi âm**
+- Đúng rồi, cửa chính. Đừng đi vào hẻm; nhân viên chợ sẽ hướng dẫn cháu ra. - Đối thoại - **Đã ghi âm**
+- Được thôi. Lần sau cháu gọi trước để cô giữ giờ nhé. - Đối thoại - **Đã ghi âm**
+- Cháu lấy sổ ra khi sẵn sàng nhé. Cô có sổ tiệm ở đây rồi. - Đối thoại - **Đã ghi âm**
+- Cháu ngồi đây cho đủ sáng. Cần gì cho bài thì hỏi cô. - Đối thoại - **Đã ghi âm**
+- Cô kiểm tra số tiền trên app ngân hàng của mình, đối chiếu tên người gửi rồi chờ số dư cập nhật. Ảnh chụp màn hình không phải là tiền về. - Đối thoại - **Đã ghi âm**
+- Đầu tiên cô tạm dừng giao hàng. Sau đó kiểm tra tài khoản, xác nhận số tiền, rồi chỉ giao khi tiền đã hiện trong tài khoản. - Đối thoại - **Đã ghi âm**
+- Cô không tranh cãi chuyện đó. Cô dừng giao dịch, bảo khách kiểm tra với ngân hàng của họ, rồi gọi ngân hàng của cô nếu giao dịch vẫn chưa rõ. - Đối thoại - **Đã ghi âm**
 - Cháu tới rồi thì mình làm luôn được. Nếu cần hôm khác thì gọi trước khi tới. - Đối thoại - **Chưa**
-- Cảm ơn cháu, Alex. Xong chương rồi gửi cô xem nhé. - Đối thoại - **Chưa**
-- Đó là tất cả những gì cô làm ở sạp. Cháu ghi vào bài trước khi nộp nhé. - Đối thoại - **Chưa**
-- Đi đi, cháu còn cả chương phải làm. Cần cô xem lại câu nào thì gọi. - Đối thoại - **Chưa**
-- Là số dư, không phải ảnh chụp. Và đừng bao giờ giao hàng chỉ vì một lời hứa. - Đối thoại - **Chưa**
-- Đi đường cẩn thận. Giờ này chợ đông lắm. - Đối thoại - **Chưa**
-- Bữa nay cô hủy lịch phỏng vấn rồi cháu. Tới lúc chợ đóng cửa cô không còn giờ trống nữa. - Đối thoại - **Chưa**
-- Bữa nay cô hủy lịch phỏng vấn rồi cháu. Tới lúc chợ đóng cửa cô không còn giờ trống nữa. - Đối thoại - **Chưa**
-- Cảm ơn cháu thông cảm nha. - Đối thoại - **Chưa**
+- Cảm ơn cháu, Alex. Xong chương rồi gửi cô xem nhé. - Đối thoại - **Đã ghi âm**
+- Đó là tất cả những gì cô làm ở sạp. Cháu ghi vào bài trước khi nộp nhé. - Đối thoại - **Đã ghi âm**
+- Đi đi, cháu còn cả chương phải làm. Cần cô xem lại câu nào thì gọi. - Đối thoại - **Đã ghi âm**
+- Là số dư, không phải ảnh chụp. Và đừng bao giờ giao hàng chỉ vì một lời hứa. - Đối thoại - **Đã ghi âm**
+- Đi đường cẩn thận. Giờ này chợ đông lắm. - Đối thoại - **Đã ghi âm**
+- Bữa nay cô hủy lịch phỏng vấn rồi cháu. Tới lúc chợ đóng cửa cô không còn giờ trống nữa. - Đối thoại - **Đã ghi âm**
+- Bữa nay cô hủy lịch phỏng vấn rồi cháu. Tới lúc chợ đóng cửa cô không còn giờ trống nữa. - Đối thoại - **Đã ghi âm**
+- Cảm ơn cháu thông cảm nha. - Đối thoại - **Đã ghi âm**
 
 ### Phòng Đào tạo UEH
 
