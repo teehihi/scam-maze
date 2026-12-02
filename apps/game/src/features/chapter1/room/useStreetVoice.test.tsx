@@ -2,7 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lineVoiceKey, setLineAudioFactoryForTests, type LineAudio } from "../device/lineVoice";
-import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
+import type { ActiveStoryNpcDialogue, AmbientStreetBark } from "../../testbus/openworld/simulation/storyNpcs";
 import { useStreetVoice } from "./useOutsideWorld";
 
 // Every voice ID is "recorded" here, so an unwanted request for Alex's reply would be observable.
@@ -55,7 +55,26 @@ function setup() {
 
 afterEach(() => setLineAudioFactoryForTests(null));
 
-describe("street voice after a reply", () => {
+describe("street voice", () => {
+  it("stops the ambient call and plays the NPC’s recorded first line on interaction", async () => {
+    setup();
+    const bark: AmbientStreetBark = {
+      npcId: "unverified_driver", speaker: { en: "Driver", vi: "Tài xế" },
+      text: { en: "Over here.", vi: "Qua đây nè." }, voiceId: "m02.driver.ambient",
+    };
+    const view = renderHook(
+      ({ current }: { current: ActiveStoryNpcDialogue | null }) =>
+        useStreetVoice(current, bark, "vi", { soundEnabled: true, englishFallback: false }),
+      { initialProps: { current: null } as { current: ActiveStoryNpcDialogue | null } },
+    );
+    await ready(0);
+    expect(lineVoiceKey()).toBe("street-bark:m02.driver.ambient");
+    view.rerender({ current: dialogue(null, "m02.driver.opening") });
+    await ready(1);
+    expect(created.map((audio) => audio.src)).toEqual(["/clip/m02.driver.ambient.mp3", "/clip/m02.driver.opening.mp3"]);
+    expect(lineVoiceKey()).toBe("street-line:7");
+  });
+
   it("plays the NPC at once without playing or fetching Alex's recorded reply", async () => {
     setup();
     renderHook(() => useStreetVoice(dialogue("m02.coba.interview.process.alex"), null, "en", { soundEnabled: true, englishFallback: false }));

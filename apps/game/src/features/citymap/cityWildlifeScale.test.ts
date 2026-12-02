@@ -22,9 +22,9 @@ describe("Saigon visual proportions", () => {
     expect(cityPetScale("labrador",.63) * CITY_PET_DIMENSIONS.labrador.withersUnits).toBeCloseTo(.63,4);
   });
 
-  it("only fits the two affected human rigs", () => {
+  it("only adds the accessory to the verified Alan rig", () => {
     expect(wearsCitySunglasses("npc-alan.optimized")).toBe(true);
-    expect(wearsCitySunglasses("npc-sofia.optimized")).toBe(true);
+    expect(wearsCitySunglasses("npc-sofia.optimized")).toBe(false);
     expect(wearsCitySunglasses("npc-linmei.optimized")).toBe(false);
     expect(wearsCitySunglasses("manvn.optimized")).toBe(false);
   });

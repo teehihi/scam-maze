@@ -2,7 +2,7 @@
 // task: Alex types two sentences of the thesis in Writing Mode, and the second sentence completes the
 // draft through the core (`COMPLETE_THESIS_TASK`). Progress, time, fatigue and quality stay in the
 // deterministic core. Free writing (one sentence per work session) stays underneath.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BellRing, CheckCircle2, PenLine, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ThesisQuality } from "../../../../../game/narrative/world";
@@ -50,6 +50,13 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
   const [versionSaved, setVersionSaved] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [draftSentence, setDraftSentence] = useState(() => draftSentenceOf(writing?.draft?.key));
+  const startWritingRef = useRef<HTMLButtonElement>(null);
+  const writingActive = writing?.active === true;
+  const wasWriting = useRef(writingActive);
+  useLayoutEffect(() => {
+    if (wasWriting.current && !writingActive) startWritingRef.current?.focus({ preventScroll: true });
+    wasWriting.current = writingActive;
+  }, [writingActive]);
 
   // Ctrl/Cmd+S saves a local draft version. It never touches the game state.
   useEffect(() => {
@@ -205,6 +212,7 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
         </header>
 
         <main className="min-w-0 p-4 sm:p-6">
+          {writingView ?? <>
           {draftTask === null ? (
             <p className="text-sm text-[#6b7280]">{t("planner.thesis.noTasks")}</p>
           ) : (
@@ -232,6 +240,7 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
                       type="button"
                       className="mt-3 inline-flex items-center gap-2 rounded-md bg-[#3a63c2] px-3 py-2 text-sm font-semibold text-white hover:bg-[#3155a8] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={!draftOpen || writing.active}
+                      ref={startWritingRef}
                       data-testid="thesis-draft-start"
                       onClick={() => {
                         setRejected(false);
@@ -278,6 +287,7 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
                   type="button"
                   className="inline-flex items-center gap-2 rounded-md bg-[#3a63c2] px-3 py-2 text-sm font-semibold text-white hover:bg-[#3155a8] disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={workBlocked}
+                  ref={startWritingRef}
                   data-testid="thesis-writing-start"
                   onClick={() => { setDraftMode(false); writing.setActive(true); }}
                 >
@@ -307,9 +317,9 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
             {progress >= 100 && <p className="mt-2 text-xs text-[#17624a]">{t("planner.thesis.complete")}</p>}
             {progress < 100 && timeUp && <p className="mt-2 text-xs text-[#6b7280]">{t("planner.thesis.timeUp")}</p>}
           </section>
+          </>}
         </main>
       </div>
-      {writingView}
     </div>
   );
 };

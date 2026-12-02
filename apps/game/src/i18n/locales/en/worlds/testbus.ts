@@ -25,6 +25,8 @@ const testbus = {
       prompt: {
         sitBench: "[E] Sit on the bench",
         standUpBench: "[E] Get up from the bench",
+        enterDisplayCar: "[E] Sit in the {{name}}",
+        leaveDisplayCar: "[E] Get out of the car",
         confirmRide: "[F] Confirm the ride · [E] Stand up",
         standUpRear: "[E] Stand up · Get off at the rear door",
         noMidway: "{{status}} · Not at a stop yet, you can't get off mid-route",

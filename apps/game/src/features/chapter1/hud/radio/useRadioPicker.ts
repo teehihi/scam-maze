@@ -3,7 +3,7 @@ import {
   nextRadioStation, radioStationFromStorage, rememberRadioStation, type RadioStation,
 } from "../../../roomv2/game/radioTracks";
 
-export const RADIO_KEY = "M";
+export const RADIO_KEY = "R";
 const KEYS: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", "Escape"]);
 
 export function useRadioPicker(enabled: boolean, canOpen: boolean, play: (station: RadioStation) => void) {
@@ -42,7 +42,8 @@ export function useRadioPicker(enabled: boolean, canOpen: boolean, play: (statio
       if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select"))) return;
-      if (canOpen && (event.code === "KeyM" || event.key.toLowerCase() === "m")) {
+      if (canOpen && (event.code === `Key${RADIO_KEY}` ||
+        ((!event.code || event.code === "Unidentified") && event.key.toUpperCase() === RADIO_KEY))) {
         event.preventDefault();
         event.stopImmediatePropagation();
         if (!event.repeat) toggle();

@@ -1,9 +1,11 @@
+import { BINH_TAY } from "../../testbus/openworld/world/binhTaySite";
 import type { City, CityRect } from "../../citymap/cityGen";
 import { CITY_SURFACE_CELL_METERS, type CitySurface, type SurfacePoint } from "../../citymap/citySurface";
 import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, residenceDriveFootprints } from "../../citymap/cityResidenceAmenitiesPlan";
 import { RESIDENCE_TOWERS, TOWER_HALF } from "../../citymap/cityResidencePlan";
 import { VINFAST_BUILDING } from "../../citymap/vinfastShowroomSite";
 import { coreWorldBuildingFootprints } from "../../citymap/coreWorldFootprints";
+import type { NavGraph, NavPoint } from "./saigonRoutePlanner";
 import { SAIGON_ROADS } from "./saigonRoads";
 
 type Polygon = readonly SurfacePoint[];
@@ -26,7 +28,15 @@ const authoredRoadPolys = SAIGON_ROADS.map(({x0,z0,x1,z1,widthM}) => {
       z0:Math.min(z0,z1)-Math.abs(nz),z1:Math.max(z0,z1)+Math.abs(nz)} };
 });
 
+export type AreaKey="residence"|"market"|"landmark"|"showroom"|"boarding";
+export type MapAreaLabel={key:AreaKey;x:number;z:number};
+const areaLabel=(key:AreaKey,r:CityRect):MapAreaLabel=>({key,x:(r.x0+r.x1)/2,z:(r.z0+r.z1)/2});
+
 export interface SaigonMinimapMap {
+  readonly areaLabels?: readonly MapAreaLabel[];
+  readonly graph?: NavGraph;
+  readonly findRenderedStreet?: (p:NavPoint)=>string|undefined;
+  readonly frame?: CityRect;
   /** Reuse the same local geometry until moving into a different cells window. */
   neighborhood(x: number, z: number, radiusM: number): Neighborhood;
 }
@@ -36,11 +46,17 @@ export interface SaigonMinimapMap {
  * asphalt polygons, not centerline strokes over buildings, water, or blocked alley ends.
  */
 export function createSaigonMinimapMap(
-  city: Pick<City, "buildings" | "water" | "core" | "apartmentClearance"> | undefined,
-  surface: Pick<CitySurface, "tiles"> | null,
+  city: Pick<City, "buildings" | "water" | "core" | "apartmentClearance"> & Partial<Pick<City, "frame" | "streets">> | undefined,
+  surface: (Pick<CitySurface, "tiles"> & Partial<Pick<CitySurface, "onSurface">>) | null,
   authoredBuildings: readonly CityRect[],
   hasVinfastShowroom = false,
+  graph?: NavGraph,
 ): SaigonMinimapMap {
+  const areaLabels:MapAreaLabel[]=city ? [
+    areaLabel("market",BINH_TAY),
+    {key:"boarding",x:22,z:-16.8}, // Phòng 6.07 in the boarding-house frontage
+    {key:"landmark",x:26,z:-356},
+  ] : [];
   const tiles = new Map<string, Record<Layer, Polygon[]>>();
   const get = (key: string) => {
     let tile = tiles.get(key);
@@ -62,10 +78,13 @@ export function createSaigonMinimapMap(
       for (const building of coreWorldBuildingFootprints(city.core.x,city.core.z)) add(building,"building");
       add({x0:city.core.x0,x1:city.core.x1,z0:city.core.z-5,z1:city.core.z+5},"road");
     }
-    if (hasVinfastShowroom) add(VINFAST_BUILDING, "building");
+    if (hasVinfastShowroom) {
+      add(VINFAST_BUILDING,"building");areaLabels.push(areaLabel("showroom",VINFAST_BUILDING));
+    }
     if (city.apartmentClearance) {
       const {parcel}=city.apartmentClearance;
       add(parcel,"park");
+      areaLabels.push(areaLabel("residence",parcel));
       for (const drive of residenceDriveFootprints(parcel)) add(drive,"road");
       for (const tower of RESIDENCE_TOWERS) add(towerRect(tower),"building");
       for (const pool of [RESIDENCE_POOL.main,RESIDENCE_POOL.kids]) add(pool,"water",pool.points);
@@ -81,9 +100,29 @@ export function createSaigonMinimapMap(
     for (const sidewalk of tile.sidewalk) mapTile.sidewalk.push(sidewalk);
   }
 
+  // Some rendered streets intentionally have no vehicle lane. Use their actual asphalt
+  // for the location caption, but never add them to the navigation graph.
+  const findRenderedStreet=(p:NavPoint):string|undefined=>{
+    let best=Infinity,name:string|undefined;
+    for(const street of city?.streets??[]) {
+      for(let i=1;i<street.points.length;i++) {
+        const [x,z]=street.points[i-1],[bx,bz]=street.points[i];
+        const dx=bx-x,dz=bz-z;
+        const at=Math.max(0,Math.min(1,((p.x-x)*dx+(p.z-z)*dz)/(dx*dx+dz*dz||1)));
+        const sx=x+at*dx,sz=z+at*dz;
+        const d=Math.hypot(p.x-sx,p.z-sz);
+        if(d<best && d<street.widthM*.5+4 && surface?.onSurface?.(sx,sz)) {
+          best=d;name=street.name;
+        }
+      }
+    }
+    return name;
+  };
   let lastKey = "";
   let lastView: Neighborhood;
   return {
+    graph,areaLabels,findRenderedStreet,
+    frame: city?.frame,
     neighborhood(x,z,radiusM) {
       const ax=cell(x-radiusM),az=cell(z-radiusM),bx=cell(x+radiusM),bz=cell(z+radiusM);
       const key=`${ax}:${az}:${bx}:${bz}`;

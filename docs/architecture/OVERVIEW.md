@@ -256,6 +256,16 @@ Components inside the game client (paths relative to `apps/game/src/`):
     released, look and trigger input are drained and ignored, and the probe stops, so input does
     not leak into the world or fire on resume.
   - `PLANNED`: NPC characters, area-based loading, the apartment, physics.
+- **Saigon ambient pedestrians:** Both the Chapter 1 exterior and the standalone city mount the
+  same ambient resident population after the world is ready. Some background pairs face and
+  gesture to each other, then break back to idle. During rain, nearby ambient walkers and
+  customers can jog to an unoccupied sidewalk position beneath a real bus canopy or rendered
+  frontage awning, then leave once the rain stays light enough. This is an optional sidewalk
+  intent in the existing traffic pedestrian brain, never a scripted mission NPC behavior. It
+  preserves active zebra crossings, checks the walkable pavement and collider footprint,
+  and keeps the existing visible skinned-rig budgets. The planner makes a small bounded
+  number of local decisions per tick; it doesn't introduce another crowd simulation.
+  See [the shelter and conversation verification guide](../gameplay/SAIGON_AMBIENT_PEDESTRIANS.md).
 - **In-game smartphone UI** (`IMPLEMENTED` for Chapter 1): 2D React overlay `PhoneOverlay` in
   `features/chapter1/phone/` (home, call history, messages, voicemail; the bank app moved to the
   laptop overlay in the rebuild). Phone calls are not shown in

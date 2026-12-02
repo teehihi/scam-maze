@@ -372,6 +372,8 @@ export const LAST_SUBMISSION_NARRATIVE_VI: NarrativeOverlay = {
   "events/m02.minh-warning/responses/cash-ride/label": "Nói rằng tôi tìm được chuyến rẻ hơn",
   "events/m02.minh-warning/responses/ignore/label": "Để sau hãy nói",
   "missions/m02.the-ride/title": "CHUYẾN ĐI",
+  "missions/m02.the-ride/paths/interview-in-progress/objective": "Cô Ba đã sẵn sàng. Hỏi cô cách kiểm tra tiền chuyển khoản trước khi giao hàng.",
+  "missions/m02.the-ride/paths/interview-in-progress/steps/ask": "Đặt một câu hỏi phỏng vấn cho Cô Ba",
   "missions/m02.the-ride/paths/reschedule-needed/objective": "Alex đã lỡ giờ hẹn. Mở Tin nhắn trên điện thoại và hỏi Cô Ba xem cô còn sắp xếp được không.",
   "missions/m02.the-ride/paths/reschedule-needed/steps/request": "Nhắn Cô Ba xin dời lịch phỏng vấn",
   "missions/m02.the-ride/paths/reschedule-pending/objective": "Chờ Cô Ba trả lời trong Tin nhắn. Buổi hẹn chưa được dời.",

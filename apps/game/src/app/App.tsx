@@ -70,7 +70,7 @@ function getBrowserStorage(): Storage | undefined {
 type Screen =
   | { kind: "menu" }
   | { kind: "chapter-loading"; request: ChapterLoadRequest }
-  | { kind: "chapter"; session: ChapterSession };
+  | { kind: "chapter"; session: ChapterSession; warmNewGame?: boolean };
 
 const saveSource = createLocalStorageSaveSource();
 
@@ -184,15 +184,14 @@ export const App: React.FC = () => {
     startChapterLoading({ kind: "new-game", chapterId: DEFAULT_CHAPTER_ID });
   }, [startChapterLoading]);
 
-  // The new game opens in the room that was built in the background on the menu, with no loading
-  // screen.
+  // A warm room skips the loading bar, not the New Game disclaimer or true live-frame gate.
   const enterNewGameDirect = useCallback(() => {
     const chapter = getChapter(DEFAULT_CHAPTER_ID);
     if (!chapter) {
       startNewGameLoading();
       return;
     }
-    setScreen((prev) => (prev.kind === "menu" ? { kind: "chapter", session: createNewChapterSession(chapter) } : prev));
+    setScreen((prev) => (prev.kind === "menu" ? { kind: "chapter", session: createNewChapterSession(chapter), warmNewGame: true } : prev));
   }, [startNewGameLoading]);
 
   const directNewGameAllowed =
@@ -254,14 +253,30 @@ export const App: React.FC = () => {
   const musicBufferRef = useRef<AudioBuffer | null>(null);
   const ambientBufferRef = useRef<AudioBuffer | null>(null);
   const hoverBufferRef = useRef<AudioBuffer | null>(null);
-  const musicFadedInRef = useRef<boolean>(false);
   const ambientFadedInRef = useRef<boolean>(false);
-  // Menu music is faded out on chapter screens; the street ambient keeps playing.
-  const onMenuScreen = screen.kind === "menu";
+  const onMenuScreen = route === "menu" && screen.kind === "menu";
   // The chapter room owns its sound; the menu’s copy fades out.
   const inChapter = screen.kind === "chapter";
   const onMenuScreenRef = useRef(onMenuScreen);
-  onMenuScreenRef.current = onMenuScreen;
+  // Continue can stage a live radio behind the curtain. Cut the menu source
+  // during the screen handoff, including any unfinished menu fade-in.
+  useLayoutEffect(() => {
+    onMenuScreenRef.current = onMenuScreen;
+    if (onMenuScreen) return;
+
+    const ctx = audioContextRef.current;
+    const gain = musicGainRef.current?.gain;
+    if (ctx && gain) {
+      gain.cancelScheduledValues(ctx.currentTime);
+      gain.setValueAtTime(0, ctx.currentTime);
+    }
+    const source = musicSourceRef.current;
+    musicSourceRef.current = null;
+    if (source) {
+      source.stop();
+      source.disconnect();
+    }
+  }, [onMenuScreen]);
 
   const playHoverSound = useCallback(() => {
     const ctx = audioContextRef.current;
@@ -287,7 +302,7 @@ export const App: React.FC = () => {
     const ctx = audioContextRef.current;
     const buf = musicBufferRef.current;
     const gainNode = musicGainRef.current;
-    if (!ctx || !buf || !gainNode || musicSourceRef.current) return;
+    if (!onMenuScreenRef.current || !ctx || !buf || !gainNode || musicSourceRef.current) return;
 
     if (ctx.state === "suspended") {
       ctx.resume().catch(() => {});
@@ -310,7 +325,6 @@ export const App: React.FC = () => {
       gainNode.gain.cancelScheduledValues(ctx.currentTime);
       gainNode.gain.setValueAtTime(0, ctx.currentTime);
       gainNode.gain.linearRampToValueAtTime(targetGain, ctx.currentTime + 3.0);
-      musicFadedInRef.current = true;
     } catch (err) {
       console.warn("Web Audio BGM source start error:", err);
     }
@@ -479,7 +493,6 @@ export const App: React.FC = () => {
       musicBufferRef.current = null;
       ambientBufferRef.current = null;
       hoverBufferRef.current = null;
-      musicFadedInRef.current = false;
       ambientFadedInRef.current = false;
     };
   }, [route, startMusicSource, startAmbientSource]);
@@ -524,12 +537,10 @@ export const App: React.FC = () => {
     const targetMaster = route === "menu" && settings.soundEnabled ? 1.0 : 0;
     masterGain.gain.setTargetAtTime(targetMaster, ctx.currentTime, 0.06);
 
-    // If BGM already completed initial fade-in, follow music volume changes reactively
-    // Off the menu screen (chapter loading or chapter) the music fades to 0 over about 1 s.
-    if (musicFadedInRef.current && route === "menu") {
-      const targetMusic =
-        settings.soundEnabled && onMenuScreen ? Math.max(0, Math.min(1, settings.musicVolume * 0.28)) : 0;
-      musicGain.gain.setTargetAtTime(targetMusic, ctx.currentTime, onMenuScreen ? 0.06 : 0.3);
+    if (musicSourceRef.current && onMenuScreen) {
+      const targetMusic = settings.soundEnabled ? Math.max(0, Math.min(1, settings.musicVolume * 0.28)) : 0;
+      musicGain.gain.cancelScheduledValues(ctx.currentTime);
+      musicGain.gain.setTargetAtTime(targetMusic, ctx.currentTime, 0.06);
     }
 
     if (sfxGain) {
@@ -684,6 +695,7 @@ export const App: React.FC = () => {
               <RoomChapterPage
                 session={roomSession}
                 entryCurtain={roomUnderCurtain}
+                warmNewGame={screen.kind === "chapter" && screen.warmNewGame}
                 onEntryStatus={roomUnderCurtain ? setResumeEntryStatus : undefined}
                 settings={settings}
                 onUpdateSettings={handleUpdateSettings}

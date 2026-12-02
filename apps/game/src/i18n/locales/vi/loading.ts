@@ -24,6 +24,10 @@ const loading: LocaleShape<typeof en> = {
   newGameEyebrow: "Câu chuyện mới",
   newGameTitle: "Về phòng của Alex",
   newGameSubtitle: "Đang chuẩn bị phòng của Alex.",
+  newGameDisclaimer: {
+    title: "Trước khi chơi",
+    body: "SCAMMAZE là trò chơi hư cấu, mô phỏng các tình huống lừa đảo để giúp bạn nhận biết và phòng tránh ngoài đời.",
+  },
   continueEyebrow: "Trò chơi đã lưu",
   continueTitle: "Tiếp tục",
   continueSubtitle: "Tiếp tục từ chỗ bạn đã dừng lại.",

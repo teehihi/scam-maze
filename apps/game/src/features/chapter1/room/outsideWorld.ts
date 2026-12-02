@@ -142,7 +142,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     ...(world.street?.solids ?? []),
     ...(world.districts?.solids ?? []),
   ].filter(({x0,x1,z0,z1}) => x1-x0 >= 3.5 && z1-z0 >= 3.5);
-  radarMap = createSaigonMinimapMap(undefined, null, authoredRadarBuildings);
+  radarMap = createSaigonMinimapMap(undefined, null, authoredRadarBuildings, false, world.traffic.graph);
   if (hooks.transitHost) {
     const transitHost = hooks.transitHost;
     // Read the seat selected by the existing boarding controller without changing TestBus.
@@ -188,8 +188,11 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   const cityLayoutSignal = cityLayoutAbort.signal;
   // Keep the wet glass neutral until the final skyline/sky is stable and has drawn.
   // The canonical boarding house and base street remain the fallback if expansion fails.
-  let windowFrameAtSettle: number | undefined;
-  const settleWindow = () => { windowFrameAtSettle = world.windowFrameId; };
+  // Indoor entries can reveal the real native street as soon as it has drawn.
+  // It is already the canonical skyline, not the standalone room's old miniature.
+  // An expansion mount must not briefly hide those same windows again.
+  let windowFrameAtSettle: number | undefined = roomFirst ? world.windowFrameId : undefined;
+  const settleWindow = () => { if (!roomFirst) windowFrameAtSettle = world.windowFrameId; };
   let citySeconds = 0;
   let ambientPending = true;
   const startVisibleLife = () => {
@@ -285,7 +288,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           ...(room.quality === "low" ? { lowPoolDetail: true } : {}),
           ...(feet ? { resumePosition: { x: feet[0], z: feet[2], ...(feet[1] > 12 ? { y: feet[1] + 1.62 } : {}) } } : {}),
         });
-        if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady);
+        if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady,world.traffic.graph);
       }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
       finally { settleWindow(); }

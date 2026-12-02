@@ -69,6 +69,7 @@ export interface Part {
   /** Source water feature for runtime material selection; preserved when tiled. */
   waterId?: string;
   distantFacade?: DistantFacade;
+  buildingAssetFallback?: string;
 }
 
 export interface CityMesh {
@@ -94,6 +95,8 @@ export interface CityMesh {
   canopies: Part[];
   /** Chi tiết dán lên mặt tiền: cửa cuốn, biển hiệu, mái hiên, ban công. Không vân, màu phẳng. */
   details: Part[];
+  /** Ground projections of physically rendered walk-under fabric awnings. */
+  pedestrianAwnings: CityRect[];
   /** Bồn nước inox trên mái — hình trụ. */
   drums: Part[];
   /** Cột đèn đường — hình trụ mảnh, dùng chung một lưới instanced. */
@@ -270,6 +273,7 @@ export interface BuildCityMeshOptions {
   generatedProps?: readonly PlannedCityProp[];
   /** Props/landmarks fitted before secondary utility poles and curb parking. */
   furnitureExclusions?: readonly CityRect[];
+  buildingAssetLots?: ReadonlySet<string>;
 }
 
 export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): CityMesh => {
@@ -290,6 +294,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   const trunks: Part[] = [];
   const canopies: Part[] = [];
   const details: Part[] = [];
+  const pedestrianAwnings: CityRect[] = [];
   const litFrontages: Part[] = [];
   const lampEmitters: CityMesh["lampEmitters"] = [];
   const facadePanels: CityMesh["facadePanels"] = [];
@@ -380,11 +385,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     }
   };
 
+  let buildingAssetFallback: string | undefined;
   const push = (list: Part[], p: Part): boolean => {
     // Building decorations must not consume the ground-prop, utility, or lamp budget.
     if (addingFacades && (list === details || list === litFrontages) && parts >= maxParts * 0.62) return false;
     if (parts >= maxParts || partHitsRealMap(p)) return false;
     parts += 1;
+    if (buildingAssetFallback) p.buildingAssetFallback = buildingAssetFallback;
     list.push(p);
     minY = Math.min(minY, p.y);
     maxY = Math.max(maxY, p.y + p.sy);
@@ -842,6 +849,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       ...REAL_WORLD_RECTS.map((r) => rectGap(b, r))),
   })).sort((a, b) => a.distance - b.distance);
   for (const { b } of visualBuildingOrder) {
+    buildingAssetFallback = opts.buildingAssetLots?.has(b.id) ? b.id : undefined;
     if (b.walkable) continue; // mặt công viên / sân: đã có ở lớp nền
     const klass = byDistrict.get(b.district)?.klass ?? "residential";
     const cx = (b.x0 + b.x1) / 2;
@@ -944,6 +952,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
               x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
               y: band.bottom, sx: faceWidth / bayCount - (bayCount > 1 ? 0.04 : 0), sy: band.height,
               sz: 1, ry, tile, band: band.kind, color: "#ffffff",
+              ...(buildingAssetFallback ? { buildingAssetFallback } : {}),
             });
           }
         }
@@ -1004,9 +1013,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const centreT = (k + 0.5) / pieces;
           // Mái hiên bạt vươn 1,5 m ra hè: che nắng và tạo bóng đổ trên vỉa hè — đúng ảnh tham chiếu.
           const off = wallPlane + outDir * 0.72;
-          push(details, alongX
+          const awning = alongX
             ? { x: b.x0 + 0.25 + faceLen * centreT, y: 3.25, z: off, sx: segLen, sy: 0.09, sz: 1.5, color: aw }
-            : { x: off, y: 3.25, z: b.z0 + 0.25 + faceLen * centreT, sx: 1.5, sy: 0.09, sz: segLen, color: aw });
+            : { x: off, y: 3.25, z: b.z0 + 0.25 + faceLen * centreT, sx: 1.5, sy: 0.09, sz: segLen, color: aw };
+          if (push(details, awning)) pedestrianAwnings.push({
+            x0: awning.x - awning.sx / 2, x1: awning.x + awning.sx / 2,
+            z0: awning.z - awning.sz / 2, z1: awning.z + awning.sz / 2,
+          });
         }
       }
       // biển dọc trước cửa: mảng màu bão hoà, đúng chất phố buôn bán
@@ -1280,6 +1293,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   let overhead = 0;
   const parkedBikeFootprints: Array<{ x: number; z: number; yaw: number; halfLength: number; halfWidth: number }> = [];
   addingFacades = false;
+  buildingAssetFallback = undefined;
   const PARKED_BIKE_HALF_LENGTH = 0.8;
   const PARKED_BIKE_HALF_WIDTH = 0.31;
   const BIKE_CLEARANCE = 0.12;
@@ -1846,7 +1860,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, retailBays, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, pedestrianAwnings, litFrontages, facadePanels, corridorFrontage, retailBays, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,

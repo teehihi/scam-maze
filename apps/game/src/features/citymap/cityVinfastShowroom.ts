@@ -368,6 +368,7 @@ export function mountVinfastShowroom(parent:T.Object3D, scene:T.Scene, software:
   }
 
   return {
+    display,
     update(x:number,z:number,night:number){
       const distance=currentDistance=Math.hypot(x-CENTER,z-middleZ);
       if(!started&&distance<155){

@@ -3,6 +3,9 @@ import * as THREE from "three";
 import { generateCity } from "./cityGen";
 import { extendTrafficGraph } from "./cityTraffic";
 import { addCityPedestrianPopulation, buildCityPedestrianPlan, resolveRealNpcVisualBudget } from "./cityPedestrians";
+import { humanoGameplaySlots } from "./cityHumanoPreview";
+import { makeEgyptianGameplaySlots } from "./cityEgyptianGameplay";
+import { EGYPTIAN_GAMEPLAY_FILES } from "./cityEgyptianAssets";
 import { inRealWorld } from "./realWorldFootprint";
 import { SaigonTrafficManager } from "../testbus/openworld/traffic";
 
@@ -32,6 +35,12 @@ describe("citywide sidewalk life", () => {
     expect(walkers.every((walker) => walkCell(city, walker.x, walker.z) === 0)).toBe(true);
     expect(new Set(plan.spawns.filter((spawn) => spawn.activity === "vendor").map((spawn) => spawn.id)).size).toBeGreaterThan(0);
     expect(plan.spawns.some((spawn) => spawn.activity === "talking" || spawn.activity === "queue" || spawn.activity === "phone")).toBe(true);
+
+    const humano = humanoGameplaySlots(plan.spawns);
+    expect(humano.size).toBe(7);
+    const egyptian = makeEgyptianGameplaySlots(plan.spawns.filter(spawn => !humano.has(spawn.id)), EGYPTIAN_GAMEPLAY_FILES);
+    expect(new Set(egyptian.values()).size).toBe(3);
+    expect([...egyptian.keys()].some(id => humano.has(id))).toBe(false);
 
     const sidewalkSamples = walkers.flatMap((walker) => {
       const [a, b] = walker.route!;

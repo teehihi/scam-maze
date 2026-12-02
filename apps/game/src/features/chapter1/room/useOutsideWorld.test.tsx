@@ -45,3 +45,21 @@ it("keeps the street checkpoint settled across the first and later live HUD upda
     expect(result.current.resumeSettled).toBe(true);
   }
 });
+
+it("starts room-first exterior preparation immediately after the host enables the visible room", async () => {
+  vi.stubEnv("MODE", "development");
+  vi.useFakeTimers();
+  const engine = { setOutside: vi.fn() } as unknown as NonNullable<Parameters<typeof useOutsideWorld>[0]>;
+  vi.mocked(attachOutsideWorld).mockResolvedValue(null);
+  const { rerender } = renderHook(({ visible }) => useOutsideWorld(engine, visible), {
+    initialProps: { visible: false },
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(attachOutsideWorld).not.toHaveBeenCalled();
+  rerender({ visible: true });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.dynamicImportSettled();
+  });
+  expect(attachOutsideWorld).toHaveBeenCalledWith(engine, expect.objectContaining({ roomFirst: true }));
+});

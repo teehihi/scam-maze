@@ -1,3 +1,4 @@
+import { planNativeMarketHouse, type CityBuildingAssetSlot } from "../../../citymap/cityBuildingAssetPlan";
 import { atThdMouth, THD_LINK_HALF, THD_LINK_WALK, THD_LINK_Z } from "../world/tranHungDaoLink";
 import { planWestSkyline } from "../world/binhTaySite";
 import { LTT_SOUTH_FRONTAGE, lttSouthCurbX, lttSouthWalkBackX, lttSouthWalkX } from "./lttSouthFrontage";
@@ -14,6 +15,7 @@ import { type SaigonTrafficManager } from '../traffic';
 import * as T from 'three';
 import { CURB_HEIGHT, rect, ROUTE_BOARD, STOP_SIGN, type Point, type Solid } from './boarding';
 import { ROUTE } from './transit';
+import { BUS_SHELTER_ROOF } from './busShelterRoof';
 import { BENCH_LOCAL_Z, BENCH_X } from './benchSeats';
 import { asset, batch, box, contact, contactMaterial, granular, label, lamp, material, mesh, orb, plane, polygon, random, rod, rounded, textLabel, tube, write } from './scene-kit';
 
@@ -84,7 +86,7 @@ function stopEnvironment(parent: T.Group, solids: Solid[], stopZ: number, destin
   const bench = material(0xabb6b8, 0.42, 0.65);
   const light = lamp(0xe9ebcb, 1.0);
   const glass = new T.MeshPhysicalMaterial({ color: 0x729c98, metalness: 0.23, roughness: 0.14, transparent: true, opacity: 0.23, side: T.DoubleSide, depthWrite: false, clearcoat: 0.7, envMapIntensity: 1.15 });
-  const centre = 1.12;
+  const centre = BUS_SHELTER_ROOF.centerZ;
   const ends = [-2.39, -0.59, 1.12, 2.84, 4.63];
   for (const z of ends) {
     box(g, [3.99, 1.43, z], [0.10, 2.54, 0.10], steel);
@@ -103,10 +105,12 @@ function stopEnvironment(parent: T.Group, solids: Solid[], stopZ: number, destin
   box(g, [4.09, 2.627, centre], [0.09, 0.13, 7.78], rim);
   // Barrel-vaulted canopy from the Drive stop, fitted to the existing posts and boarding bay.
   const arc=(u:number)=>2.84-.21*u+.52*Math.sin(Math.PI*u);
-  for(let j=0;j<12;j++){const u=j/12,v=(j+1)/12,dx=2.69/12,dy=arc(v)-arc(u);
-    box(g,[1.47+(u+v)*1.345,(arc(u)+arc(v))*.5,centre],[Math.hypot(dx,dy)+.008,.044,7.78],roof).rotation.z=Math.atan2(dy,dx);
-    if(j%3===0)box(g,[1.47+u*2.69,arc(u)-.04,centre],[.047,.066,7.78],nickel);}
-  for(const z of ends){const pts:[number,number,number][]=Array.from({length:9},(_,j)=>[1.47+j*2.69/8,arc(j/8)-.055,z]);tube(g,pts,.042,rim,12);}
+  const { x0, x1, depth } = BUS_SHELTER_ROOF;
+  const roofWidth = x1 - x0;
+  for(let j=0;j<12;j++){const u=j/12,v=(j+1)/12,dx=roofWidth/12,dy=arc(v)-arc(u);
+    box(g,[x0+(u+v)*roofWidth*.5,(arc(u)+arc(v))*.5,centre],[Math.hypot(dx,dy)+.008,.044,depth],roof).rotation.z=Math.atan2(dy,dx);
+    if(j%3===0)box(g,[x0+u*roofWidth,arc(u)-.04,centre],[.047,.066,depth],nickel);}
+  for(const z of ends){const pts:[number,number,number][]=Array.from({length:9},(_,j)=>[x0+j*roofWidth/8,arc(j/8)-.055,z]);tube(g,pts,.042,rim,12);}
   for (const z of [0.27, 1.98]) {
     const panel = plane(g, [3.994, 1.43, z], [1.63, 1.93], glass, X_ANGLE);
     panel.renderOrder = 2;
@@ -219,10 +223,11 @@ export function buildStreet(
   manager?: T.LoadingManager,
   onAssetLoaded?: (obj: T.Object3D) => void,
   trafficMgr?: SaigonTrafficManager,
-  opts: { lttSouthSetback?: boolean; thdLink?: boolean } = {},
+  opts: { lttSouthSetback?: boolean; thdLink?: boolean; missionHouses?: boolean } = {},
 ) {
   const environment = new T.Group(); scene.add(environment);
   const solids: Solid[] = [];
+  const nativeMissionLots: { slot: CityBuildingAssetSlot; legacy: readonly [T.Group,T.Group] }[] = [];
   const layoutFootprints = new Map<Solid, Solid>();
   const setbacks = opts.lttSouthSetback === true;
   const thd = opts.thdLink === true;
@@ -461,6 +466,18 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     const yaw = side * X_ANGLE;
     const face = (distance: number) => x + inward * distance;
     const back = 6.6 + rng() * 2.40;
+    const footprint=rect(x + side * back * 0.5, z, back, w);
+    const parent = g;
+    const slot = opts.missionHouses && parent.parent && nativeMissionLots.length < 1 && sign !== 0 && sign !== 1 && sign !== 4
+      ? planNativeMarketHouse(z, side, footprint, height) : undefined;
+    if (slot) {
+      const near = new T.Group(), far = new T.Group();
+      near.name = `${slot.building.id}:near-original`;
+      far.name = `${slot.building.id}:far-original`;
+      near.userData.shell = far;
+      g = near;
+      nativeMissionLots.push({ slot, legacy: [near, far] });
+    }
     box(g, [x + side * back / 2, height / 2 + 0.15, z], [back, height, w], facade);
     box(g, [face(0.065), 0.46, z], [0.20, 0.58, w + 0.02], floorColor);
     box(g, [face(0.039), 1.632, z], [0.10, 2.54, w - 0.33], balconyShadow);
@@ -532,7 +549,10 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     plane(far,[face(.02),1.61,z],[w-.17,2.89],shopfronts[sign%2],yaw);
     plane(far,[face(.024),3.23,z],[w-.12,.64],business,yaw);
     for(let n=0;n<floors;n++)plane(far,[face(.025),4.95+n*2.84,z],[w-.08,2.62],periodFacade,yaw);
-    const footprint=rect(x + side * back * 0.5, z, back, w);
+    if (slot) {
+      batch(g); batch(far);
+      (parent.userData.missionFallbacks ??= []).push({ near: g, far });
+    }
     solids.push(footprint);
     if(setback)layoutFootprints.set(footprint,rect(originalX + side * back * 0.5, z, back, w));
   }
@@ -620,7 +640,10 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
       rod(far,[xx,.16,zz],[xx,4.68,zz],.14,bark,.07,5);
       for(let i=0;i<3;i++){const card=plane(far,[xx,4.88,zz],[5.7,3.7],leaves,i*Math.PI/3);card.castShadow=false;}
     }
-    batch(far);far.visible=false;batch(block);freezeStaticMatrices(block);freezeStaticMatrices(far);
+    batch(far);far.visible=false;batch(block);
+    const fallbacks = block.userData.missionFallbacks as { near: T.Group; far: T.Group }[] | undefined;
+    if (fallbacks) for (const own of fallbacks) { block.add(own.near); far.add(own.far); }
+    freezeStaticMatrices(block);freezeStaticMatrices(far);
   }
 
   const dressing = new T.Group(); environment.add(dressing);
@@ -884,6 +907,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     solids,
     // Bake the seed against the original authored footprints so the setback cannot reseed other parcels.
     layoutSolids: layoutFootprints.size ? solids.map(s=>layoutFootprints.get(s)??s) : solids,
+    nativeMissionLots,
     blocks,
     environment,
     setWind(strength: number) {

@@ -85,31 +85,27 @@
 
 ### Cô Ba
 
-- Alex phải không cháu? Cửa chính văn phòng chợ ở phía này nè. - Đối thoại - **Đã ghi âm**
-- Cháu tới phỏng vấn lúc 11:30 phải không? Vào cửa chính nhé, đừng đi hẻm. - Đối thoại - **Đã ghi âm**
-- Qua mấy quầy đổi tiền, cái cửa rộng có bảng màu xanh. Không phải con hẻm nhỏ bên trái đâu. - Đối thoại - **Đã ghi âm**
-- Vậy thì tốt. Cô sẽ đứng ở cửa chính với sổ tiệm. - Đối thoại - **Đã ghi âm**
+- Alex ơi, cô ở bên sạp này nè. - Đối thoại - **Chưa**
+- Chào Alex, cháu tới đúng sạp rồi. Cô còn bán hàng chút; trong lúc chờ mình soạn sổ với câu hỏi trước nghen. - Đối thoại - **Chưa**
+- Cháu ghi lại câu nào muốn hỏi trước đi. Cô để riêng sổ tiệm cho mình coi nha. - Đối thoại - **Chưa**
+- Cảm ơn cháu. Tới giờ thì ghé lại sạp cô nha. - Đối thoại - **Chưa**
+- Alex ơi, giờ cô rảnh rồi nè. - Đối thoại - **Chưa**
+- Cháu vô ngồi đi Alex. Giờ mình phỏng vấn luôn được nè. - Đối thoại - **Chưa**
+- Ừ, cô có sổ đây rồi. Cháu hỏi câu đầu đi. - Đối thoại - **Chưa**
 - Cây viết và mấy câu hỏi của cháu. Cô có sổ sách ba tháng gần đây rồi. - Đối thoại - **Đã ghi âm**
 - Cháu lấy sổ ra khi sẵn sàng nhé. Cô có sổ tiệm ở đây rồi. - Đối thoại - **Đã ghi âm**
 - Cháu ngồi đây cho đủ sáng. Cần gì cho bài thì hỏi cô. - Đối thoại - **Đã ghi âm**
 - Cô kiểm tra số tiền trên app ngân hàng của mình, đối chiếu tên người gửi rồi chờ số dư cập nhật. Ảnh chụp màn hình không phải là tiền về. - Đối thoại - **Đã ghi âm**
 - Đầu tiên cô tạm dừng giao hàng. Sau đó kiểm tra tài khoản, xác nhận số tiền, rồi chỉ giao khi tiền đã hiện trong tài khoản. - Đối thoại - **Đã ghi âm**
 - Cô không tranh cãi chuyện đó. Cô dừng giao dịch, bảo khách kiểm tra với ngân hàng của họ, rồi gọi ngân hàng của cô nếu giao dịch vẫn chưa rõ. - Đối thoại - **Đã ghi âm**
-- Cháu tới rồi thì mình làm luôn được. Nếu cần hôm khác thì gọi trước khi tới. - Đối thoại - **Chưa**
 - Cô phải mở sạp rồi. Cháu nhắn cô trước nha, để cô coi lát nữa còn sắp xếp được không. - Đối thoại - **Chưa**
 - Cô phải mở sạp rồi. Cháu nhắn cô trước nha, để cô coi lát nữa còn sắp xếp được không. - Đối thoại - **Chưa**
 - Ừ, lát rảnh cô coi nha cháu. - Đối thoại - **Chưa**
-- Cháu quay lại rồi. Mình phỏng vấn luôn nhé, trước khi chợ đóng cửa. - Đối thoại - **Đã ghi âm**
-- Cháu quay lại rồi. Ngồi xuống đi — hôm nay mình vẫn phỏng vấn được. - Đối thoại - **Đã ghi âm**
-- Không có gì. Mình tập trung nhé: cô kiểm tra giao dịch thế nào trước khi giao hàng? - Đối thoại - **Đã ghi âm**
-- Đúng rồi, cửa chính. Đừng đi vào hẻm; nhân viên chợ sẽ hướng dẫn cháu ra. - Đối thoại - **Đã ghi âm**
-- Được thôi. Lần sau cháu gọi trước để cô giữ giờ nhé. - Đối thoại - **Đã ghi âm**
 - Cháu lấy sổ ra khi sẵn sàng nhé. Cô có sổ tiệm ở đây rồi. - Đối thoại - **Đã ghi âm**
 - Cháu ngồi đây cho đủ sáng. Cần gì cho bài thì hỏi cô. - Đối thoại - **Đã ghi âm**
 - Cô kiểm tra số tiền trên app ngân hàng của mình, đối chiếu tên người gửi rồi chờ số dư cập nhật. Ảnh chụp màn hình không phải là tiền về. - Đối thoại - **Đã ghi âm**
 - Đầu tiên cô tạm dừng giao hàng. Sau đó kiểm tra tài khoản, xác nhận số tiền, rồi chỉ giao khi tiền đã hiện trong tài khoản. - Đối thoại - **Đã ghi âm**
 - Cô không tranh cãi chuyện đó. Cô dừng giao dịch, bảo khách kiểm tra với ngân hàng của họ, rồi gọi ngân hàng của cô nếu giao dịch vẫn chưa rõ. - Đối thoại - **Đã ghi âm**
-- Cháu tới rồi thì mình làm luôn được. Nếu cần hôm khác thì gọi trước khi tới. - Đối thoại - **Chưa**
 - Cảm ơn cháu, Alex. Xong chương rồi gửi cô xem nhé. - Đối thoại - **Đã ghi âm**
 - Đó là tất cả những gì cô làm ở sạp. Cháu ghi vào bài trước khi nộp nhé. - Đối thoại - **Đã ghi âm**
 - Đi đi, cháu còn cả chương phải làm. Cần cô xem lại câu nào thì gọi. - Đối thoại - **Đã ghi âm**
@@ -253,31 +249,27 @@
 
 ### Cô Ba
 
-- Alex, is that you? The market office entrance is on this side. - Dialogue - **Missing**
-- Are you here for the 11:30 interview? Come to the main entrance, not the alley. - Dialogue - **Missing**
-- Past the money changers, the wide door with the green sign. Not the narrow alley on the left. - Dialogue - **Missing**
-- Good. I will be at the entrance with the shop ledger. - Dialogue - **Missing**
+- Alex, over here by the stall. - Dialogue - **Missing**
+- Hi Alex. You're at the right stall. I'm still tending the shop, but we can get the notes ready while you wait. - Dialogue - **Missing**
+- Write down what you want to ask first. I'll set aside the shop records for us. - Dialogue - **Missing**
+- Thanks, Alex. Come by the stall when it's time. - Dialogue - **Missing**
+- Alex, I'm free now if you still want to talk. - Dialogue - **Missing**
+- Come sit down, Alex. We have time for the interview now. - Dialogue - **Missing**
+- Of course. I've got my notes here. Go ahead with your first question. - Dialogue - **Missing**
 - A pen and your questions. I have the shop records from the last three months. - Dialogue - **Missing**
 - Take your notes out when you are ready. I have the shop records here. - Dialogue - **Missing**
 - Sit here where the light is better. Ask what you need for the chapter. - Dialogue - **Missing**
 - We check the amount in our own bank app, match the sender name, and wait for the balance to update. A screenshot is not payment. - Dialogue - **Missing**
 - First we pause the handover. Then we check our account, confirm the amount, and only release the goods after the credit appears. - Dialogue - **Missing**
 - We do not argue over it. We stop the sale, ask the customer to check with their bank, and call our own bank if the transfer is still unclear. - Dialogue - **Missing**
-- We can still finish now that you are here. If you need another day, call before you come. - Dialogue - **Missing**
 - I had to open the stall. Message me first, and I'll tell you if I can make time later. - Dialogue - **Missing**
 - I had to open the stall. Message me first, and I'll tell you if I can make time later. - Dialogue - **Missing**
 - Okay, I'll check when I have a moment. - Dialogue - **Missing**
-- You made it back. We can do the interview now, before the market closes. - Dialogue - **Missing**
-- You came back. Sit down — we can still do the interview today. - Dialogue - **Missing**
-- Of course. Let us keep it focused: how do you check a transfer before handing over goods? - Dialogue - **Missing**
-- Yes, the main entrance. Do not come through the alley; the market staff will redirect you. - Dialogue - **Missing**
-- All right. Call before you come next time so I can keep a slot open. - Dialogue - **Missing**
 - Take your notes out when you are ready. I have the shop records here. - Dialogue - **Missing**
 - Sit here where the light is better. Ask what you need for the chapter. - Dialogue - **Missing**
 - We check the amount in our own bank app, match the sender name, and wait for the balance to update. A screenshot is not payment. - Dialogue - **Missing**
 - First we pause the handover. Then we check our account, confirm the amount, and only release the goods after the credit appears. - Dialogue - **Missing**
 - We do not argue over it. We stop the sale, ask the customer to check with their bank, and call our own bank if the transfer is still unclear. - Dialogue - **Missing**
-- We can still finish now that you are here. If you need another day, call before you come. - Dialogue - **Missing**
 - Thank you, Alex. Send me the chapter when it is finished. - Dialogue - **Missing**
 - That is everything I use at the stall. Put it in the chapter before you hand it in. - Dialogue - **Missing**
 - Go on, you still have a chapter to finish. Call me if you need me to check a line. - Dialogue - **Missing**
