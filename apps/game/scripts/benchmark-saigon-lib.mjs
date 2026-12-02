@@ -9,7 +9,7 @@ const suites = { legacy: automated, ...PHASE_SCENARIOS };
 const playableBus = new Set(["drive","stream-drive","steady-drive"]);
 export const scenarioPhase = scenario => Object.entries(PHASE_SCENARIOS).find(([,names])=>names.includes(scenario))?.[0] ?? "legacy";
 const allScenarios = [...SCENARIOS,...Object.values(PHASE_SCENARIOS).flat()];
-const usage = "benchmark-saigon.mjs [--base=http://localhost:5174] [--repeats=3] [--headed] [--require-hardware] [--suite=legacy|loading|streaming|steady | --scenarios=cold,warm,...]";
+const usage = "benchmark-saigon.mjs [--base=http://localhost:5174] [--repeats=3] [--quality=auto|low|medium|high] [--headed] [--require-hardware] [--suite=legacy|loading|streaming|steady | --scenarios=cold,warm,...]";
 
 export function parseOptions(argv) {
   const values = new Map();
@@ -21,7 +21,7 @@ export function parseOptions(argv) {
   for (const name of values.keys()) {
     if (!["base","repeats","headed","require-hardware","scenarios","software","out","revision","channel","timeout-ms","capture-ms",
       "width","height","settle-ms","drive-ms","help","single-process","suite","quiet-ms","quiet-timeout-ms",
-      "steady-stationary-ms","steady-walk-ms","render-attribution"].includes(name)) throw Error(`Unknown flag --${name}`);
+      "steady-stationary-ms","steady-walk-ms","quality","render-attribution"].includes(name)) throw Error(`Unknown flag --${name}`);
   }
   function int(key, fallback, lo, hi) {
     const n = Number(values.get(key) ?? fallback);
@@ -32,13 +32,15 @@ export function parseOptions(argv) {
   if (!["https:","http:"].includes(base.protocol)) throw new Error("Expected an HTTP development server");
   const software=values.has("software"), requireHardware=values.has("require-hardware"), headed=values.has("headed");
   if (software && requireHardware) throw new Error("--software and --require-hardware are mutually exclusive");
+  const quality=values.get("quality")??"auto";
+  if(!["auto","low","medium","high"].includes(quality))throw Error("Expected --quality=auto|low|medium|high");
   const suite = values.get("suite");
   if (suite && !Object.hasOwn(suites,suite)) throw Error(`Unknown suite; choose from ${Object.keys(suites).join(",")}`);
   if (suite && values.has("scenarios")) throw Error("--suite and --scenarios are mutually exclusive");
   const scenarios = [...new Set(values.has("scenarios") ? values.get("scenarios").split(",") : suites[suite ?? "legacy"])];
   if (scenarios.some(s=>!allScenarios.includes(s))) throw new Error(`Unknown scenario; choose from ${allScenarios.join(",")}`);
   if (!headed && !values.has("help") && scenarios.some(s=>playableBus.has(s))) throw Error("drive requires --headed for human-operated Bus 06");
-  const opts={ base:base.href, repeats:int("repeats",3,1,12), headed, requireHardware, software, scenarios,
+  const opts={ base:base.href, repeats:int("repeats",3,1,12), headed, requireHardware, software, scenarios, ...(values.has("quality")?{quality}:{}),
     singleProcess:values.has("single-process"), channel:values.get("channel"), help: values.has("help"), usage,
     output:values.get("out") ?? "artifacts/saigon-benchmark.json", revision:values.get("revision") ?? null,
     captureMs:int("capture-ms",14000,2000,180000), settleMs:int("settle-ms",1500,0,30000),

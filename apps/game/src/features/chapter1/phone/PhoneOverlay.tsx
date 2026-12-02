@@ -107,7 +107,7 @@ export interface PhoneOverlayProps {
    * when it is there (`model`), else on a flat frame in the same place (`fallback`). No backdrop:
    * the room stays visible around it.
    */
-  held?: { screenSink: PhoneScreenSink; mode: "model" | "fallback" };
+  held?: { screenSink: PhoneScreenSink; mode: "model" | "fallback"; besideLaptop?: boolean };
   /**
    * A contact who is calling Alex now (`DeviceItemDef.incomingCall`). The phone shows the incoming call
    * over everything else. Accept opens the call in Calls, connected; Decline is reported to the layer.
@@ -154,7 +154,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
 }) => {
   const { t } = useTranslation("chapter1");
   const viewport = useViewport();
-  const heldLayout = useMemo(() => heldPhoneLayout(viewport), [viewport]);
+  const heldLayout = useMemo(() => heldPhoneLayout(viewport, held?.besideLaptop), [viewport, held?.besideLaptop]);
   const [route, setRoute] = useState<PhoneRoute>(initialRoute);
   const [locked, setLocked] = useState<boolean>(startLocked ?? initialRoute === "home");
   const [openItems, setOpenItems] = useState<Readonly<Record<string, string | null>>>({});

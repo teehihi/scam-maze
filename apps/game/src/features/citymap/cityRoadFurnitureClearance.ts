@@ -1,4 +1,4 @@
-import type { CityProp, CityRect } from "./cityGen";
+import type { City, CityProp, CityRect } from "./cityGen";
 import type { CitySurface, SurfacePoint } from "./citySurface";
 import { sidewalkWidthOf } from "./roadSpec";
 
@@ -210,13 +210,32 @@ export function landingLevel(landing:CrossingLanding,x:number,z:number) {
   return Math.max(0,Math.min(along,1));
 }
 
-/** Use size of the actual model's placement, not a centre-point road test. */
+
+const PROP_DIMENSIONS = {
+  tree:[.50,.50],lamp:[.4,.4],bin:[.65,.65],moto:[.8,1.9],stall:[1.8,1.5],
+  sign:[.75,.25],cone:[.35,.35],hoarding:[3,.24],tank:[1.4,1.4],clothes:[1.6,.54],shrine:[.9,.9],
+} as const;
+
+export function orientedFurnitureBounds(x:number,z:number,yaw:number,width:number,depth:number):CityRect {
+  const c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw));
+  const dx=(c*width+s*depth)*.5,dz=(s*width+c*depth)*.5;
+  return {x0:x-dx,x1:x+dx,z0:z-dz,z1:z+dz};
+}
+
 export function generatedPropFootprint(p:CityProp):CityRect {
-  const [w,d]=({tree:[.22,.22],lamp:[.4,.4],bin:[.65,.65],moto:[.8,1.9],stall:[1.8,1.5],
-    sign:[.75,.25],cone:[.35,.35],hoarding:[3,.24],tank:[1.4,1.4],clothes:[1.6,.54],shrine:[.9,.9]} as const)[p.kind];
-  const c=Math.abs(Math.cos(p.rot)),s=Math.abs(Math.sin(p.rot));
-  const dx=(c*w+s*d)*.5,dz=(s*w+c*d)*.5;
-  return {x0:p.x-dx,x1:p.x+dx,z0:p.z-dz,z1:p.z+dz};
+  const [width,depth]=PROP_DIMENSIONS[p.kind];
+  return orientedFurnitureBounds(p.x,p.z,p.rot,width,depth);
+}
+
+/** Geometry is baked and centred by streetFurniture; use that post-load size, not an advertised GLB size. */
+export function fitFurnitureFootprint(size:{x:number;z:number},width:number,depth:number,maxScale=1) {
+  if(!Number.isFinite(size.x)||!Number.isFinite(size.z)||size.x<=0||size.z<=0)return null;
+  return Math.min(maxScale,width/size.x,depth/size.z);
+}
+
+export function fitGeneratedPropModel(p:CityProp,size:{x:number;z:number}) {
+  const [width,depth]=PROP_DIMENSIONS[p.kind];
+  return fitFurnitureFootprint(size,width,depth);
 }
 
 export function allowedGeneratedProp(p:CityProp,surface:CitySurface,crossings?:StreetCrossingClearance){
@@ -225,4 +244,97 @@ export function allowedGeneratedProp(p:CityProp,surface:CitySurface,crossings?:S
   // A courtyard/frontage property doesn't have to be on the public sidewalk, but
   // a kerb-side placement must rest on pavement that actually survived clipping.
   return !p.streetId||surface.onSidewalkFootprint(foot);
+}
+
+function nearestOwnedSegment(p:CityProp,candidates:readonly Segment[]){
+  let best:{s:Segment;side:number;distance:number;d:number}|undefined;
+  for(const s of candidates){
+    const dx=p.x-s.a[0],dz=p.z-s.a[1];
+    const t=dx*s.ux+dz*s.uz;
+    const d=dz*s.ux-dx*s.uz;
+    const distance=Math.hypot(t-Math.max(0,Math.min(s.length,t)),d);
+    if(!best||distance<best.distance)best={s,side:Math.sign(d)||1,distance,d};
+  }
+  return best;
+}
+
+/** A road-local +Z normal pointing away from the carriageway and into the sidewalk. */
+export const sidewalkFacingYaw=(ux:number,uz:number,side:number)=>Math.atan2(-uz*side,ux*side);
+
+export type TreeCrownClearance=Readonly<{halfWidthX:number;halfWidthZ:number}>;
+export type PlannedCityProp=CityProp & { treeCrown?:TreeCrownClearance };
+// Full layered leaf cards (including maximum jitter/wind) extend roughly 3.4 m at base scale.
+export const GENERATED_TREE_CROWN_RADIUS_M=3.4;
+const maxTreeRadius=GENERATED_TREE_CROWN_RADIUS_M*1.12;
+const treeWidths=[maxTreeRadius,3.1,2.5,2.0,1.55,1.18,.88];
+const crownPairs=treeWidths.flatMap(halfWidthX=>treeWidths.map(halfWidthZ=>({halfWidthX,halfWidthZ})))
+  .sort((a,b)=>b.halfWidthX*b.halfWidthZ-a.halfWidthX*a.halfWidthZ);
+
+export function planGeneratedProps(city:Pick<City,"buildings"|"props"|"water">,surface:CitySurface,options:{
+  crossings?:StreetCrossingClearance;
+  protectedSolids?:readonly CityRect[];
+}={}){
+  const byStreet=new Map<string,Segment[]>();
+  for(const s of surface.segments){
+    const list=byStreet.get(s.street.id);
+    if(list)list.push(s);else byStreet.set(s.street.id,[s]);
+  }
+  const obstacles=makeClearanceIndex([...city.buildings.filter(b=>!b.walkable),...(options.protectedSolids??[]),...city.water]);
+  const occupied=makeClearanceIndex<CityRect>();
+  const accepted:PlannedCityProp[]=[];
+  const expand=(r:CityRect,n:number)=>({x0:r.x0-n,x1:r.x1+n,z0:r.z0-n,z1:r.z1+n});
+  for(const prop of city.props){
+    const owned=prop.streetId?nearestOwnedSegment(prop,byStreet.get(prop.streetId)??[]):undefined;
+    if(prop.streetId&&!owned)continue;
+    let rot=prop.rot;
+    if(owned){
+      const {s,side,d}=owned;
+      const walkYaw=sidewalkFacingYaw(s.ux,s.uz,side);
+      if(prop.kind==="lamp") rot=walkYaw+Math.PI;
+      // Preserve the bike's forward/reverse identity while making its long model axis parallel to the curb.
+      if(prop.kind==="moto"){
+        const tangent=Math.atan2(s.ux,s.uz);
+        rot=tangent+(Math.cos(prop.rot-tangent)<0?Math.PI:0);
+      }
+      if(prop.kind==="bin"||prop.kind==="stall"||prop.kind==="clothes"){
+        // Front toward the accessible half of the pavement, not into the neighbouring facade.
+        const deep=Math.abs(d)>s.street.widthM*.5+sidewalkWidthOf(s.street)*.5;
+        rot=walkYaw+(deep?Math.PI:0);
+      }
+    }
+    const p=rot===prop.rot?prop:{...prop,rot};
+    const foot=generatedPropFootprint(p);
+    // Reject cheap spatial-index hits before clipping against surface polygons.
+    if(obstacles.hits(expand(foot,.12))||occupied.hits(expand(foot,.09))||!allowedGeneratedProp(p,surface,options.crossings))continue;
+    let treeCrown:TreeCrownClearance|undefined;
+    if(p.kind==="tree"){
+      // Preserve height and the greenery along tight blocks: fit the crown and its
+      // branches in X/Z to a free envelope. Keep any natural overhang toward the street.
+      const walls=obstacles.query(boundsAt(p.x,p.z,maxTreeRadius))
+        .filter(r=>!("heightM" in r)||Number(r.heightM)>2.1);
+      for(const pair of crownPairs){
+        const x0=p.x-pair.halfWidthX,x1=p.x+pair.halfWidthX,z0=p.z-pair.halfWidthZ,z1=p.z+pair.halfWidthZ;
+        // Same EPS overlap test as makeClearanceIndex. Do not allocate a new
+        // candidate rectangle/callback for each nearby wall and width pair.
+        let blocked=false;
+        for(const wall of walls){
+          if(Math.min(x1,wall.x1)-Math.max(x0,wall.x0)>EPS&&Math.min(z1,wall.z1)-Math.max(z0,wall.z0)>EPS){
+            blocked=true;break;
+          }
+        }
+        if(!blocked){treeCrown=pair;break;}
+      }
+      if(!treeCrown)continue;
+    }
+    if(p.kind==="lamp"){
+      const dx=Math.sin(rot),dz=Math.cos(rot),hx=p.x+dx*2.1,hz=p.z+dz*2.1;
+      // Check the *finished* surface, so a head cannot shine toward an orphaned road strip.
+      const arm=orientedFurnitureBounds(p.x+dx*1.05,p.z+dz*1.05,rot,.66,2.55);
+      if(!surface.onSurface(hx,hz,"asphalt")||
+        obstacles.hits(arm,r=>!("heightM" in r)||Number(r.heightM)>=7.5))continue;
+    }
+    occupied.add(foot);
+    accepted.push(treeCrown?{...p,treeCrown}:p);
+  }
+  return accepted;
 }

@@ -39,12 +39,12 @@ Verified on `main` @ `e9ee63f` (PR #49, 16 Nov 2026), with the test counts from 
 | Landing Application | Located in `apps/landing`: React 19, TypeScript, Vite 8, Tailwind CSS v4, `lucide-react`, self-hosted fonts. Deploys to GitHub Pages via `.github/workflows/deploy.yml`. Features 4 responsive landing sections and a 9-section Full-Page Knowledge Hub (`/#docs`, `/#privacy`, `/#license`, etc.). |
 | Game Application | Located in `apps/game`: React 19, TypeScript, Vite 8, **Three.js r174**, **React Three Fiber v9**, **Drei v10**, Tailwind CSS v4. Implements the cinematic first-person 3D street scene serving as the game's Main Menu. |
 | World pages and routes | `apps/game/src/app/App.tsx` routes: `/` (main menu street scene), `/khupho` (`features/khupho/`, Vietnamese neighborhood: houses, model residents and shop staff, banh mi vendor, parked bikes, scanned scooter riders in traffic, a reckless rider), `/roomv2` (`features/roomv2/`, the player's room), `/testmove` (street with a driveable Lexus), `/ueh` (campus), `/hue` (Huế heritage), `/mientay` (Mekong Delta). `/hochiminh` was removed on 12 Nov 2026. The pages share a world lifecycle, quality probe, stats and context-loss handling in `game/world/` and the first-person controller in `features/player/`. |
-| Prologue | `features/prologue/ProloguePage.tsx`: the New Game prologue. It builds the `/khupho` world and the room together, plays the welcome narration, and goes through the white doorway of house no. 59 into the room. A chain of four quests leads there: meet Auntie Mai, walk to the far end of the street, head home to no. 59 once the rain narration ends, then go up to the room (the quick "go home" button and the H key were removed). The street world is muted and suspended while the room is shown. The prologue HUD has a minimap, a quest list, a tracked-quest objective with a guide trail and a branching conversation with the banh mi vendor (quest state and dialogue graph in `features/prologue/quest/`, trail pathfinding in `game/world/pathfinding.ts`, quest icons, the trail and the talk prompt in `features/khupho/world/questLayer.ts`). This state is local to the page; the deterministic chapter core is not involved. |
+| Main entry | New Game starts in Alex’s room. The retired street prologue and its unused voice files are available only in Git history. The standalone `/khupho` route is not part of New Game. |
 | 3D Environment & Assets | Binary glTF models verified from `Kiroween/Asset3D/`: `low_poly_city_asset_pack.glb` (Calipo, CC-BY 4.0) and `low_poly_cars_pack.glb` (matisosanimation, CC-BY 4.0). Renders modular buildings (B1–B5, corner, shopfront, hospital), road asphalt with dashed lines, streetlights with warm point lights, low-poly trees, and parked cars along curbs. |
 | Camera & Controls | First-person eye-level camera (`y ≈ 2.05m`) facing down the street towards an atmospheric vanishing point. Smooth breathing idle motion and pointer parallax lerping. Configurable FOV (60°–85°). |
 | Menu UI & Modals | Interactive UI overlay over 3D Canvas: `NEW GAME` (opens the Prologue modal, whose "Begin Chapter 1" action starts chapter loading), `CONTINUE` (enabled only when the local save names a known chapter and its version 3 progress replays through the chapter core; an older save format is reported as incompatible; `app/continueAvailability.ts`), `SETTINGS` (real-time graphics quality, FOV, sound toggle, separate background music and sound effects volumes with `localStorage` persistence), `CREDITS` (verified third-party asset licenses), and WebGL fallback detector. |
-| Loading screens | Startup screen for the menu scene and a chapter loading pipeline with byte-measured progress, asset verification, error recovery and fade transitions. For a new game, loading ends in the neighborhood prologue and then Room v2; for a saved game it ends in `RoomChapterPage` (see [section 4.2.3](#423-chapter-1-flow-and-room-v2-host-implemented)); a chapter with `gameplayAvailable: false` still ends on the "in development" screen. See [section 4.2.1](#421-chapter-loading-implemented). |
-| Chapter 1 "The Urgent Call" (narrative subtitle "The False Victory") | Rebuilt as a double-deception story in the player's apartment (Room v2), reached through the neighborhood prologue and house no. 59: a fake bank-security call, a laptop notification that looks like the fix, evidence and provenance, deductions by combining evidence, a third caller, five decisions and four endings (plus a case-report variant), then a forensic debrief. `IMPLEMENTED`, merged in PR #49 and covered by automated tests; play time, pacing, real GPU rendering and real audio have not been checked by a person. The earlier street chapter is `DEPRECATED` and parked under `src/legacy/urgent-call-street/`. See [section 4.2.3](#423-chapter-1-flow-and-room-v2-host-implemented). Spec: `.kiro/specs/chapter-01-double-deception/`. |
+| Loading screens | Startup curtain for the menu scene. Both New Game and Continue enter the live Room Chapter host; an outdoor Continue restores the saved camera and surrounding street before reveal. See [section 4.2.3](#423-chapter-1-flow-and-room-v2-host-implemented). |
+| Retired “The Urgent Call” | PR #49 implemented the historical double-deception story; it is not the current Chapter 1, “Last Submission: 72 giờ cuối”. Historical street and prologue sources are in Git history. |
 | Game core (deterministic) | `game/narrative/`: pure TypeScript reducer `chapterReducer(state, action, scenario)` with dialogue engine, evidence, deduction, beat, objective, outcome and debrief modules (16 Core_Action kinds); Chapter 1 content in `game/narrative/chapter1/`; hand-written scenario validation (`validateScenario.ts`); a framework-free `ChapterStore` read through `useSyncExternalStore`; a pure `localize.ts` for display-only translated copies of the scenario. No React, Three.js, Zustand, Dexie or i18n imports. See [section 4.3](#43-deterministic-core-narrative-engine-and-scam-intelligence-engine-implemented-for-chapter-1). |
 | In-game phone and laptop | 2D React overlay in `features/chapter1/phone/`: home screen, call history, messages and voicemail (the phone records overlay). The fictional bank app and the security notification are on the laptop overlay (`features/chapter1/room/laptop/`). Phone calls (ringing and active) are shown on a 3D phone in the chapter canvas, with a DOM device screen (avatar, name, number, status, timer and controls only), caller text in a separate subtitle overlay and a separate choice panel, and fall back to a 2D phone screen when the 3D phone cannot be shown (`features/chapter1/call/`, see [section 4.2](#42-game-client-implemented-for-the-menu-and-chapter-1-later-chapters-planned)). Phone actions are dispatched to the core as Core_Actions. |
 | Local saves (format v3) | `game/saves/saveGame.ts` behind the `SaveGameSource` interface, stored in `localStorage` (key `scammaze_save_v3`, with a `contentVersion`). A save holds the accepted Core_Actions (at most 1000), a checkpoint ID and the player pose. Restore replays the actions through the core (`game/saves/chapterProgress.ts`) and rejects saves that do not replay. Saves of format v1 and v2 are reported as incompatible; they are neither migrated nor deleted. Checkpoints are written by `features/chapter1/useCheckpointSaver.ts`. |
@@ -237,8 +237,7 @@ Components inside the game client (paths relative to `apps/game/src/`):
 > **Update, 16 Nov 2026.** The bullets below that name `ChapterOnePage`, `ChapterOneCanvas`,
 > `InteractableProps`, `InteractionProbe` or the street (the 3D world runtime, the controls
 > `enabled` flag, "Chapter page and UI" and the second-WebGL-context follow-up) describe the
-> street chapter. That chapter is `DEPRECATED`: it is parked under
-> `src/legacy/urgent-call-street/`, excluded from `tsc` and Vitest, and not maintained. The
+> street chapter. That chapter is `DEPRECATED`: its source is available in Git history only. The
 > current Chapter 1 host is Room v2 with a chapter layer
 > ([section 4.2.3](#423-chapter-1-flow-and-room-v2-host-implemented)). The call UI, voice layer
 > and phone overlay components in `features/chapter1/` are reused by the new layer.
@@ -369,7 +368,7 @@ Components inside the game client (paths relative to `apps/game/src/`):
     generated audio are not verified; the owner must check them before a public release. Only one
     male Vietnamese voice is used. No new service was added, so there is no cost change (see
     [cost estimation](../finops/COST_ESTIMATION.md)).
-- **Chapter page and UI of the street chapter** (`DEPRECATED`, parked; the current host is section 4.2.3): `features/chapter1/ChapterOnePage.tsx` (now under `legacy/urgent-call-street/`) owns the
+- **Chapter page and UI of the street chapter** (`DEPRECATED`, removed; the current host is section 4.2.3): the historical `features/chapter1/ChapterOnePage.tsx` owned the
   chapter store (created from the initial state, or from the state the loader already rebuilt
   during `validating-save`), computes the controls `enabled` flag, writes checkpoints (`useCheckpointSaver.ts`),
   triggers calls (`useCallTriggers.ts`) and renders the canvas plus the 2D UI: title card, HUD
@@ -405,16 +404,11 @@ Rendering is separate from orchestration:
 | React binding | `game/loading/useChapterLoader.ts`, `features/loading/ChapterLoadingFlow.tsx` | One loader per attempt; cancelled on retry, back or unmount |
 | Presentation | `components/ui/LoadingScreen.tsx`, `LoadingProgress.tsx`, `LoadingTip.tsx`, `LoadingErrorState.tsx`, `SceneTransition.tsx` | Props only, no loading logic |
 
-Flow. New game: `checking-device → loading-assets → initializing-state → ready`. Continue:
-`restoring-save → checking-device → loading-assets → validating-save → ready`. In
-`validating-save`, a version 2 save is replayed through the chapter core (`restoreProgress`); if
-any saved action is rejected, loading fails with an invalid-save error, otherwise the rebuilt
-state and clamped player pose go into the session (`session.restored`). After `ready`, the
-screen fades out and `App` switches to the chapter. For a chapter with `gameplayAvailable: true`
-(Chapter 1) that is the prologue (new game) or `features/chapter1/room/RoomChapterPage.tsx` (saved game or `?skip-prologue`); otherwise it is the "in development"
-screen `features/chapter/ChapterPlaceholder.tsx`. The menu canvas keeps its scene but stops
-rendering (`frameloop="never"`) while covered (see the second-WebGL-context follow-up in
-section 4.2).
+Flow. The active Chapter 1 uses the room entry gate, not the legacy asset manifest.
+New Game creates a session; Continue restores and validates the save. Both adopt the room
+that drew behind the curtain, without remounting it. An outdoor checkpoint requires the
+exterior scene before reveal. Unsupported chapters still show the placeholder. During the
+curtain the menu canvas is paused for Cancel; after admission it is unmounted.
 
 Progress. Each manifest file is fetched with `fetch` and read as a stream. Progress is
 `loaded bytes / total bytes` only when every file reports `Content-Length` without
@@ -523,11 +517,10 @@ Merged to `main` in PR #49. Verified by automated tests (the whole game suite: 1
 tests on `main` @ `e9ee63f`; `pnpm typecheck` and `pnpm build` pass). Not checked on a real GPU, with
 real speakers, on real devices or by a human player.
 
-Flow: main menu, chapter loading, neighborhood prologue (`features/prologue/ProloguePage.tsx`,
-`/khupho` world), house no. 59, the player's room (Room v2, `features/roomv2/`) with the chapter
-layer, then the forensic debrief. Saved games and `?skip-prologue` go straight to
-`features/chapter1/room/RoomChapterPage.tsx`, which embeds `RoomV2Page` and the same layer. The
-routes `/roomv2`, `/khupho`, `/testmove`, `/ueh`, `/hue` and `/mientay` are unchanged.
+Current flow: main menu → Alex’s room (or the saved checkpoint) → Saigon street
+when the player goes outside. `RoomChapterPage` embeds the room and the active story layer.
+The shared Chapter 1 street engine is not the standalone `/khupho` preview. Legacy route
+bookmarks including `?skip-prologue` still open normally.
 
 | Part | Files (`apps/game/src/`) | Role |
 |---|---|---|

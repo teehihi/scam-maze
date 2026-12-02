@@ -36,19 +36,20 @@ describe("Mission 01 steps", () => {
     expect(validateWorldContent(S)).toEqual([]);
   });
 
-  it("start on the laptop's thesis and bring the email in as the current step when it arrives", () => {
+  it("start on the thesis and keep it current when optional email arrives", () => {
     let state = run([START]);
     expect(main(state).steps.map((step) => step.id)).toEqual(["write"]);
     expect(main(state).current).toMatchObject({ id: "write", label: "Type two sentences of your thesis", target: "laptop", app: "thesis", done: false });
 
     state = run([START, advance(10)]);
-    expect(main(state).current).toMatchObject({ id: "read-mail", target: "laptop", app: "mail" });
+    expect(main(state).current?.id).toBe("write");
+    expect(main(state).steps).toContainEqual(expect.objectContaining({ id: "read-mail", optional: true, done: false }));
 
     // Reading it adds the optional access check and goes back to the draft. Ignoring the question stays possible.
     state = run([START, advance(10), open("mail.clearance")]);
     const view = main(state);
     expect(view.steps.map((step) => [step.id, step.done, step.optional])).toEqual([
-      ["read-mail", true, false],
+      ["read-mail", true, true],
       ["confirm-access", false, true],
       ["write", false, false],
     ]);
@@ -58,7 +59,7 @@ describe("Mission 01 steps", () => {
   it("follow the thesis tasks and move the mission to completed", () => {
     const base = [START, advance(10), open("mail.clearance")];
     expect(main(run(base)).current?.id).toBe("write");
-    const state = run([...base, task("draft.final")]);
+    const state = run([START, advance(10), task("draft.final")]);
     expect(selectOpenMissions(state, S).some((mission) => mission.id === "m01.missing-access")).toBe(false);
     expect(selectClosedMissions(state, S)).toContainEqual({ id: "m01.missing-access", title: "THE MISSING ACCESS", optional: false, status: "completed" });
   });

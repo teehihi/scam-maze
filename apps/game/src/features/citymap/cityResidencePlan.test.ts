@@ -17,6 +17,48 @@ describe("residential lift and navigation",()=>{
     expect(lift.request(ground,true)).toBe(true);step(lift,210);
     expect(lift.floor).toBe(ground);expect(lift.door).toBe(1);
   });
+  it("keeps the floor and cabin doors closed while the cabin appearance resolves",()=>{
+    const lift=new ResidenceLift();
+    lift.request(ground,false);
+    for(let i=0;i<60;i++)lift.step(.05,false,false,true,false);
+    expect(lift.mode).toBe("opening");
+    expect(lift.door).toBe(0);
+    expect(lift.request(middle,true)).toBe(false);
+    step(lift,25);
+    expect(lift.door).toBe(1);
+    expect(lift.request(middle,true)).toBe(true);
+  });
+  it("holds closed at the intended floor only while the destination is still being prepared",()=>{
+    const lift=new ResidenceLift();
+    lift.request(ground,false);step(lift,30);
+    expect(lift.request(middle,true)).toBe(true);
+    for(let i=0;i<240;i++)lift.step(.05,true,false,false);
+    expect(lift.y).toBe(middle.y);
+    expect(lift.floor).toBe(ground);
+    expect(lift.waitingForDestination).toBe(true);
+    expect(lift.door).toBe(0);
+    expect(lift.rider).toBe(true);
+    expect(lift.request(roof,true)).toBe(false);
+    lift.step(.05,true,false,true);
+    expect(lift.floor).toBe(middle);
+    expect(lift.mode).toBe("opening");
+    expect(lift.waitingForDestination).toBe(false);
+    step(lift,20);
+    expect(lift.door).toBe(1);
+  });
+  it("does not add travel time when the landing is ready before reaching the floor",()=>{
+    const ready = new ResidenceLift(), delayed = new ResidenceLift();
+    for(const lift of [ready,delayed]){
+      lift.request(ground,false);step(lift,30);lift.request(middle,true);
+    }
+    for(let i=0;i<140;i++){
+      ready.step(.05,true);
+      delayed.step(.05,true,false,i>=35);
+      expect(delayed.y).toBe(ready.y);
+      expect(delayed.door).toBe(ready.door);
+    }
+    expect(delayed.mode).toBe("open");
+  });
   it("aligns each reachable physical control with exactly one playable level",()=>{
     expect(LIFT_COP.map(c=>c.id).sort((a,b)=>a-b)).toEqual(RESIDENCE_LEVELS.map(f=>f.id));
     expect(new Set(LIFT_COP.map(c=>c.y)).size).toBe(4);

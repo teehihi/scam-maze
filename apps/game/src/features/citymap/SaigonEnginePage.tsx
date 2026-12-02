@@ -155,7 +155,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
 
         setStatus("Đang dựng phố Lý Thái Tổ và nhà trọ 59…");
         const engineStart = perf?.now();
-        engine = new OpenWorldEngine(el, undefined, undefined, qs.get("city")!=="0", perf);
+        engine = new OpenWorldEngine(el, undefined, undefined, qs.get("city")!=="0", perf, "after-world-ready");
         if (engineStart !== undefined) perf!.recordStage("OpenWorldEngine constructor (total)",engineStart);
         if (debugEnabled && qs.get("weather") === "clear") {
           engine.atmosphere.autoWeather = false;
@@ -166,7 +166,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           return;
         }
 
-        // Một khung hình trước khi dựng thành phố, để khung nhìn đầu tiên có ngay map chuẩn.
+        // Let the loading UI paint. Do not render or simulate the temporary world
+        // while the worker is building the actual expansion.
         await new Promise((r) => requestAnimationFrame(() => r(null)));
         if (cancelled) return;
         setStatus("Đang cấy thành phố vào runtime…");
@@ -356,7 +357,6 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           captureStats();
           diagnosticsTimer = window.setInterval(captureStats, 1_000);
         }
-        setStatus("");
         if (perf && qs.get("perfHud") !== "0") {
           const activePerf = perf;
           const download = () => {
@@ -396,7 +396,6 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           }
           frameId = requestAnimationFrame(tick);
         };
-        frameId = requestAnimationFrame(tick);
         if (checkpoint && !qs.has("t")) {
           engine.feet.set(checkpoint.x, 0.05, checkpoint.z);
           engine.yaw = checkpoint.yaw;
@@ -415,6 +414,9 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           perf!.recordStage("spawn collision and residence preparation",spawnStart);
           perf!.mark("spawn collision preparation complete");
         }
+        engine.startStandaloneFrames();
+        frameId = requestAnimationFrame(tick);
+        setStatus("");
       } catch (err) {
         perf?.mark("initialization failed");
         console.error("[saigon] engine không dựng được", err);

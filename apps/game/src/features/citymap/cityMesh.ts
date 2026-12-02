@@ -1,6 +1,8 @@
-import { allowedGeneratedProp, boundsAt as propBoundsAt, makeRoadMouthIndex, type StreetCrossingClearance } from "./cityRoadFurnitureClearance";
+import { distantFacadeFor, type DistantFacade } from "./cityDistantFacades";
+import { boundsAt as propBoundsAt, generatedPropFootprint, makeClearanceIndex, makeRoadMouthIndex, planGeneratedProps, type PlannedCityProp, type StreetCrossingClearance, type TreeCrownClearance } from "./cityRoadFurnitureClearance";
 import { songXanhStreetLightWeight } from "./citySongXanhNight";
 import { isSouthSkylineTower, southTowerParts } from "./citySouthSkyline";
+import { CITY_RETAIL_MAX_BAYS, planCityRetailBay, type CityRetailBay } from "./cityRetailFrontage";
 import { q10FacadeBands, type FacadeBandKind } from "./cityFacadeBands";
 // Dựng hình khối 3D cho bản đồ Sài Gòn sinh tự động — dùng CHUNG cho trang xem trong game
 // (`CityPage`) và cho công cụ kiểm toán offline.
@@ -19,7 +21,7 @@ import {
   REAL_WORLD_TOWERS,
   inRealWorld,
 } from "./realWorldFootprint";
-import type { City, CityBuilding, CityProp, CityRect, CityStreet } from "./cityGen";
+import type { City, CityBuilding, CityRect, CityStreet } from "./cityGen";
 import type { CitySurface } from "./citySurface";
 import {
   CITY_AVENUE_MEDIAN_WIDTH_M,
@@ -63,8 +65,10 @@ export interface Part {
   /** Quay quanh trục x cục bộ — dùng cho bánh xe nằm ngang (radian). */
   rx?: number;
   color: string;
+  treeCrown?: TreeCrownClearance;
   /** Source water feature for runtime material selection; preserved when tiled. */
   waterId?: string;
+  distantFacade?: DistantFacade;
 }
 
 export interface CityMesh {
@@ -99,6 +103,7 @@ export interface CityMesh {
   litFrontages: Part[];
   facadePanels: Array<Part & { tile: number; band: FacadeBandKind }>;
   corridorFrontage: Part[];
+  retailBays: CityRetailBay[];
   lampEmitters: Array<{ x: number; z: number; yaw: number }>;
   /** XZ collision bounds matching each rendered street-lamp pole. */
   poleSolids: Array<{ x0: number; x1: number; z0: number; z1: number }>;
@@ -262,14 +267,19 @@ export interface BuildCityMeshOptions {
   protectedSolidRects?: readonly CityRect[];
   surface?: CitySurface;
   streetCrossings?: StreetCrossingClearance;
-  generatedProps?: readonly CityProp[];
+  generatedProps?: readonly PlannedCityProp[];
+  /** Props/landmarks fitted before secondary utility poles and curb parking. */
+  furnitureExclusions?: readonly CityRect[];
 }
 
 export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): CityMesh => {
   const maxParts = opts.maxParts ?? 120_000;
   const protectedSolidRects = opts.protectedSolidRects ?? [];
   const surface=opts.surface;
-  const cityProps=opts.generatedProps??(surface?city.props.filter(p=>allowedGeneratedProp(p,surface,opts.streetCrossings)):city.props);
+  const cityProps:readonly PlannedCityProp[]=opts.generatedProps??(surface?planGeneratedProps(city,surface,{crossings:opts.streetCrossings,protectedSolids:opts.protectedSolidRects}):city.props);
+  const roadsideOccupied=surface?makeClearanceIndex([
+    ...protectedSolidRects,...(opts.furnitureExclusions??[]),...cityProps.map(generatedPropFootprint),
+  ]):undefined;
   const roadMouths=surface && makeRoadMouthIndex(surface.segments);
   const segmentsByStart=new Map(surface?.segments.map(s=>[s.a,s]));
   buildSolidBuildingIndex(city.buildings);
@@ -284,6 +294,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   const lampEmitters: CityMesh["lampEmitters"] = [];
   const facadePanels: CityMesh["facadePanels"] = [];
   const corridorFrontage: Part[] = [];
+  const retailBays: CityRetailBay[] = [];
   // Khối "phẳng": mặt đường, vỉa hè, mặt nước, sân, cột đèn, sạp, xe. Trước đây chúng nằm chung
   // `boxes` nên bị dán vân cửa sổ của toà nhà — mặt đường vì thế thành một tấm lưới đen.
   const flat: Part[] = [];
@@ -859,6 +870,8 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     const h = Math.min(b.heightM, heightCap);
     const visualFloors = transitionBuilding ? Math.min(b.floors, 3) : Math.min(b.floors, Math.ceil(heightCap / 3.15));
     if (transitionBuilding) transitionLowRiseBuildings += 1;
+    const distantTile = Math.floor(hash01(b.x0 * 8.6 + b.z1 * 5.1) * 6);
+    const distantFacade = (height: number) => distantFacadeFor(b,height,distantTile);
     const tileC = TILE[Math.floor(hash01(b.x1 + b.z1) * TILE.length) % TILE.length];
 
     // --- chi tiết mặt tiền ---------------------------------------------------------------------
@@ -882,7 +895,20 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         const offset = wallPlane + outDir * 0.065;
         for (let i = 0; i < bayCount; i += 1) {
           const along = faceWidth * ((i + 0.5) / bayCount - 0.5);
-          const tile = (Math.floor(hash01(b.x0 * 8.6 + b.z1 * 5.1) * 6) + i * 5) % 6;
+          const tile = (distantTile + i * 5) % 6;
+          const retail = localQ10Front && !secondary && retailBays.length < CITY_RETAIL_MAX_BAYS
+            ? planCityRetailBay(b, { offset: along, width: faceWidth / bayCount, facadeHeight: bands[0].height,
+                variation: (Math.floor(hash01(b.x0 * 11.2 + b.z1 * 9.1) * 2) + i) % 2 })
+            : null;
+          const useRetail = retail && parts + retail.parts.length <= maxParts * .62 &&
+            !opts.surface.intersectsReservation(retail.bounds) &&
+            !retail.parts.some(partHitsRealMap) && !protectedSolidRects.some((rect) =>
+              rect.x1 > retail.bounds.x0 && rect.x0 < retail.bounds.x1 &&
+              rect.z1 > retail.bounds.z0 && rect.z0 < retail.bounds.z1);
+          if (useRetail) {
+            retailBays.push(retail);
+            for (const part of retail.parts) push(corridorFrontage, part);
+          }
           if (localQ10Front && corridorFrontage.length < 1050) {
             const bay = faceWidth / bayCount;
             const add = (y: number, width: number, hh: number, projection: number, color: string, inset = 0.075, shift = 0) => {
@@ -897,7 +923,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
             const awningTone = ["#667461","#815646","#596b79","#a18856","#526b6a","#796d5f"][tile];
             add((facadeH-.38)/2,.08,facadeH-.38,.09,pierTone,.045,-bay*.48);
             add(.12,bay*.91,.17,.16,"#8b8275");
-            if (bands.length > 1 && (tile+i)%3!==2) {
+            if (!useRetail && bands.length > 1 && (tile+i)%3!==2) {
               const depth=.74+(tile%3)*.2, trim=secondary ? .78 : 1;
               add(2.74,bay*.85,.095,depth*trim,awningTone);
               add(2.67,bay*.81,.075,.12,awningTone,depth*trim-.03);
@@ -913,6 +939,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
             add(facadeH - 0.08, bay * 0.98, 0.075, 0.10, pierTone);
           }
           for (const band of bands) {
+            if (useRetail && band.kind === "ground") continue;
             facadePanels.push({
               x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
               y: band.bottom, sx: faceWidth / bayCount - (bayCount > 1 ? 0.04 : 0), sy: band.height,
@@ -1097,7 +1124,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       const minSide = Math.min(w, d);
       const wide = minSide >= 14;
       const podH = Math.min(18, Math.max(9, h * 0.16));
-      box({ x: cx, y: 0, z: cz, sx: w, sy: podH, sz: d, color: base });
+      box({ x: cx, y: 0, z: cz, sx: w, sy: podH, sz: d, color: base, distantFacade:distantFacade(podH) });
       streetFront(podH);
       addCornerFront(podH);
       if (!b.anchor && isSouthSkylineTower(b)) {
@@ -1152,7 +1179,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         z0: b.z0 + setbackZ,
         z1: b.z1 - setbackZ,
       };
-      box({ x: cx, y: 0, z: cz, sx: w, sy: podiumHeight, sz: d, color: base });
+      box({ x: cx, y: 0, z: cz, sx: w, sy: podiumHeight, sz: d, color: base, distantFacade:distantFacade(podiumHeight) });
       streetFront(podiumHeight);
       addCornerFront(podiumHeight);
       box({
@@ -1162,6 +1189,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         sx: upper.x1 - upper.x0,
         sy: upperHeight,
         sz: upper.z1 - upper.z0,
+        distantFacade:distantFacade(upperHeight),
         color: mixHex(base, "#ffffff", 0.07 + roofPick * 0.08),
       });
       const cap = 0.24;
@@ -1182,7 +1210,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     }
 
     // Nhà ống / chợ / ga: thân một khối, mái ngói dốc hay mái bằng.
-    box({ x: cx, y: 0, z: cz, sx: w, sy: h, sz: d, color: base });
+    box({ x: cx, y: 0, z: cz, sx: w, sy: h, sz: d, color: base, distantFacade:distantFacade(h) });
     streetFront(h);
     addCornerFront(h);
     const wantGable = b.kind === "market"
@@ -1355,7 +1383,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     const bounds = parkedBikeBounds(x, z, yaw);
     if (
       bounds.x0 <= city.frame.x0 || bounds.x1 >= city.frame.x1 || bounds.z0 <= city.frame.z0 || bounds.z1 >= city.frame.z1 ||
-      inRealWorld(x, z, REAL_WORLD_MARGIN_M + 1) || solidBuildingOverlap(bounds) ||
+      inRealWorld(x, z, REAL_WORLD_MARGIN_M + 1) || solidBuildingOverlap(bounds) || roadsideOccupied?.hits(bounds) ||
       opts.streetCrossings?.hitsLanding(bounds) || city.water.some((waterRect) => overlapsRect(bounds, waterRect)) ||
       (opts.surface ? !opts.surface.onSidewalkFootprint(bounds) || opts.surface.intersectsReservation(bounds)
         : city.streets.some((street) => parkedBikeHitsStreet(x, z, yaw, street)))
@@ -1393,6 +1421,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       halfWidth: PARKED_BIKE_HALF_WIDTH,
     };
     parkedBikeFootprints.push(footprint);
+    roadsideOccupied?.add(parkedBikeBounds(x,z,yaw));
     const key = `${Math.floor(x / PARKED_BIKE_CELL_M)}:${Math.floor(z / PARKED_BIKE_CELL_M)}`;
     const list = parkedBikeGrid.get(key);
     if (list) list.push({ x, z });
@@ -1443,7 +1472,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
         const pz = az + (bz - az) * t + nz;
         const base = { x0: px - 0.22, x1: px + 0.22, z0: pz - 0.22, z1: pz + 0.22 };
         const pole = { x: px, y: 0.16, z: pz, sx: 0.24, sy: 8.4, sz: 0.24, color: "#8f8c85" };
-        const siteValid = !solidBuildingOverlap(base)
+        const siteValid = !solidBuildingOverlap(base) && !roadsideOccupied?.hits(base)
           && !opts.streetCrossings?.hitsLanding(base)
           && !protectedSolidRects.some((r) => overlapsRect(base, r))
           && (!opts.surface || (opts.surface.onSidewalkFootprint(base)
@@ -1453,6 +1482,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           prev = null;
           continue;
         }
+        roadsideOccupied?.add(base);
         const here: [number, number, number] = [px, 8.0, pz];
         // Break wires at crossings and buildings, even between two valid pole bases.
         if (prev) {
@@ -1566,7 +1596,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       const hh = 3.8 + hash01(p.x + p.z) * 1.4;
       const trunkH = hh * 0.42;
       push(trunks, { x: p.x, y: 0, z: p.z, sx: 0.22, sy: trunkH, sz: 0.22, color: "#584330" });
-      push(canopies, { x: p.x, y: trunkH - 0.4, z: p.z, sx: 1.9, sy: hh - trunkH + 0.6, sz: 1.9, color: "#4f7046" });
+      push(canopies, { x: p.x, y: trunkH - 0.4, z: p.z, sx: 1.9, sy: hh - trunkH + 0.6, sz: 1.9, color: "#4f7046", treeCrown:p.treeCrown });
       props += 1;
     } else if (p.kind === "lamp") {
       // CỘT ĐÈN KIỂU MAP CHUẨN (`saigonDistricts.ts` → `addLampPost`): bệ bê tông 0,7 m, cột thép
@@ -1816,7 +1846,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, retailBays, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,

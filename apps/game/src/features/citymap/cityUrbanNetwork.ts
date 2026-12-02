@@ -1,3 +1,4 @@
+import { THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
 import type { CityRect, CityStreet } from "./cityGen";
 import { CITY_STREET_SURFACE_CAP_M, urbanRoadProfile } from "./roadSpec";
 
@@ -127,7 +128,9 @@ export function buildUrbanStreetPlan(streets:readonly CityStreet[],options:{
     });
     const f=options.frame;
     const edge=f&&Math.min(Math.abs(at[0]-f.x0),Math.abs(at[0]-f.x1),Math.abs(at[1]-f.z0),Math.abs(at[1]-f.z1))<1;
-    const kind:StreetEndKind = connected?"junction":options.authored?.some(a=>inside(a,at,2))?"authored-handoff":edge?"map-edge":
+    const intentionalWestCap = street.id===THD_OLD_STREET_ID && end==="end" && Math.abs(at[0]-THD_WEST_END_X)<EPS;
+    const kind:StreetEndKind = connected?"junction":intentionalWestCap||street.pavedTermini?.includes(end)?"planned-terminus":
+      options.authored?.some(a=>inside(a,at,2))?"authored-handoff":edge?"map-edge":
       options.plannedTerminus?.has(`${street.id}:${end}`)?"planned-terminus":"unresolved";
     return {streetId:street.id,end,at,kind};
   }));

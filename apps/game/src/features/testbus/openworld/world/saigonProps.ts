@@ -4,6 +4,7 @@
  * utility transformer boxes, public bins, sidewalk "cà phê bệt" plastic tables & stools) in ~8 GPU draw calls!
  */
 import * as T from "three";
+import { atThdMouth, THD_LINK_Z, THD_LINK_HALF, THD_LINK_WALK } from "./tranHungDaoLink";
 import { CURB_HEIGHT, rect, type Solid } from "../simulation/boarding";
 
 const _m4 = new T.Matrix4();
@@ -72,7 +73,7 @@ function createSoftSprayTexture(): T.CanvasTexture {
   return tex;
 }
 
-export function buildSaigonStreetProps(parent: T.Group, solids: Solid[]): void {
+export function buildSaigonStreetProps(parent: T.Group, solids: Solid[], thdLink = false): void {
   const darkMetal = new T.MeshStandardMaterial({ color: 0x2a3034, roughness: 0.62, metalness: 0.58 });
   const utilGray = new T.MeshStandardMaterial({ color: 0x8d928c, roughness: 0.78, metalness: 0.28 });
   const binGreen = new T.MeshStandardMaterial({ color: 0x2c4236, roughness: 0.72, metalness: 0.25 });
@@ -111,7 +112,7 @@ export function buildSaigonStreetProps(parent: T.Group, solids: Solid[]): void {
     pushMatrix(drains, x, 0.015, -152.65, 0.78, 0.03, 0.42, 0);
   }
   for (const z of [-94, -112, -130, -166, -190, -214]) {
-    pushMatrix(drains, 50.35, 0.015, z, 0.42, 0.03, 0.78, 0);
+    if(!thdLink || !atThdMouth(z,.39))pushMatrix(drains, 50.35, 0.015, z, 0.42, 0.03, 0.78, 0);
     pushMatrix(drains, 61.65, 0.015, z, 0.42, 0.03, 0.78, 0);
   }
 
@@ -150,7 +151,7 @@ export function buildSaigonStreetProps(parent: T.Group, solids: Solid[]): void {
     [14.0, -137.5],
     [47.0, -112.0],
     [65.0, -110.0],
-    [47.0, -188.0],
+    [47.0, thdLink ? THD_LINK_Z + THD_LINK_HALF + THD_LINK_WALK + 2.3 : -188.0],
     [4.0, -230.0],
     [4.0, -278.0],
   ];

@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { CityRect } from "./cityGen";
 import type { CitySurface } from "./citySurface";
 import { sidewalkWidthOf } from "./roadSpec";
+import { makeClearanceIndex } from "./cityRoadFurnitureClearance";
 import type { SaigonRoadGraph } from "../testbus/openworld/traffic/roadGraph";
 import type { CrosswalkSpec } from "../testbus/openworld/traffic/types";
 
@@ -95,6 +96,8 @@ export function layoutStreetNameSigns(
   solids: readonly CityRect[] = [],
 ): StreetNameSign[] {
   const wanted = new Set(intersectionIds);
+  const solidIndex=makeClearanceIndex(solids);
+  const blocked=(r:CityRect,margin:number)=>solidIndex.hits({x0:r.x0-margin,x1:r.x1+margin,z0:r.z0-margin,z1:r.z1+margin});
   const roadNames = new Map<string, Record<Axis, Set<string>>>();
   for (const edge of graph.edges.values()) {
     const name = streetSignName(edge.streetName);
@@ -162,7 +165,7 @@ export function layoutStreetNameSigns(
       const footprint = boundsAt(x,z,FOOT_RADIUS);
       const sample = boundsAt(x,z,.13);
       if (!surface.onSidewalkFootprint(sample) || surface.intersectsReservation(sample) ||
-          solids.some(r=>overlaps(sample,r,.15)) ||
+          blocked(sample,.15) ||
           crossings.some(w=>distanceToCrosswalk(x,z,w)<w.halfWidth+.54) ||
           result.some(s=>Math.hypot(x-s.x,z-s.z)<4)) continue;
       const fitted = (road: CornerRoad, axis: Axis, outward: number) => {
@@ -173,7 +176,7 @@ export function layoutStreetNameSigns(
           const clearZ=Math.min(sz*(head.z0-center.z),sz*(head.z1-center.z))-curbZ;
           const clearance=Math.min(clearX,clearZ);
           if (clearance>=CURB_CLEARANCE && clearance<=CURB_MAX_CLEARANCE && !surface.intersectsReservation(head)
-              && !solids.some(r=>overlaps(head,r,.035))) return blade;
+              && !blocked(head,.035)) return blade;
         }
         return null;
       };

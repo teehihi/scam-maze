@@ -10,6 +10,8 @@ export function createRainGlass(cityTex: THREE.Texture, paneSize: THREE.Vector2,
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       tCity: { value: cityTex },
+      // Chapter 1 fades in only a real rendered frame, not a temporary substitute skyline.
+      uExteriorMix: { value: 1 },
       uRes: { value: new THREE.Vector2(1, 1) },
       uTime: { value: 0 },
       uScale: { value: new THREE.Vector2(paneSize.x / 0.45, paneSize.y / 0.45) },
@@ -35,6 +37,7 @@ export function createRainGlass(cityTex: THREE.Texture, paneSize: THREE.Vector2,
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D tCity;
+      uniform float uExteriorMix;
       uniform vec2 uRes;
       uniform float uTime;
       uniform vec2 uScale;
@@ -135,12 +138,16 @@ export function createRainGlass(cityTex: THREE.Texture, paneSize: THREE.Vector2,
         float focus = mix(1.0 + fog*5.5, 0.0, S(.1, .25, c.x));
 
         vec2 suv = gl_FragCoord.xy / uRes;
-        vec3 col = textureLod(tCity, suv + clamp(n*uRefract, -0.04, 0.04), max(focus, uMinLod)).rgb;
-        // drops are tiny lenses: flip & brighten what they see
-        col *= 1.0 + c.x*0.35;
-        // frosted veil
-        vec3 veil = textureLod(tCity, suv, 6.0).rgb * 0.8 + vec3(0.012,0.014,0.02);
-        col = mix(col, veil, fog*0.55*(1.0 - S(.1,.25,c.x)));
+        // When the street is still streaming the wet pane transmits only diffuse sky.
+        // Never sample an uninitialised target or render a different street as a placeholder.
+        vec3 col = mix(vec3(.025,.030,.043), vec3(.085,.105,.155), q.y) * (1.0 + c.x * .20);
+        if (uExteriorMix > 0.0) {
+          vec3 exterior = textureLod(tCity, suv + clamp(n*uRefract, -0.04, 0.04), max(focus, uMinLod)).rgb;
+          exterior *= 1.0 + c.x*0.35;
+          vec3 veil = textureLod(tCity, suv, 6.0).rgb * 0.8 + vec3(0.012,0.014,0.02);
+          exterior = mix(exterior, veil, fog*0.55*(1.0 - S(.1,.25,c.x)));
+          col = mix(col, exterior, uExteriorMix);
+        }
 
         // interior reflection on the night glass (warm room light, fresnel)
         vec3 V = normalize(cameraPosition - vWorld);

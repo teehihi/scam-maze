@@ -1,3 +1,4 @@
+import { openResidenceLiftSelector } from "./cityResidenceLiftSelector";
 import type { StageCityAsset } from "./cityAssetReveal";
 import { createResidenceSuiteAssets } from "./cityResidenceSuiteAssets";
 import { prepareResidenceAmenities } from "./cityResidenceAmenities";
@@ -98,6 +99,24 @@ function* buildCityResidenceStages(parent:T.Object3D, parcel:CityRect, software:
   const lobbyPeople=createResidenceLobbyPeople(software);
   pendingCleanup.push(()=>lobbyPeople.dispose());
   const lobbyResidents=new Set<typeof towers[number]>();
+  let activeSelector:{tower:typeof towers[number];close:()=>void}|undefined;
+  function openFloorSelector(t:typeof towers[number]) {
+    if(activeSelector)return;
+    const close=openResidenceLiftSelector({
+      current:t.lift.floor,
+      title:copy("Chọn tầng","Select a floor"),
+      hint:copy("↑ / ↓ Chọn   ·   Enter Xác nhận   ·   Esc Đóng","↑ / ↓ Select   ·   Enter Confirm   ·   Esc Close"),
+      currentLabel:copy("Hiện tại","Current"),
+      label:f=>LEVEL_LABEL(f.id),
+      onSelect:f=>{
+        if(!t.lift.request(f,true))return false;
+        if(f.id!==t.lift.floor.id&&(f.id===12||f.id===24))suiteAssets.prefetch();
+        return true;
+      },
+      onClose:()=>{activeSelector=undefined;},
+    });
+    activeSelector={tower:t,close};
+  }
   // Shared lights only; place them at actual openings/fixtures inside the active suite.
   const indoorFill=new T.PointLight("#fff1df",0,17,2);
   indoorFill.name="residence-indoor-fill";indoorFill.visible=false;
@@ -165,12 +184,15 @@ function* buildCityResidenceStages(parent:T.Object3D, parcel:CityRect, software:
     const target=(a:number,b:number,c:number,text:string,run:()=>void)=>res.push({x:t.spec.x+a,y:y+b,z:t.spec.z+c,text,run});
     if (t.lift.rider && (t.lift.mode==="travel"||t.lift.mode==="closing")) return res;
     if(cabinAt(x,z)&&Math.abs(t.lift.y-y)<.035) {
-      if(t.lift.mode==="open") (t.view.hasAuthoredLift()?AUTHORED_LIFT_COP:LIFT_COP).forEach(c=>{
-        const f=RESIDENCE_LEVELS.find(f=>f.id===c.id)!;
-        target(c.x,c.y,c.z,`[E] ${LEVEL_LABEL(f.id)}`,()=>t.lift.request(f,true));
-      });
+      if(t.lift.mode==="open") {
+        const panel=t.view.hasAuthoredLift()?AUTHORED_LIFT_COP:LIFT_COP;
+        // All physical buttons share the same action. The player aims at the panel,
+        // then chooses a floor in a legible overlay instead of aiming at tiny buttons.
+        for(const p of panel)target(p.x,p.y,p.z,copy("[Click / E] Chọn tầng","[Click / E] Select a floor"),()=>openFloorSelector(t));
+      }
     } else if (z>=.05) {
       const status=t.lift.mode==="travel" ? copy("Thang máy đang tới","Elevator arriving")
+        : t.lift.mode==="opening"&&!t.view.elevatorAppearanceSettled() ? copy("Đang chuẩn bị cabin…","Preparing the cabin…")
         : t.lift.floor.id===level.id && t.lift.door>.89 ? copy("Thang máy · Mời vào","Elevator · Enter the cab")
         : copy("[E] Gọi thang máy","[E] Call elevator");
       target(1.93,1.29,.27,status,()=>t.lift.request(level,false));
@@ -250,9 +272,12 @@ function* buildCityResidenceStages(parent:T.Object3D, parcel:CityRect, software:
         const x=feet.x-t.spec.x,z=feet.z-t.spec.z;
         const sameY=Math.abs(feet.y-t.lift.y)<.38;
         const cab=cabinAt(x,z), occupied=sameY&&cab;
+        if(activeSelector?.tower===t && (!occupied || t.lift.mode!=="open"))activeSelector.close();
         const threshold=sameY&&Math.abs(x)<1&&z>=-.57&&z<.43;
         const riding=t.lift.rider&&cab;
-        t.lift.step(d,occupied,threshold);
+        const destinationReady = !riding || t.view.interior.has(t.lift.destination.id);
+        const cabinReady=t.lift.mode!=="opening" || t.view.elevatorAppearanceSettled(true);
+        t.lift.step(d,occupied,threshold,destinationReady,cabinReady);
         if(riding) feet.y=t.lift.y;
         const current=levelAt(feet.y)?.id;
         for(const [floor,apt] of t.apartments) for(const u of RESIDENCE_UNITS) {
@@ -271,10 +296,13 @@ function* buildCityResidenceStages(parent:T.Object3D, parcel:CityRect, software:
     prompt(feet,yaw,pitch) {
       const t=structureAt(feet.x,feet.z,.35);
       if(t?.lift.rider && cabinAt(feet.x-t.spec.x,feet.z-t.spec.z) &&
-        (t.lift.mode==="travel" || t.lift.mode==="closing")) return copy("Đang di chuyển…","Elevator in motion…");
+        (t.lift.mode==="travel" || t.lift.mode==="closing")) return t.lift.waitingForDestination
+          ? copy("Đang chuẩn bị tầng…","Preparing the landing…")
+          : copy("Đang di chuyển…","Elevator in motion…");
       return closestFacing(targets(feet),feet,yaw,pitch)?.text;
     },
     interact(feet,yaw,pitch) {
+      if(activeSelector)return true;
       const q=closestFacing(targets(feet),feet,yaw,pitch);
       q?.run();
       return Boolean(q);
@@ -292,7 +320,7 @@ function* buildCityResidenceStages(parent:T.Object3D, parcel:CityRect, software:
   };
 
   transferred=true;
-  return { hooks, prefetchPool(camera:T.Vector3){park.prefetch(camera);amenities.prefetchPool(camera);}, dispose(){park.dispose();amenities.dispose();suiteAssets.dispose();fixtures.dispose();m.cabWall.map?.dispose();m.cabWall.dispose();m.cabFloor.map?.dispose();m.cabFloor.normalMap?.dispose();m.cabFloor.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
+  return { hooks, prefetchPool(camera:T.Vector3){park.prefetch(camera);amenities.prefetchPool(camera);}, dispose(){activeSelector?.close();park.dispose();amenities.dispose();suiteAssets.dispose();fixtures.dispose();m.cabWall.map?.dispose();m.cabWall.dispose();m.cabFloor.map?.dispose();m.cabFloor.normalMap?.dispose();m.cabFloor.dispose();lobby.dispose();lobbyPeople.dispose();}, update(dt:number, night:number,camera:T.Vector3,sun?:T.Vector3,cloud?:number) {
     park.update(night,camera,sun?.y);
     amenities.update(dt,night,camera,sun,cloud);
     pathLights.update(night);
@@ -335,11 +363,8 @@ function* buildCityResidenceStages(parent:T.Object3D, parcel:CityRect, software:
       const cabinY=t.lift.y;
       const insideThisCab=cabinAt(camera.x-t.spec.x,camera.z-t.spec.z)&&Math.abs(camera.y-1.62-cabinY)<.44;
       const cabinTravel=insideThisCab&&(t.lift.mode==="travel"||t.lift.mode==="closing"&&t.lift.door<.06);
-      // Prepare the destination while the doors enclose the view so the landing does
-      // not compete with input/render when it first comes into view.
-      if(cabinTravel&&t.lift.mode==="travel") {
-        t.view.ensureLevel(t.lift.destination.id);
-        if(t.lift.destination.id===12||t.lift.destination.id===24) suiteAssets.prefetch();
+      if(insideThisCab&&t.lift.rider&&(t.lift.mode==="travel"||t.lift.mode==="closing")) {
+        t.view.prepareLevelSlice(t.lift.destination.id);
       }
       t.view.car.visible=insideThisCab || a<visibleThreshold && Math.abs(camera.y-1.62-cabinY)<4;
       // Avoid requesting the cab while it is merely in ground-level distance bands outside.

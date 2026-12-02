@@ -1,3 +1,4 @@
+import { atThdMouth, THD_LINK_HALF, THD_LINK_WALK, THD_LINK_Z } from "../world/tranHungDaoLink";
 import { planWestSkyline } from "../world/binhTaySite";
 import { LTT_SOUTH_FRONTAGE, lttSouthCurbX, lttSouthWalkBackX, lttSouthWalkX } from "./lttSouthFrontage";
 import { placeStreetProps, type StreetPropPlacement } from "./streetPropsGlb";
@@ -218,12 +219,24 @@ export function buildStreet(
   manager?: T.LoadingManager,
   onAssetLoaded?: (obj: T.Object3D) => void,
   trafficMgr?: SaigonTrafficManager,
-  opts: { lttSouthSetback?: boolean } = {},
+  opts: { lttSouthSetback?: boolean; thdLink?: boolean } = {},
 ) {
   const environment = new T.Group(); scene.add(environment);
   const solids: Solid[] = [];
   const layoutFootprints = new Map<Solid, Solid>();
   const setbacks = opts.lttSouthSetback === true;
+  const thd = opts.thdLink === true;
+  const thdWalkZ = THD_LINK_HALF + THD_LINK_WALK;
+  // Keep the seeded appearance of every surviving block. Submit removed geometry
+  // to neither the scene nor collision, but consume exactly the same detail RNG.
+  const withoutDressing = (draw: (g:T.Group)=>void) => {
+    const sink = new T.Group(), far = new T.Group();
+    sink.userData.shell = far;
+    const firstSolid=solids.length;
+    draw(sink);
+    solids.splice(firstSolid);
+    // Detached meshes never reach the GPU. Geometry primitives shared with the live street must not be disposed here.
+  };
   const { taperStartZ, startZ, fullWidthZ, endZ, sidewalkWidth, shopSetback } = LTT_SOUTH_FRONTAGE;
   const eastWalkX = (x: number, z: number) => setbacks ? lttSouthWalkX(x,z) : x;
   const rng = random(58200);
@@ -310,7 +323,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   box(environment, [-WIDTH - 3.4, 0.068, CENTRE], [6.8, 0.145, ROAD_LENGTH], concrete, false);
   plane(environment, [-WIDTH - 3.4, CURB_HEIGHT, CENTRE], [6.8, ROAD_LENGTH], slab, 0, X_ANGLE);
   for (const [z0, z1] of [
-    [STREET_MIN, -153],
+    ...(thd ? [[STREET_MIN,THD_LINK_Z-thdWalkZ],[THD_LINK_Z+thdWalkZ,-153]] : [[STREET_MIN,-153]]),
     [-141, -82],
     [-70, STREET_MAX],
   ] as const) {
@@ -366,16 +379,18 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     const inEastBlvd = Math.abs(z + 76) < 6.3 || Math.abs(z + 147) < 6.3;
     for (const x of [0.075, -WIDTH - 0.075]) {
       if (x > 0 && inEastBlvd) continue;
+      const curbFinish=rng() < 0.20 ? concrete : pale;
+      if (x > 0 && thd && atThdMouth(z,THD_LINK_WALK+.345)) continue;
       const moved = x > 0 && setbacks && z >= taperStartZ;
       const z0 = z - .3435, z1 = Math.min(z + .3435, endZ);
       const dx = moved ? lttSouthCurbX(z1) - lttSouthCurbX(z0) : 0;
-      const stone = box(curb, [moved ? lttSouthCurbX(z) + x : x, 0.106, z], [0.15, 0.107, Math.hypot(0.687,dx)], rng() < 0.20 ? concrete : pale, false);
+      const stone = box(curb, [moved ? lttSouthCurbX(z) + x : x, 0.106, z], [0.15, 0.107, Math.hypot(0.687,dx)], curbFinish, false);
       stone.rotation.y = Math.atan2(dx,.687);
       stone.receiveShadow = true;
     }
   }
   for (let z = STREET_MIN + 1; z < STREET_MAX; z += 5.6) {
-    if ([-76, -96, -147].some((crossing) => Math.abs(crossing - z) < 5)) continue;
+    if ([-76, -96, -147].some((crossing) => Math.abs(crossing - z) < 5) || thd && atThdMouth(z,1.37)) continue;
     for(const x of [-WIDTH*.25,-WIDTH*.75])plane(curb,[x,.004,z],[.135,2.72],white,0,X_ANGLE);
   }
   for (const z of [-76, -96, -147]) {
@@ -390,6 +405,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     }
   }
   for (let z = -180; z < 50; z += 9.4) {
+    if(thd && atThdMouth(z,.32))continue;
     box(curb, [-0.24, 0.012, z], [0.35, 0.028, 0.62], charcoal, false);
     for (let i = 0; i < 9; i++) box(curb, [-0.24, 0.027, z + (i - 4) * 0.059], [0.30, 0.012, 0.026], darkMetal, false);
   }
@@ -425,6 +441,11 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     }
     contact(g, x, 0.174, z, 2.8, 3.5, shade);
     solids.push(rect(x, z, 0.45 * s, 0.46 * s));
+  }
+
+  function frontageTree(g:T.Group,x:number,z:number,s:number){
+    if(thd && x>0 && atThdMouth(z,THD_LINK_WALK+1.45))withoutDressing(p=>tree(p,x,z,s));
+    else tree(g,x,z,s);
   }
 
   const rotor=label(128,128,c=>{c.clearRect(0,0,128,128);c.translate(64,64);c.fillStyle='#525957';c.beginPath();c.arc(0,0,58,0,Math.PI*2);c.fill();for(let i=0;i<5;i++){c.rotate(Math.PI*2/5);c.fillStyle='#a6aaa2';c.beginPath();c.ellipse(17,14,12,28,-.8,0,Math.PI*2);c.fill();}c.fillStyle='#656a64';c.beginPath();c.arc(0,0,9,0,Math.PI*2);c.fill();});
@@ -546,8 +567,14 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
         if (roadGap) continue;
         // The authored Bình Tây frontage replaces the generic west-side bays.
         if (side === -1 && z > -152 && z < -104) continue;
-        house(block, side === 1 ? 5.53 + rng() * 0.46 : -16.04 - rng() * 0.48, z, (j + k * 2 + (side === 1 ? 0 : 3)) % shopNames.length, 4.96 + rng() * 0.12, side, 1 + Math.floor(rng() * 4),
+        const x=side === 1 ? 5.53 + rng() * 0.46 : -16.04 - rng() * 0.48;
+        const sign=(j + k * 2 + (side === 1 ? 0 : 3)) % shopNames.length;
+        const width=4.96+rng()*.12, floors=1+Math.floor(rng()*4);
+        const draw=(parent:T.Group)=>house(parent,x,z,sign,width,side,floors,
           setbacks && side === 1 && z >= startZ && z <= endZ ? shopSetback : 0);
+        // Surveyed storefronts never enter this fallback loop; only anonymous lots can be retired.
+        if(thd && side===1 && atThdMouth(z,THD_LINK_WALK+width/2+.40))withoutDressing(draw);
+        else draw(block);
       }
       const z = start + 3.0 + rng() * 5.3;
       const x = side === 1 ? (z > -12 && z < 8 || z > -139 && z < -121 ? 4.88 : 1.00 + rng() * 0.84) : -12.77 - rng();
@@ -555,24 +582,30 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
        // Irregular crowns open sightlines to the trading bays, not paired avenue trees.
        const offset=side>0?0:2.7;tree(block,tx,start+4.1+offset,j%3===1?1.46:1.17);
        if(side<0 || j!==7)tree(block,tx+side*.42,start+15.3-offset,j%2===0?.92:1.21);if(j%2===0){const lx=side>0?.85:-WIDTH-.85;kit.lampPost(block,lx,start+8,side);solids.push(rect(lx,start+8,.22,.22));}}
-      else if (!(side === 1 && (Math.abs(z + 76) < 11.2 || Math.abs(z + 147) < 11.2))) tree(block, side>0 ? eastWalkX(x,z) : x, z, 0.78 + rng() * 0.53);
-      if (!authored && (j % 2 === 0 || side === -1) && !(side === 1 && (Math.abs(z + 9 + 76) < 11.2 || Math.abs(z + 9 + 147) < 11.2))) tree(block, side === -1 ? -13.62 : eastWalkX(4.55,z+9), z + 9, 0.62 + rng() * 0.56);
+      else if (!(side === 1 && (Math.abs(z + 76) < 11.2 || Math.abs(z + 147) < 11.2))) frontageTree(block, side>0 ? eastWalkX(x,z) : x, z, 0.78 + rng() * 0.53);
+      if (!authored && (j % 2 === 0 || side === -1) && !(side === 1 && (Math.abs(z + 9 + 76) < 11.2 || Math.abs(z + 9 + 147) < 11.2))) frontageTree(block, side === -1 ? -13.62 : eastWalkX(4.55,z+9), z + 9, 0.62 + rng() * 0.56);
       if (z > -15 && z < 6 || z > -138 && z < -122 || (side === 1 && (Math.abs(z + 76) < 11.5 || Math.abs(z + 147) < 11.5))) continue;
       for (let k = 0; k < (authored && j===7 && side>0 ? 6 : 1 + (j + side + 1) % 3); k++) {
         const bz = (j===7 && side>0?start+7:z) + 1.45 + k * 0.91;
         const bx = side === 1 ? eastWalkX(j===7?2.95:4.61,bz) : -14.77;
         if (side === 1 && (Math.abs(bz + 76) < 10.8 || Math.abs(bz + 147) < 10.8)) continue;
         // Replaced crude procedural box scooters with REAL 3D GLB motorbikes (PCX / Super Cub / PBR motorbike)!
-        parkedBikeSlots.push({ parent: block, x: bx, y: 0.167, z: bz, ry: side * (1.11 + rng() * 0.42) });
+        const ry=side * (1.11 + rng() * 0.42);
+        if(thd && side===1 && atThdMouth(bz,THD_LINK_WALK+.85))continue;
+        parkedBikeSlots.push({ parent: block, x: bx, y: 0.167, z: bz, ry });
         solids.push(rect(bx, bz, 1.53, 0.50));
         contact(block, bx, 0.176, bz, 1.87, 0.89, shade);
       }
     }
-    const here = start + 2.15;
+    const originalPoleZ = start + 2.15;
+    // Keep the first span anchored; the old pole base was inside the new mouth.
+    const here = thd && atThdMouth(originalPoleZ,THD_LINK_WALK+.4)
+      ? THD_LINK_Z-THD_LINK_WALK-THD_LINK_HALF-1.1 : originalPoleZ;
+    const nextPoleZ = originalPoleZ + DISTRICT_BLOCK;
     if (Math.abs(here + 76) >= 7.0 && Math.abs(here + 147) >= 7.0) powerPole(block, eastWalkX(4.72,here), here);
     if (j < 13) for (let k = 0; k < 7; k++) {
       const x = 4.72 + (k - 3) * 0.12, y = k < 4 ? 6.34 + k * 0.047 : 7.23 + (k - 5) * 0.047;
-      const cable = tube(block, [[eastWalkX(x,here), y, here], [eastWalkX(x-.32,here+6.1), y - 0.43, here + 6.1], [eastWalkX(x-.38,here+12.2), y - 0.52, here + 12.2], [eastWalkX(x,here+21), y, here + 21]], k < 3 ? 0.019 : 0.012, wire, 10);
+      const cable = tube(block, [[eastWalkX(x,here), y, here], [eastWalkX(x-.32,here+6.1), y - 0.43, here + 6.1], [eastWalkX(x-.38,here+12.2), y - 0.52, here + 12.2], [eastWalkX(x,nextPoleZ), y, nextPoleZ]], k < 3 ? 0.019 : 0.012, wire, 10);
       cable.castShadow = false;
     }
     if ((j<6 || j>10) && j % 3 === 1 && Math.abs(here + 76) >= 7.0 && Math.abs(here + 147) >= 7.0) for (let k = 0; k < 4; k++) {
@@ -583,6 +616,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     for(const side of [1,-1]){
       const zz=start+6.2,xx=side===1?eastWalkX(1.7,zz):-12.95;
       if (side === 1 && (Math.abs(zz + 76) < 10.5 || Math.abs(zz + 147) < 10.5)) continue;
+      if(thd && side===1 && atThdMouth(zz,THD_LINK_WALK+1.45))continue;
       rod(far,[xx,.16,zz],[xx,4.68,zz],.14,bark,.07,5);
       for(let i=0;i<3;i++){const card=plane(far,[xx,4.88,zz],[5.7,3.7],leaves,i*Math.PI/3);card.castShadow=false;}
     }
@@ -598,6 +632,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   }
   for(let i=0;i<29;i++){
     const z=-159+i*8.2;
+    if(thd && !(i%2) && atThdMouth(z,THD_LINK_WALK+.45))continue;
     plane(dressing,[i%2?-.4:eastWalkX(.67,z),.013+(i%2?0:.155),z],[.56,.68],scraps,0,X_ANGLE);
   }
   // Receding south skyline strictly beyond playable south boundary (z >= 96) and well off the roadway!

@@ -6,8 +6,7 @@ fileMatchPattern: ["**/apps/game/src/game/narrative/**", "**/apps/game/src/game/
 # Gameplay rules (deterministic narrative core)
 
 Updated 2026-11-16 for the double-deception rebuild of Chapter 1 (spec
-`chapter-01-double-deception`). The street chapter that older text described is parked under
-`apps/game/src/legacy/urgent-call-street/` and is not maintained.
+`chapter-01-double-deception`). The street chapter that older text described is retired from the active repository and available in Git history.
 
 ## State and transitions
 

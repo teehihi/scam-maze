@@ -706,6 +706,7 @@ const draftStep = (id: string, taskId: string, label: string): MissionStepDef =>
 const DRAFT_STEPS: MissionStepDef[] = [draftStep("write", "draft.final", "Type two sentences of your thesis")];
 const READ_MAIL_STEP: MissionStepDef = {
   id: "read-mail",
+  optional: true,
   label: "Read the new email about your submission account",
   target: "laptop",
   app: "mail",

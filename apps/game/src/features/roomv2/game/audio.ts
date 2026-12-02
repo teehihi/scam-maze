@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { KEYBOARD_SFX } from '../../../config/assetPaths';
 import { BackgroundMusic } from './backgroundAudio';
+import { RoomRingtone } from './roomRingtone';
 import { DEFAULT_RADIO_STATION, type RadioStation } from './radioTracks';
 
 export class Emitter {
@@ -33,26 +34,12 @@ const FOOTSTEP_OFFSET = 0.35;
 const FOOTSTEP_LEN = 0.3;
 /** Rain above this level (outside on the street) switches footsteps to the wet walking loop. */
 const WET_RAIN = 0.3;
-/** Phone ringtone (owner-supplied Ogg Vorbis, with an MP3 copy for browsers that cannot decode Ogg). */
-const RINGTONE_URLS = ['/audio/ringtone.ogg', '/audio/ringtone.mp3'];
-
-/** First URL whose format this browser reports it can play (Ogg is not decodable on older Safari). */
-function playableUrl(urls: readonly string[]): string {
-  if (typeof document === 'undefined') return urls[urls.length - 1];
-  const probe = document.createElement('audio');
-  for (const url of urls) {
-    const type = url.endsWith('.ogg') ? 'audio/ogg; codecs="vorbis"' : url.endsWith('.opus') ? 'audio/ogg; codecs="opus"' : 'audio/mpeg';
-    if (probe.canPlayType(type) !== '') return url;
-  }
-  return urls[urls.length - 1];
-}
 /** City heard through the walls and the window, kept low because the player is indoors. */
 const CITY_ROOM = 0.04;
 const CITY_WINDOW_CLOSED = 0.07;
 const CITY_WINDOW_OPEN = 0.25;
 
 /** Ringtone and vibration levels at the phone; the ringtone must stay the louder of the two. */
-const RING_GAIN = 2.2;
 const VIBE_GAIN = 0.035;
 /** Ambience level under the intro narration: about -12 dB, so the voice stays on top. */
 const VOICE_DUCK = 0.25;
@@ -85,6 +72,8 @@ export class AudioEngine {
   private music?: BackgroundMusic;
   private musicVolume = 0;
   private sfxVolume = 1;
+  private readonly ringtone: RoomRingtone;
+  private ringCarried = false;
   private chaseMusic = false;
   private station: RadioStation = DEFAULT_RADIO_STATION;
   timers: number[] = [];
@@ -99,6 +88,7 @@ export class AudioEngine {
     this.listener = new THREE.AudioListener();
     camera.add(this.listener);
     this.ctx = this.listener.context;
+    this.ringtone = new RoomRingtone(this.ctx);
     this.makeBuffers();
   }
 
@@ -149,6 +139,7 @@ export class AudioEngine {
     if (this.started) return;
     this.started = true;
     this.ctx.resume();
+    void this.ringtone.prepare();
     const out = this.listener.getInput();
     this.music = new BackgroundMusic(this.ctx, out);
     this.music.setStation(this.station);
@@ -166,7 +157,6 @@ export class AudioEngine {
     this.loop(this.pink, wlp, 0.9); wlp.connect(this.windowBed);
     this.windowBed.connect(this.emit.window.input);
     const load = (url: string) => fetch(url).then((res) => res.arrayBuffer()).then((data) => this.ctx.decodeAudioData(data));
-    load(playableUrl(RINGTONE_URLS)).then((buf) => { this.ringBuf = buf; if (this.ringPending) this.ring(true); }).catch((err) => console.warn('[room] ringtone failed to load', err));
     load(FOOTSTEP_URL).then((buf) => { this.stepBuf = buf; }).catch((err) => console.warn('[room] footstep sound failed to load', err));
     // Wet walking: one looping source whose gain follows the player's pace and whose rate rises while running.
     this.wetGain = this.gain(0); this.wetGain.connect(out);
@@ -219,33 +209,21 @@ export class AudioEngine {
     this.timers.push(window.setTimeout(tick, (minS + Math.random() * (maxS - minS)) * 1000));
   }
   private thunderBuf: AudioBuffer | null = null;
-  private ringBuf: AudioBuffer | null = null;
-  private ringSrc: AudioBufferSourceNode | null = null;
-  private ringGain: GainNode | null = null;
-  /** ring(true) arrived before the ringtone file finished loading; start it on load. */
-  private ringPending = false;
-  /** Starts (looping) or stops the ringtone at the phone. */
-  ring(on: boolean) {
-    const e = this.emit.phone;
-    this.ringPending = false;
-    // Let the rain and score remain perceptible, but keep the ringtone out in front.
-    this.ringDuck = on ? 0.12 : 1;
-    this.applyDuck(on ? 0.08 : 0.6);
+  /** Standalone/indoor calls ring from the physical phone. A carried phone rings at the player outside. */
+  ring(on: boolean, carried = false) {
+    const nextDuck = on ? 0.12 : 1;
+    if (this.ringDuck !== nextDuck) {
+      this.ringDuck = nextDuck;
+      this.applyDuck(on ? 0.08 : 0.6);
+    }
     if (!on) {
-      if (this.ringSrc && this.ringGain) {
-        const t = this.ctx.currentTime;
-        this.ringGain.gain.setTargetAtTime(0, t, 0.05);
-        const src = this.ringSrc; this.timers.push(window.setTimeout(() => { try { src.stop(); } catch { /* already stopped */ } }, 300));
-      }
-      this.ringSrc = null; this.ringGain = null;
+      this.ringCarried = false;
+      this.ringtone.stop();
       return;
     }
-    if (!this.ringBuf) { this.ringPending = true; return; }
-    if (this.ringSrc || !e || this.ctx.state === 'closed') return;
-    const src = this.ctx.createBufferSource(); src.buffer = this.ringBuf; src.loop = true;
-    // The ringtone file peaks at -7.7 dBFS (0.41), so 2.2 peaks near 0.9 and sits clearly above the vibration.
-    const g = this.gain(RING_GAIN); src.connect(g); g.connect(e.input); src.start();
-    this.ringSrc = src; this.ringGain = g;
+    this.ringCarried = carried;
+    const destination = carried ? this.listener.getInput() : this.emit.phone?.input;
+    if (destination) this.ringtone.start(destination, carried ? this.sfxVolume : 1);
   }
   private burst(dest: AudioNode, opts: { f: number; q?: number; type?: BiquadFilterType; dur: number; vol: number; delay?: number; buf?: AudioBuffer }) {
     const t = this.ctx.currentTime + (opts.delay ?? 0);
@@ -392,6 +370,7 @@ export class AudioEngine {
   setSfxVolume(volume: number) {
     this.sfxVolume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0;
     for (const emitter of Object.values(this.emit)) emitter.pa.setVolume(this.sfxVolume);
+    if (this.ringCarried) this.ringtone.setLevel(this.sfxVolume);
     this.wetGain?.gain.setTargetAtTime(this.wetBaseGain * this.sfxVolume, this.ctx.currentTime, 0.08);
     this.applyDuck(0.08);
   }
@@ -470,6 +449,7 @@ export class AudioEngine {
   setMuted(muted: boolean) { this.muted = muted; this.listener.setMasterVolume(muted ? 0 : 1); this.onMutedChange?.(muted); }
   dispose() {
     this.music?.dispose();
+    this.ringtone.dispose();
     this.timers.forEach(clearTimeout);
     this.timers.length = 0;
     if (this.ctx.state !== 'closed') void this.ctx.close().catch(() => {});

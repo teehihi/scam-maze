@@ -21,12 +21,13 @@ const loading = {
   },
   // The chapter loading screen never names the chapter, so players are not told what is coming.
   newGameEyebrow: "A new story",
-  newGameTitle: "Back on your street",
-  newGameSubtitle: "The neighborhood is waking up.",
+  newGameTitle: "Back in your room",
+  newGameSubtitle: "Getting Alex’s room ready.",
   continueEyebrow: "Saved game",
   continueTitle: "Continue",
   continueSubtitle: "Picking up where you left off.",
   resumeScene: {
+    room: "Preparing your room",
     prepare: "Preparing your checkpoint",
     roomFiles: "Loading the room",
     firstFrame: "Preparing the first frame",
@@ -42,28 +43,6 @@ const loading = {
   // `count` selects the plural form; `completed` and `total` are numbers already formatted.
   fileCount_one: "{{completed}} of {{total}} file",
   fileCount_other: "{{completed}} of {{total}} files",
-  // Shown while the player walks home from the neighborhood to the apartment.
-  // Shown on the "Back on your street" screen while the neighborhood is built behind it.
-  prologueStreet: {
-    world: "Building the street and the houses",
-    life: "Waking up the neighbors",
-    optimize: "Tidying up the alley",
-    props: "Setting out the banh mi cart",
-    hands: "Getting ready to walk",
-    shaders: "Preparing the light",
-    warmup: "Almost there",
-  },
-  prologueHome: {
-    eyebrow: "On the way home",
-    title: "Back to your room",
-    subtitle: "The rain is still coming down.",
-    stage: {
-      room: "Opening the front door",
-      hands: "Warming up your hands",
-      build: "Switching on the lights",
-      ready: "Home",
-    },
-  },
   errors: {
     "invalid-chapter": {
       title: "Chapter not found",

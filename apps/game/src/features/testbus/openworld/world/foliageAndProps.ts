@@ -380,12 +380,20 @@ export function buildRealisticPottedPlants(
  * Replaces ALL low-poly icosahedron/dodecahedron tree blobs with real branching trunks +
  * hundreds of alpha-tested leaf-spray & pinnate palm frond cards batched into just 4 GPU draw calls!
  */
+/** Compress one tree about its fixed planting point, including the axis of tilted branches. */
+export function fitShadeTreeWidth(matrix:T.Matrix4,x:number,z:number,width:{x:number;z:number}) {
+  const e=matrix.elements;
+  for(let column=0;column<12;column+=4){e[column]*=width.x;e[column+2]*=width.z;}
+  e[12]=x+(e[12]-x)*width.x;
+  e[14]=z+(e[14]-z)*width.z;
+}
+
 export class SaigonBotanicalBatch {
-  private shadeTrees: { x: number; y: number; z: number; scale: number; leafCards: number }[] = [];
+  private shadeTrees: { x: number; y: number; z: number; scale: number; leafCards: number; width?:{x:number;z:number} }[] = [];
   private palms: { x: number; y: number; z: number; scale: number }[] = [];
 
-  addShadeTree(x: number, y: number, z: number, scale = 1, leafCards = 20) {
-    this.shadeTrees.push({ x, y, z, scale, leafCards: Math.max(8, Math.min(20, Math.round(leafCards))) });
+  addShadeTree(x: number, y: number, z: number, scale = 1, leafCards = 20, width?:{x:number;z:number}) {
+    this.shadeTrees.push({ x, y, z, scale, width, leafCards: Math.max(8, Math.min(20, Math.round(leafCards))) });
   }
 
   addRoyalPalm(x: number, y: number, z: number, scale = 1) {
@@ -446,6 +454,7 @@ export class SaigonBotanicalBatch {
           dummy.rotation.set(0, rng() * Math.PI * 2, 0);
           dummy.scale.setScalar(t.scale);
           dummy.updateMatrix();
+          if(t.width)fitShadeTreeWidth(dummy.matrix,t.x,t.z,t.width);
           trunkInst.setMatrixAt(i, dummy.matrix);
         });
         trunkInst.instanceMatrix.needsUpdate = true;
@@ -493,6 +502,7 @@ export class SaigonBotanicalBatch {
           dummy.rotation.set(tilt + (rng() - 0.5) * 0.25, -ang + Math.PI * 0.5, (rng() - 0.5) * 0.25);
           dummy.scale.setScalar(cs);
           dummy.updateMatrix();
+          if(t.width)fitShadeTreeWidth(dummy.matrix,t.x,t.z,t.width);
           canopyInst.setMatrixAt(ci++, dummy.matrix);
         }
       }

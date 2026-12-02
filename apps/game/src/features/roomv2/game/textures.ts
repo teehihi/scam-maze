@@ -22,10 +22,14 @@ export function vnoise(x: number, y: number, seed = 0, px = 0, py = 0) {
   const xi = Math.floor(x), yi = Math.floor(y);
   const xf = x - xi, yf = y - yi;
   const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const wx = (n: number) => (px ? ((n % px) + px) % px : n);
-  const wy = (n: number) => (py ? ((n % py) + py) % py : n);
-  const a = hash2(wx(xi), wy(yi), seed), b = hash2(wx(xi + 1), wy(yi), seed);
-  const c = hash2(wx(xi), wy(yi + 1), seed), d = hash2(wx(xi + 1), wy(yi + 1), seed);
+  // This runs millions of times while building the room. Wrap each coordinate once,
+  // rather than allocating two closures and repeating their modulo for each corner.
+  const x0 = px ? ((xi % px) + px) % px : xi;
+  const x1 = px ? (((xi + 1) % px) + px) % px : xi + 1;
+  const y0 = py ? ((yi % py) + py) % py : yi;
+  const y1 = py ? (((yi + 1) % py) + py) % py : yi + 1;
+  const a = hash2(x0, y0, seed), b = hash2(x1, y0, seed);
+  const c = hash2(x0, y1, seed), d = hash2(x1, y1, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 

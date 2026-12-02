@@ -3,7 +3,7 @@ import type { Part } from "./cityMesh";
 import type { CitySurface } from "./citySurface";
 import { D32_EAST_LINK_ID, urbanRoadProfile } from "./roadSpec";
 
-import { allowedGeneratedProp, boundsAt, generatedPropFootprint, makeClearanceIndex, makeRoadMouthIndex, type StreetCrossingClearance } from "./cityRoadFurnitureClearance";
+import { boundsAt, generatedPropFootprint, makeClearanceIndex, makeRoadMouthIndex, planGeneratedProps, sidewalkFacingYaw, type StreetCrossingClearance } from "./cityRoadFurnitureClearance";
 
 /** Expansion-only detail. Paint and kerbs are sampled against the visible surface, not a bounding box. */
 export function buildCityStreetscape(city: City, surface: CitySurface, options: {
@@ -15,7 +15,7 @@ export function buildCityStreetscape(city: City, surface: CitySurface, options: 
   const bins: Array<{x:number;z:number;yaw:number;bounds:CityRect}> = [];
   const batterySites: Array<{x:number;z:number;yaw:number}> = [];
   const shadeTrees: Array<{x:number;z:number;scale:number}> = [];
-  const props=options.props??city.props.filter(p=>allowedGeneratedProp(p,surface,options.crossings));
+  const props=options.props??planGeneratedProps(city,surface,options);
   const trees=makeClearanceIndex(props.filter(p=>p.kind==="tree").map(p=>({
     ...boundsAt(p.x,p.z,.1),x:p.x,z:p.z,minimumGap:4.8,
   })));
@@ -108,7 +108,7 @@ export function buildCityStreetscape(city: City, surface: CitySurface, options: 
         const b = boundsAt(p.x,p.z,0.27);
         if (!clear(t,4) || !freeFootprint(b)) continue;
         occupied.add(b);
-        bins.push({...p,yaw:ry,bounds:b});
+        bins.push({...p,yaw:sidewalkFacingYaw(ux,uz,side),bounds:b});
       }
       if (survey && side===1 && !batterySites.length) {
         for (let t=39;t<length-18;t+=7) {

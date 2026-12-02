@@ -1,3 +1,5 @@
+import { createCityAmbientQueue } from "../../../citymap/cityAmbientQueue";
+import { atThdMouth, THD_LINK_Z, THD_LINK_HALF, THD_LINK_WALK, THD_FORECOURTS, THD_PLANT_BEDS, THD_FORECOURT_LIGHTS } from "./tranHungDaoLink";
 import { D32_PECHONIMEX_MOUTH, d32NorthSidewalkFixtureX, d32SidewalkSpans, onPechonimexMouth } from "./d32PechonimexMouth";
 import * as T from "three";
 import { streetClips } from "../simulation/streetClips";
@@ -94,6 +96,7 @@ export interface SaigonDistricts {
   isWalkableSidewalk: (x: number, z: number) => boolean;
   isWithinOpenWorld: (x: number, z: number) => boolean;
   setWindowPreviewMode: (enabled: boolean) => void;
+  startOptionalLife: () => void;
   setEnvironment: (
     nightFactor: number,
     wetness: number,
@@ -193,6 +196,7 @@ export interface SaigonDistrictsOptions {
   horizon?: boolean;
   /** The Saigon expansion owns the asphalt beside Pechonimex. Standalone TestBus keeps its original pavement. */
   cityExpansion?: boolean;
+  deferOptionalLife?: boolean;
 }
 
 export function buildSaigonDistricts(
@@ -846,10 +850,11 @@ export function buildSaigonDistricts(
   plane(chunkEastBlvdLod, [56, 0.003, -150.8], [12.0, 170.4], roadMat, 0, -Math.PI / 2);
   // Proper flanking granite sidewalks along Đường Hải Triều (split cleanly between Blvd 1 & Blvd 2!)
   for (const sx of [48.0, 64.0]) {
-    for (const [z0, z1] of [
-      [-236.0, -157.4],
-      [-136.6, -86.4],
-    ] as const) {
+    const halfOpening = THD_LINK_HALF + THD_LINK_WALK;
+    const northSpans = options.cityExpansion && sx===48
+      ? [[-236.0, THD_LINK_Z-halfOpening], [THD_LINK_Z+halfOpening, -157.4]]
+      : [[-236.0, -157.4]];
+    for (const [z0,z1] of [...northSpans,[-136.6,-86.4]]) {
       const len = z1 - z0;
       const cz = (z0 + z1) * 0.5;
       box(chunkEastBlvd, [sx, CURB_HEIGHT * 0.5, cz], [4.0, CURB_HEIGHT, len], concrete, false);
@@ -887,8 +892,42 @@ export function buildSaigonDistricts(
   }
   // Trees & lamps along Đường Hải Triều west sidewalk (X = 48.0)
   for (const z of [-90, -100, -112, -124, -162, -174, -192, -204]) {
-    addTreeClearOfSignals(chunkEastBlvd, 48.0, z, 1.0, z % 2 === 0);
-    if (z % 2 === 0) addLampClearOfSignals(chunkEastBlvd, 49.0, z + 8, 1, 0, z === -174);
+    if(!options.cityExpansion || !atThdMouth(z,THD_LINK_WALK+2.0))
+      addTreeClearOfSignals(chunkEastBlvd, 48.0, z, 1.0, z % 2 === 0);
+    if (z % 2 === 0 && (!options.cityExpansion || !atThdMouth(z+8,THD_LINK_WALK+.75)))
+      addLampClearOfSignals(chunkEastBlvd, 49.0, z + 8, 1, 0, z === -174);
+  }
+
+  if (options.cityExpansion) {
+    // Tie the connector's raised public sidewalk into the adjoining commercial lots.
+    // These strips are behind, not on, the sidewalk. They abut the towers without
+    // crossing either road mouth or introducing a new standalone texture or material.
+    for (const apron of THD_FORECOURTS) {
+      const width = apron.x1 - apron.x0;
+      const x = (apron.x0 + apron.x1) * .5;
+      const edgeZ = apron.z + apron.side * (apron.width * .5 - .14);
+      box(chunkEastBlvd, [x, CURB_HEIGHT * .5, apron.z], [width, CURB_HEIGHT, apron.width], concrete, false);
+      plane(chunkEastBlvd, [x, CURB_HEIGHT + .004, apron.z], [width, apron.width], plazaMat, 0, -Math.PI / 2);
+      // A segmented dark sill separates the paved forecourt from the building lots.
+      box(chunkEastBlvd, [x, CURB_HEIGHT + .018, edgeZ], [width, .04, .24], darkGranite, false);
+    }
+    for (const bed of THD_PLANT_BEDS) {
+      box(chunkEastBlvd, [bed.x, CURB_HEIGHT + .21, bed.z], [bed.length, .42, bed.width], warmLimestone, false);
+      plane(chunkEastBlvd, [bed.x, CURB_HEIGHT + .425, bed.z], [bed.length - .22, bed.width - .20], grassMat, 0, -Math.PI / 2);
+      for (const tree of bed.trees) botanicalBatch.addShadeTree(tree.x, CURB_HEIGHT + .40, bed.z, tree.scale);
+      solids.push(rect(bed.x, bed.z, bed.length, bed.width));
+    }
+    for (const light of THD_FORECOURT_LIGHTS) {
+      const lz = light.z + light.side * .78;
+      rod(chunkEastBlvd, [light.x, CURB_HEIGHT, light.z], [light.x, 4.9, light.z], .066, steel, .044, 8);
+      rod(chunkEastBlvd, [light.x, 4.82, light.z], [light.x, 4.92, lz], .033, steel, .026, 6);
+      box(chunkEastBlvd, [light.x, 4.89, lz], [.22, .12, .49], darkMetal, false);
+      box(chunkEastBlvd, [light.x, 4.81, lz], [.16, .04, .35], streetLampMat, false);
+      if (!software) districtLights.push({
+        spec: { x: light.x, y: 4.65, z: lz, color: 0xffd7ad, distance: 15, decay: 1.85, intensity: 0 }, max: 12,
+      });
+      solids.push(rect(light.x, light.z, .22, .22));
+    }
   }
 
   // District 1 / District 3 Commercial High-Rises — EVERY lot mathematically cleared from all roads, sidewalks & neighbors!
@@ -902,7 +941,7 @@ export function buildSaigonDistricts(
     [77, -99, 15, 48, 15, "+z"],
     [103, -100, 17, 58, 15, "+z"],
     [78, -124, 15, 44, 15, "-z"],
-    [106, -124, 17, 54, 15, "-z"],
+    [options.cityExpansion ? 102.3 : 106, -124, 17, 54, 15, "-z"], // Clear the Bùi Thị Xuân carriageway and sidewalk.
     // Block South of Blvd 1, East of Hải Triều (X ∈ [68..122], Z ∈ [-63..-42])
     [78, -54, 16, 38, 14, "-z"],
     [105, -54, 17, 44, 14, "-z"],
@@ -927,7 +966,7 @@ export function buildSaigonDistricts(
     [54.5, -15.0, 13.0, 18.0, 15.0, "-z"],
     [72.0, -24.0, 16.0, 16.5, 16.0, "-z"],
     [94.0, -24.0, 18.0, 19.5, 16.0, "-z"],
-    [116.0, -26.0, 16.0, 21.0, 18.0, "-z"],
+    [options.cityExpansion ? 102.0 : 116.0, options.cityExpansion ? -5.0 : -26.0, 16.0, 21.0, 18.0, "-z"], // Move anonymous infill onto the clear rear lot.
     // South of Dãy Trọ 462/14 (Z ∈ [4..30], X ∈ [16..88]) — fills the black void seen from Balcony Floor 2!
     [21.0, 12.0, 12.0, 13.5, 11.0, "-z"],
     [35.0, 12.5, 13.0, 16.0, 11.0, "-z"],
@@ -1037,7 +1076,7 @@ export function buildSaigonDistricts(
   }
 
   // Instanced Saigon street storytelling micro-props (arrows, stop bars, storm drains, cabinets, bins, sidewalk cafés!)
-  buildSaigonStreetProps(dynamicRoot, solids);
+  buildSaigonStreetProps(dynamicRoot, solids, options.cityExpansion);
 
   streamer.register({
     id: "east-boulevards",
@@ -2388,7 +2427,16 @@ export function buildSaigonDistricts(
     potWind,
   );
 
-  void Promise.all([loadExpandedFleet(), loadExpandedNPCs(), loadLongQ9Repair(), loadGrabDrivers()]);
+  const optionalLife = options.deferOptionalLife ? createCityAmbientQueue() : null;
+  for (const load of [loadExpandedFleet, loadExpandedNPCs, () => loadLongQ9Repair(), loadGrabDrivers]) {
+    const start = () => {
+      void load().catch(error => {
+        if (!disposed) console.error("[saigon] optional district assets failed to load", error);
+      });
+    };
+    if (optionalLife) optionalLife.add(start);
+    else start();
+  }
 
   let savedVis = { eb: true, ebLod: false, bx: true, lm: true };
 
@@ -2397,6 +2445,7 @@ export function buildSaigonDistricts(
     solids,
     lightSpecs: [...districtLights.map((d) => d.spec), ...(specialtyRetail.coffee?.lightSpecs ?? [])],
     choLon,
+    startOptionalLife: () => optionalLife?.start(),
     setWindowPreviewMode(enabled: boolean) {
       if (enabled) {
         savedVis = {
@@ -2420,7 +2469,9 @@ export function buildSaigonDistricts(
     },
     isWalkableSidewalk(x: number, z: number) {
       if (x >= 4.8 && x <= 31.8 && z >= -19.2 && z <= -6.6) return true;
-      if(options.cityExpansion && onPechonimexMouth(x,z))return false;
+      if(options.cityExpansion && (onPechonimexMouth(x,z) || x>=46 && x<=50 && atThdMouth(z)))return false;
+      if (options.cityExpansion && THD_FORECOURTS.some(apron =>
+        x >= apron.x0 && x <= apron.x1 && Math.abs(z - apron.z) <= apron.width / 2)) return true;
       // Blvd 1 & Blvd 2 sidewalks (excluding X ∈ [50, 62] roadway!)
       const notOnHaiTrieu = x < 50.0 || x > 62.0;
       if(x>=6.8&&x<=128&&z>=-70&&z<=-65.6&&(options.cityExpansion||notOnHaiTrieu))return true;
@@ -2684,6 +2735,7 @@ export function buildSaigonDistricts(
       tireSpray.update(boulevardVehicles, envWetness, envRain, time);
     },
     dispose() {
+      optionalLife?.dispose();
       for (const cleanup of presenceCleanups) cleanup();
       presenceCleanups.length = 0;
       disposed = true;

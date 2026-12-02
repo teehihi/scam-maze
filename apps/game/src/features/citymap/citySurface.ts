@@ -1,3 +1,4 @@
+import { THD_LINK_ID, THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
 import { LTT_SOUTH_FRONTAGE } from "../testbus/openworld/simulation/lttSouthFrontage";
 import { LTT_TAIL_ASPHALT_END_Z } from "./cityLttSouthSeam";
 import type { City, CityRect, CityStreet } from "./cityGen";
@@ -134,7 +135,17 @@ export function buildCitySurface(
     authored.push(frontage);
     d32Authored.push(frontage);
   }
-  const authoredFor = (s: Segment) => s.street.id === D32_EAST_LINK_ID ? d32Authored : authored;
+  // This surveyed handoff deliberately opens the two authored sidewalk mouths.
+  // It still clips against real building/fixture solids and water; other streets
+  // must not punch through authored reservations.
+  // The generated avenue envelope is centered on x=0, but the surveyed
+  // Lý Thái Tổ carriageway is entirely west of x=0 here. The eastern fringe
+  // is raised pavement and existing shop lots, not a second vehicle road.
+  const lttNativeEastFringe = options.coreAttached && !options.authoredBounds
+    ? rectPoly({ x0: 7, x1: 14, z0: DISTRICT_START, z1: 48 }) : undefined;
+  const lttAuthored = lttNativeEastFringe ? [...authored, lttNativeEastFringe] : authored;
+  const authoredFor = (s: Segment) => s.street.id === THD_LINK_ID ? []
+    : s.street.id === D32_EAST_LINK_ID ? d32Authored : s.street.id === "st-x-0" ? lttAuthored : authored;
   const blockers = (options.protectedSolids ?? []).map(rectPoly);
   const water = city.water.map(rectPoly);
   const core = options.coreAttached && city.core.streetId
@@ -166,9 +177,21 @@ export function buildCitySurface(
   });
   const cover = (p: Polygon, type: keyof SurfaceTile, cuts: Polygon[]) =>
     forCells(p, (part, tile) => {
-      const obstacles = type === "sidewalk" ? [...cuts, ...tile.asphalt, ...tile.sidewalk] : [...cuts, ...tile.asphalt];
-      const out = obstacles.reduce((parts, cutter) => parts.flatMap((v) => difference(v, cutter)), [part]);
-      tile[type].push(...out);
+      const partBounds = bounds(part);
+      let out: Polygon[] | undefined;
+      // Pieces can only shrink. A non-overlapping cutter can be skipped before
+      // allocating pieces, while preserving the original clipping order.
+      const apply = (obstacles: Polygon[]) => {
+        for(const cutter of obstacles) {
+          if(!boundsOverlap(partBounds,bounds(cutter)))continue;
+          out = out ? out.flatMap(v=>difference(v,cutter)) : difference(part,cutter);
+          if(!out.length)break;
+        }
+      };
+      apply(cuts);
+      if(out?.length!==0)apply(tile.asphalt);
+      if(type==="sidewalk"&&out?.length!==0)apply(tile.sidewalk);
+      if(out)tile[type].push(...out); else tile[type].push(part);
     });
 
   for (const street of city.streets) {
@@ -219,6 +242,18 @@ export function buildCitySurface(
     const cuts = driveApron ? [...blockersFor(s), driveApron] : blockersFor(s);
     cover(strip(s, -half - walk, -half), "sidewalk", cuts);
     cover(strip(s, half, half + walk), "sidewalk", cuts);
+    // Cap deliberate ends using the same compositing owner as the two side strips.
+    for(const end of ["start","end"] as const){
+      const tail=end==="end";
+      const surveyedWest = tail && s.street.id===THD_OLD_STREET_ID && Math.abs(s.b[0]-THD_WEST_END_X)<.001;
+      const endpoint = tail ? s.b===s.street.points.at(-1) : s.a===s.street.points[0];
+      if(!endpoint || !surveyedWest && !s.street.pavedTermini?.includes(end))continue;
+      const inner = tail ? s.length+CITY_STREET_SURFACE_CAP_M : -CITY_STREET_SURFACE_CAP_M;
+      const outer = tail ? s.length+walk : -walk;
+      const cap=ccw([at(s,inner,-half-walk),at(s,outer,-half-walk),at(s,outer,half+walk),at(s,inner,half+walk)]);
+      reserve(cap);
+      cover(cap,"sidewalk",cuts);
+    }
   }
   for (const corner of options.cornerPads ?? []) {
     cover(rectPoly(corner), "sidewalk", [...authored, ...blockers, ...water, ...(driveApron ? [driveApron] : [])]);

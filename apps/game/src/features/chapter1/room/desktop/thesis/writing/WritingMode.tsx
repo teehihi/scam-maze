@@ -26,6 +26,8 @@ export type KeyKind = "key" | "space" | "enter" | "backspace";
 export interface ThesisWritingHost {
   active: boolean;
   setActive: (on: boolean) => void;
+  /** The phone or another overlay owns input while keeping this draft mounted. */
+  suspended?: boolean;
   /** Accepted thesis work sessions in the event log; picks the sprint (see `sprintFor`). */
   completedSessions: number;
   /** The typed draft of the open sprint, kept by the host for the page session. */
@@ -39,6 +41,7 @@ export interface ThesisWritingHost {
 
 export interface WritingModeProps {
   sprintKey: string;
+  suspended?: boolean;
   sprintText: string;
   sprintNumber: number;
   sprintTotal: number;
@@ -128,7 +131,7 @@ function renderSentence(target: readonly string[], typed: readonly TypedChar[], 
 }
 
 export const WritingMode: React.FC<WritingModeProps> = (props) => {
-  const { sprintKey, sprintText, relaxed, onDraft, onKey, onCommit, onExit, autoDraft, onCloseLaptop } = props;
+  const { sprintKey, sprintText, suspended = false, relaxed, onDraft, onKey, onCommit, onExit, autoDraft, onCloseLaptop } = props;
   const { t } = useTranslation("chapter1");
   const comfort = useComfort();
   const osReduced = usePrefersReducedMotion();
@@ -195,14 +198,14 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
 
   const focusInput = () => inputRef.current?.focus({ preventScroll: true });
   useEffect(() => {
-    focusInput();
-  }, []);
+    if (!suspended) focusInput();
+  }, [suspended]);
 
   const session = draft.session;
   const heading = `${props.sectionLabel} · ${t("laptop.thesisDesk.writing.sprint", { number: props.sprintNumber, total: props.sprintTotal })}`;
   // After a commit the panel keeps showing the committed sprint (its heading and numbers) until "Next".
   const stats = done?.stats ?? typingStats(session);
-  const typingOff = paused || done !== null;
+  const typingOff = suspended || paused || done !== null;
 
   const feed = (text: string) => {
     if (typingOff || text.length === 0) return;
@@ -216,7 +219,7 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
   };
 
   const commit = () => {
-    if (committing.current || done !== null || !typingStats(draftRef.current.session).complete) return;
+    if (suspended || committing.current || done !== null || !typingStats(draftRef.current.session).complete) return;
     committing.current = true;
     const finished = draftRef.current.session;
     const before = props.progress !== undefined && props.timeLeftMinutes !== undefined ? { progress: props.progress, timeLeft: props.timeLeftMinutes } : null;
@@ -238,10 +241,10 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
   commitRef.current = commit;
   const lastAutoCommit = useRef<typeof session | null>(null);
   useEffect(() => {
-    if (!autoDraft || done || draft.key !== sprintKey || lastAutoCommit.current === session || !typingStats(session).complete) return;
+    if (suspended || !autoDraft || done || draft.key !== sprintKey || lastAutoCommit.current === session || !typingStats(session).complete) return;
     lastAutoCommit.current = session;
     commitRef.current();
-  }, [autoDraft, done, draft.key, session, sprintKey]);
+  }, [autoDraft, done, draft.key, session, sprintKey, suspended]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Escape and Tab are handled by the desktop; the shortcuts with Ctrl or Cmd stay with the browser.
@@ -317,6 +320,7 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
       <section
         role="dialog"
         aria-modal="false"
+        inert={suspended}
         aria-labelledby="writing-mode-heading"
         className="pointer-events-auto w-full max-w-[40rem] overflow-hidden rounded-xl border border-[#e3dccd] bg-[#fbf8f1]/95 font-sans text-[#2b2620] shadow-[0_14px_40px_-16px_rgba(20,16,8,0.6)] backdrop-blur-sm"
         // The panel's keys must not reach the laptop window behind it (its Tab trap and shortcuts).

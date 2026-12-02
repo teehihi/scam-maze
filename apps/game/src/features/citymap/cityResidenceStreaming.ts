@@ -5,6 +5,10 @@ import { RESIDENCE_TOWERS } from "./cityResidencePlan";
 // Measuring from the parcel edge, rather than its centre, keeps every street-facing
 // entrance comfortably inside the detailed range. A hysteresis band avoids oscillation.
 export const RESIDENCE_PREFETCH = 116;
+/** Optional approach budget applies only to progressive builds, never saved-pose validation. */
+export const RESIDENCE_MAX_APPROACH_LEAD = 42;
+const RESIDENCE_LOOKAHEAD_SEC = 2.5;
+const RESIDENCE_MAX_PLAUSIBLE_SPEED = 34;
 export const RESIDENCE_DETAIL = 78;
 export const RESIDENCE_SLEEP = 105;
 
@@ -24,12 +28,13 @@ interface StreamOptions {
 export function createResidenceStreaming({ parcel, schedule, build, buildStep, showDetail }: StreamOptions) {
   let built = false, detailed = false, stopped = false;
   let distance = Infinity;
+  let prefetchThrough = RESIDENCE_PREFETCH;
   let cancel: (() => void) | undefined;
   function materialize() { build(); built = true; }
   function queue() {
     cancel = schedule(() => {
       cancel = undefined;
-      if (stopped || built || distance > RESIDENCE_PREFETCH) return;
+      if (stopped || built || distance > prefetchThrough) return;
       if (buildStep) {
         built = buildStep();
         if (!built) queue();
@@ -51,16 +56,27 @@ export function createResidenceStreaming({ parcel, schedule, build, buildStep, s
         setDetail(true);
       }
     },
-    update(x: number, z: number) {
-      if (stopped) return false;
+    update(x: number, z: number, frameSeconds?: number) {
+      if (stopped || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+      const before = distance;
       distance = requiredDistance(x,z);
+      const approachingM = before - distance;
+      const speed = frameSeconds && frameSeconds > 0 && frameSeconds <= .25 ? approachingM / frameSeconds : 0;
+      // Large jumps (loading, checkpoint, debug teleport) must not count as high forward speed.
+      const lead = buildStep && speed > 0 && speed <= RESIDENCE_MAX_PLAUSIBLE_SPEED
+        ? Math.min(RESIDENCE_MAX_APPROACH_LEAD, speed * RESIDENCE_LOOKAHEAD_SEC)
+        : 0;
+      const approachThrough = RESIDENCE_PREFETCH + lead;
       if (!built && distance <= (buildStep ? 0 : RESIDENCE_DETAIL)) {
         cancel?.(); cancel = undefined;
         materialize();
       }
-      if (!built && distance <= RESIDENCE_PREFETCH && !cancel) {
+      if (!built && !cancel && distance <= approachThrough) {
+        // Keep a short approach already queued if the player lets go of the stick;
+        // leaving the chosen band cancels its remaining slices.
+        prefetchThrough = approachThrough;
         queue();
-      } else if (cancel && distance > RESIDENCE_PREFETCH) {
+      } else if (cancel && distance > prefetchThrough) {
         cancel(); cancel = undefined;
       }
       setDetail(built && distance <= (detailed ? RESIDENCE_SLEEP : RESIDENCE_DETAIL));

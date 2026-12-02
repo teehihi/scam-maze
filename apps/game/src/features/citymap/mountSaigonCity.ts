@@ -1,3 +1,4 @@
+import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
 import { mountCityDeadEndCaps, planCityDeadEndCaps } from "./cityDeadEndHoarding";
 import { RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
 import { createCityAssetReveal, createCityGeometryWarmup } from "./cityAssetReveal";
@@ -82,7 +83,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     const gl = engine.renderer.getContext();
     const ext = gl.getExtension("WEBGL_debug_renderer_info");
     const info = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
-    software = !options.forceHighQuality && /swiftshader|llvmpipe|software|mesa offscreen/i.test(info);
+    software = !options.forceHighQuality && (engine.cityRenderBudget==="compatibility" || /swiftshader|llvmpipe|software|mesa offscreen/i.test(info));
   } catch {
     // The base world can still use a renderer that does not expose diagnostics.
   }
@@ -222,6 +223,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
             });
           },
           reserveVinfastShowroom: true,
+          stageAsset: assetReveal.stage,
           onParkPropMounted: (footprint) => { if (!cancelled) engine.citySolids.push(footprint); },
         })
       : {
@@ -231,6 +233,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           rejectedUtilitySites: [],
           medianSolids: [],
           poleSolids: [],
+          furniturePlacementBounds: [],
           medianSegments: 0,
           medianLengthM: 0,
           chunks: 0,
@@ -265,6 +268,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         ...layer.medianSolids,
         ...layer.poleSolids,
       ];
+      engine.indexCityBuildingSolids(buildingSolids.length);
     }
     if(layer.streetCrossingClearance&&layer.surface){
       const crossings=layer.streetCrossingClearance,surface=layer.surface;
@@ -322,21 +326,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         };
         residenceStream = createResidenceStreaming({
           parcel,
-          schedule: (task) => {
-            // At most one residence stage per presented frame, then give foreground work first use
-            // of the frame. The deadline avoids starving a short stage while the player approaches.
-            let idle: number | undefined, timer: number | undefined;
-            const frame=window.requestAnimationFrame(()=>{
-              if (typeof window.requestIdleCallback === "function") {
-                idle=window.requestIdleCallback(task,{timeout:220});
-              } else timer=window.setTimeout(task,0);
-            });
-            return () => {
-              window.cancelAnimationFrame(frame);
-              if(idle!==undefined)window.cancelIdleCallback(idle);
-              if(timer!==undefined)window.clearTimeout(timer);
-            };
-          },
+          // Residence build slices share the scene-wide preparation budget with texture uploads
+          // and ordinary chunk hydration; earlier prefetch cannot start a second queue per frame.
+          schedule: (task) => browserFrameWork.enqueue("hydrate",task),
           // A direct spawn or doorway reached before prefetch ended must still have collision before entry.
           build: () => { while(!buildResidenceStep()) { /* complete during critical preparation */ } },
           buildStep: buildResidenceStep,
@@ -499,7 +491,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       : [];
     const extensionStreetSigns = cityEnabled && layer.surface
       ? layoutStreetNameSigns(engine.traffic.graph, extension.intersectionIds, layer.surface,
-        [...engine.citySolids, ...authoredStreetSigns.map(sign => sign.footprint)])
+        [...engine.citySolids, ...layer.furniturePlacementBounds, ...authoredStreetSigns.map(sign => sign.footprint)])
       : [];
     const streetNameSigns = [...authoredStreetSigns, ...extensionStreetSigns];
     if (streetNameSigns.length) {
@@ -624,7 +616,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const { x, z } = engine.camera.position;
         const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
         layer.update(x, z, nightFactor, wetness);
-        const residenceInView=residenceStream?.update(x,z);
+        const residenceInView=residenceStream?.update(x,z,rawFrameSeconds);
         // The district can prefetch props even while only its distant skyline is attached.
         residence?.prefetchPool(engine.camera.position);
         if (residenceInView) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);

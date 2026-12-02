@@ -208,33 +208,37 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     expect(rig.store().getState().world.missions["m01.missing-access"].status).toBe("completed");
   });
 
-  it("shows only the current required step and reveals the next one after completion", () => {
+  it("keeps the draft as the current step even if the arrived email is ignored", () => {
     const rig = mountLayer();
     finishIntro();
     act(() => void rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 10 }));
     const current = () => within(screen.getByTestId("task-tracker")).getByTestId("task-current").textContent;
     expect(screen.queryByTestId("task-others")).toBeNull();
-    expect(current()).toBe("Read the new email about your submission account");
+    expect(current()).toBe("Type two sentences of your thesis");
+    expect(screen.getByTestId("device-arrival-slot").className).toContain("top-1/2");
+    fireEvent.click(screen.getByTestId("dismiss-arrival"));
+    expect(screen.queryByTestId("device-arrival-slot")).toBeNull();
+    expect(rig.store().getState().events.some(({ action }) => action.type === "OPEN_DEVICE_ITEM")).toBe(false);
 
     fireEvent.click(screen.getByTestId("hud-task-button"));
     const list = screen.getByTestId("task-list");
-    expect(within(list).getByTestId("task-step-read-mail").getAttribute("data-state")).toBe("current");
-    expect(within(list).queryByTestId("task-step-write")).toBeNull();
+    expect(within(list).queryByTestId("task-step-read-mail")).toBeNull();
+    expect(within(list).getByTestId("task-step-write").getAttribute("data-state")).toBe("current");
     act(() => void rig.store().dispatch({ type: "OPEN_DEVICE_ITEM", itemId: "mail.clearance" }));
     expect(within(list).queryByTestId("task-step-read-mail")).toBeNull();
     expect(within(list).getByTestId("task-step-write").getAttribute("data-state")).toBe("current");
     expect(current()).toBe("Type two sentences of your thesis");
   });
 
-  it("hides the room HUD over the laptop while marking the current task app on its desktop", () => {
+  it("keeps the room HUD over the laptop and marks Thesis rather than optional mail", () => {
     const rig = mountLayer();
     finishIntro();
     act(() => rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 10 }));
     act(() => rig.bridge.onProp("laptop", "inspect-ready"));
-    expect(screen.queryByTestId("objective-tracker-slot")).toBeNull();
-    expect(screen.getByTestId("desktop-icon-device-mail").getAttribute("data-task-target")).toBe("true");
-    expect(screen.getByTestId("desktop-icon-thesis").getAttribute("data-task-target")).toBeNull();
-    // The laptop retains its own device clock, without the room HUD crossing the title bar.
+    expect(screen.getByTestId("objective-tracker-slot").style.visibility).toBe("visible");
+    expect(screen.getByTestId("desktop-icon-device-mail").getAttribute("data-task-target")).toBeNull();
+    expect(screen.getByTestId("desktop-icon-thesis").getAttribute("data-task-target")).toBe("true");
+    // The surrounding HUD supplies the one visible clock.
     expect(screen.queryByTestId("desktop-clock")).toBeNull();
   });
 
@@ -267,12 +271,39 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     fireEvent.keyDown(window, { key: "p", code: "KeyP" });
     expect(screen.getByTestId("held-phone")).toBeTruthy();
     expect(screen.getByTestId("desktop-icon-device-mail")).toBeTruthy();
-    expect(screen.queryByTestId("objective-tracker-slot")).toBeNull();
+    expect(screen.getByTestId("objective-tracker-slot").style.visibility).toBe("visible");
     const closes = vi.mocked(rig.bridge.commands!.closeInspect).mock.calls.length;
     fireEvent.keyDown(window, { key: "p", code: "KeyP" });
     expect(screen.queryByTestId("held-phone")).toBeNull();
     expect(screen.getByTestId("desktop-icon-device-mail")).toBeTruthy();
     expect(vi.mocked(rig.bridge.commands!.closeInspect).mock.calls.length).toBe(closes);
+  });
+
+  it("keeps the Thesis window and draft when Alt+P toggles the phone from the editor", () => {
+    const rig = mountLayer();
+    finishIntro();
+    act(() => rig.bridge.onProp("laptop", "inspect-ready"));
+    fireEvent.click(screen.getByTestId("desktop-icon-thesis"));
+    fireEvent.click(screen.getByTestId("thesis-draft-start"));
+    const input = screen.getByTestId("writing-input") as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: "a" } });
+    const progress = screen.getByTestId("writing-progress").textContent;
+    fireEvent.keyDown(input, { code: "KeyP", key: "p" });
+    expect(screen.queryByTestId("held-phone")).toBeNull();
+    expect(screen.getByTestId("laptop-desktop-host").style.display).not.toBe("none");
+    expect(screen.getByTestId("resource-time")).toBeTruthy();
+    expect(screen.queryByTestId("rest-nap")).toBeNull();
+    expect(screen.queryByTestId("rest-sleep")).toBeNull();
+
+    fireEvent.keyDown(input, { code: "KeyP", key: "p", altKey: true });
+    expect(screen.getByTestId("held-phone")).toBeTruthy();
+    expect(screen.getByTestId("thesis-window")).toBeTruthy();
+    expect(input.readOnly).toBe(true);
+    fireEvent.keyDown(window, { code: "Escape", key: "Escape" });
+    expect(screen.queryByTestId("held-phone")).toBeNull();
+    expect(input.readOnly).toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByTestId("writing-progress").textContent).toBe(progress);
   });
 
   it("shows the task tracker in Vietnamese", () => {

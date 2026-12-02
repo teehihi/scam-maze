@@ -1,7 +1,7 @@
 // Small notice that an event arrived. It never takes focus or blocks play; the live region of the
 // layer announces the same text once.
 import React, { useEffect } from "react";
-import { BellRing } from "lucide-react";
+import { BellRing, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { CINE, CINE_KEYCAP_STYLE } from "../theme";
 
@@ -10,6 +10,7 @@ export interface EventArrivalNoticeProps {
   onDismiss: () => void;
   /** Milliseconds before it dismisses itself. */
   durationMs?: number;
+  dismissible?: boolean;
   /** The key that brings up the device it arrived on (P for the carried phone), shown as a key cap. */
   keyHint?: { key: string; label: string };
   /** The whole sentence to show instead of "New: <title>" (for example "Minh is calling"). */
@@ -18,8 +19,8 @@ export interface EventArrivalNoticeProps {
   icon?: React.ReactNode;
 }
 
-export const EventArrivalNotice: React.FC<EventArrivalNoticeProps> = ({ title, onDismiss, durationMs = 6000, keyHint, text, icon }) => {
-  const { t } = useTranslation("chapter1");
+export const EventArrivalNotice: React.FC<EventArrivalNoticeProps> = ({ title, onDismiss, durationMs = 6000, dismissible = false, keyHint, text, icon }) => {
+  const { t } = useTranslation(["chapter1", "common"]);
   useEffect(() => {
     const id = window.setTimeout(onDismiss, durationMs);
     return () => window.clearTimeout(id);
@@ -36,6 +37,12 @@ export const EventArrivalNotice: React.FC<EventArrivalNoticeProps> = ({ title, o
       <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[#f3efe4]">
         {text ?? t("planner.arrival", { title })}
       </span>
+      {dismissible && (
+        <button type="button" onClick={onDismiss} aria-label={t("common:actions.close")} data-testid="dismiss-arrival"
+          className="pointer-events-auto order-last shrink-0 rounded-md p-1 text-zinc-300 hover:bg-white/10 focus-visible:outline">
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
       {keyHint && (
         <span className="ml-1 flex shrink-0 items-center gap-1.5 rounded-md border border-white/12 bg-white/[0.06] px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-200" data-testid="event-arrival-key">
           <kbd aria-hidden="true" className="inline-flex items-center justify-center font-mono" style={CINE_KEYCAP_STYLE}>

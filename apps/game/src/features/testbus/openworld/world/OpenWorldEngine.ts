@@ -1,3 +1,6 @@
+import { createStaticSolidResolver, resolveSolids, type StaticSolidResolver } from "./staticSolidCollision";
+import { readSaigonPreference, resolveSaigonRenderBudget, saigonDpr, type SaigonRenderBudget } from "../../../citymap/saigonRenderBudget";
+import { atThdMouth, inThdLink } from "./tranHungDaoLink";
 import { onLttSouthShoulder } from "../simulation/lttSouthFrontage";
 import { onPechonimexMouth } from "./d32PechonimexMouth";
 import type { TransitHost } from "../simulation/transit";
@@ -129,39 +132,6 @@ function detectSoftwareRenderer(renderer: T.WebGLRenderer): boolean {
   }
 }
 
-function resolveSolids(x: number, z: number, radius: number, solids: Solid[]): { x: number; z: number } {
-  let px = x;
-  let pz = z;
-  for (let pass = 0; pass < 2; pass++) {
-    for (const s of solids) {
-      const cx = T.MathUtils.clamp(px, s.x0, s.x1);
-      const cz = T.MathUtils.clamp(pz, s.z0, s.z1);
-      const dx = px - cx;
-      const dz = pz - cz;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < radius * radius) {
-        if (distSq > 1e-8) {
-          const d = Math.sqrt(distSq);
-          const push = radius - d;
-          px += (dx / d) * push;
-          pz += (dz / d) * push;
-        } else {
-          const dl = Math.abs(px - s.x0);
-          const dr = Math.abs(s.x1 - px);
-          const dt = Math.abs(pz - s.z0);
-          const db = Math.abs(s.z1 - pz);
-          const m = Math.min(dl, dr, dt, db);
-          if (m === dl) px = s.x0 - radius;
-          else if (m === dr) px = s.x1 + radius;
-          else if (m === dt) pz = s.z0 - radius;
-          else pz = s.z1 + radius;
-        }
-      }
-    }
-  }
-  return { x: px, z: pz };
-}
-
 /**
  * Embedded mode: the Chapter 1 room (roomv2 engine) owns the renderer, the canvas, the input and the frame loop.
  * Every frame it calls `stepView` (player in the room) or `stepPlay` (player outside), then draws this world into
@@ -173,6 +143,8 @@ export interface ExternalHost {
   renderer: T.WebGLRenderer;
   /** The room's render target that its rain glass refracts. */
   viewTarget: T.WebGLRenderTarget;
+  /** Protect the live room from whole-scene pre-draws while the street is non-playable. */
+  roomFirst?: boolean;
   /** Hours of the day from the story clock, or null to let the world run its own day. */
   clockHours?: () => number | null;
   /** E at Room 6.07's door from the corridor: open / close the room's real door. */
@@ -273,14 +245,16 @@ export class OpenWorldEngine {
   private postPass: ShaderPass | null = null;
   private roomAccentLight!: T.PointLight;
   private software: boolean;
+  readonly cityRenderBudget: SaigonRenderBudget;
+  readonly isSoftwareRenderer: boolean;
 
   // EXACT "The Room" Heartfelt Rain-on-Glass refraction render target + caustic projector lights!
   private cityRT: T.WebGLRenderTarget;
   private rainGlassMats: T.ShaderMaterial[] = [];
   private exteriorGlassMat: T.MeshStandardMaterial;
   private glassModeIndoor = true;
-  private dropCanvas: HTMLCanvasElement;
-  private dropTex: T.CanvasTexture;
+  private dropCanvas?: HTMLCanvasElement;
+  private dropTex?: T.CanvasTexture;
   private dropTimer = 0;
   private winRect!: T.RectAreaLight;
   private outSpot!: T.SpotLight;
@@ -289,7 +263,8 @@ export class OpenWorldEngine {
   private dust!: T.Points;
   private dustSeed: number[] = [];
 
-  public apartment: Apartment;
+  /** Chapter 1 already owns this room; only the standalone world builds one here. */
+  public apartment: Apartment | null = null;
   public boardingHouse: BoardingHouse;
   public street: ReturnType<typeof buildStreet>;
   public route: BusRouteController;
@@ -313,6 +288,12 @@ export class OpenWorldEngine {
    */
   public cityBounds: { x0: number; x1: number; z0: number; z1: number } | null = null;
   public citySolids: Solid[] = [];
+  private citySolidResolver?: { source: Solid[]; index: StaticSolidResolver };
+
+  /** The layout-owned prefix is immutable; asynchronously mounted fixtures use the array tail. */
+  public indexCityBuildingSolids(buildingCount: number) {
+    this.citySolidResolver = { source: this.citySolids, index: createStaticSolidResolver(this.citySolids, buildingCount) };
+  }
   /** Optional multilevel extension. Vanilla TestBus retains its original movement and actions. */
   public cityPedestrianGround:((x:number,z:number)=>number|undefined)|undefined;
   public cityStructure: {
@@ -425,6 +406,7 @@ export class OpenWorldEngine {
     external?: ExternalHost,
     cityExpansion = false,
     perf?: CityPerformance,
+    startMode: "immediate" | "after-world-ready" = "immediate",
   ) {
     this.perf = perf;
     let phaseStart = perf?.now();
@@ -442,15 +424,21 @@ export class OpenWorldEngine {
         powerPreference: "high-performance",
         stencil: false,
       });
-    this.software = detectSoftwareRenderer(this.renderer);
-    // Smart DPR cap: 1.15× + FXAA delivers razor-sharp clarity with huge GPU fill-rate headroom!
-    const pr = external
-      ? this.renderer.getPixelRatio()
-      : Math.min(window.devicePixelRatio || 1, this.software ? 1 : 1.15);
+    const detectedSoftware = this.isSoftwareRenderer = detectSoftwareRenderer(this.renderer);
+    this.cityRenderBudget=cityExpansion ? resolveSaigonRenderBudget(
+      readSaigonPreference(new URLSearchParams(window.location.search)),detectedSoftware,{
+        memoryGiB:(navigator as Navigator & {deviceMemory?:number}).deviceMemory,
+        logicalCores:navigator.hardwareConcurrency,
+      },
+    ) : "standard";
+    this.software = detectedSoftware || this.cityRenderBudget==="compatibility";
+    const pr = external ? this.renderer.getPixelRatio()
+      : cityExpansion ? saigonDpr(this.cityRenderBudget,initW,initH,window.devicePixelRatio)
+      : Math.min(window.devicePixelRatio || 1, detectedSoftware ? 1 : 1.15);
     if (!external) {
       this.renderer.setPixelRatio(pr);
       this.renderer.setSize(initW, initH);
-      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.enabled = this.cityRenderBudget!=="compatibility";
       this.renderer.shadowMap.type = T.PCFSoftShadowMap;
       this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = true;
@@ -494,7 +482,7 @@ export class OpenWorldEngine {
     //  2. Compact 0.35×-res UnrealBloomPass (silky neon/lamp bloom at 1/8th pixel cost!)
     //  3. ONE Single Combined ShaderPass: DepthTexture Contact AO + ACES Filmic Tone Mapping + sRGB +
     //     Room 6.07 Cinematic Grade (CA, Split-Tone, Vignette, Micro Grain) + Fast Luma FXAA!
-    if (!this.software) {
+    if (!this.software && !external) {
       const rtW = Math.max(1, Math.floor(initW * pr));
       const rtH = Math.max(1, Math.floor(initH * pr));
       const rt = new T.WebGLRenderTarget(rtW, rtH, { type: T.HalfFloatType });
@@ -655,15 +643,6 @@ export class OpenWorldEngine {
     this.audio = new AudioEngine(this.camera);
     RectAreaLightUniformsLib.init();
 
-    // Animated rain-on-glass caustic gobo texture (verbatim from The Room!)
-    // Disable mipmap regeneration on dynamic 256×256 spotlight gobo to eliminate periodic GPU mipmap sync stalls!
-    this.dropCanvas = dropMaskCanvas();
-    paintDropMask(this.dropCanvas, 0);
-    this.dropTex = new T.CanvasTexture(this.dropCanvas);
-    this.dropTex.generateMipmaps = false;
-    this.dropTex.minFilter = T.LinearFilter;
-    this.dropTex.magFilter = T.LinearFilter;
-
     if (phaseStart !== undefined) {
       perf!.rendererAttached(this.renderer,this.renderer.getContext() as WebGL2RenderingContext);
       perf!.recordStage("renderer, HDR targets and room light setup",phaseStart);
@@ -682,8 +661,336 @@ export class OpenWorldEngine {
     this.streamer = new WorldStreamer();
     if (perf) this.streamer.profileHydration((...sample)=>perf.recordHydration(...sample));
 
+    // The embedded street uses the story room's renderer and never draws a second apartment.
+    if (!external) this.buildStandaloneApartment();
+
+    // 4. VIETNAMESE BOARDING HOUSE COMPLEX (DÃY TRỌ 462/14) WRAPPING THE ROOM
+    this.exteriorGroup.name = "SaigonExteriorWorld";
+    this.streetGroup.name = "LyThaiToStreetHub";
+    this.busCastGroup.name = "BusStationCast";
+    this.exteriorGroup.add(this.streetGroup);
+    this.exteriorGroup.add(this.busCastGroup);
+    this.scene.add(this.exteriorGroup);
+
+    const extScene = this.exteriorGroup as unknown as T.Scene;
+    const streetScene = this.streetGroup as unknown as T.Scene;
+    const castScene = this.busCastGroup as unknown as T.Scene;
+
+    const texProps = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "alphaMap", "aoMap"] as const;
+    const enqueueTex = (tx: T.Texture) => this.enqueueTexture(tx);
+    const onAssetLoaded = (obj: T.Object3D) => {
+      if (this.disposed) return;
+      this.lastAssetAt = this.elapsed;
+      this.shadowProgramsDirty = true;
+      obj.traverse((n) => {
+        if (n instanceof T.Mesh && n.material) {
+          const mats = Array.isArray(n.material) ? n.material : [n.material];
+          for (const mat of mats) {
+            const rec = mat as unknown as Record<string, unknown>;
+            for (const k of texProps) {
+              const tx = rec[k];
+              if (tx instanceof T.Texture) enqueueTex(tx);
+            }
+          }
+        }
+      });
+      // Compile both light-set variants (with / without Room 6.07 lights) so walking away from the room never
+      // triggers a lazy program link. compileAsync collects the lights synchronously, so toggling around it is safe.
+      const roomLightsWereOn = this.roomLightsGroup.visible;
+      for (const lightsOn of [true, false]) {
+        this.roomLightsGroup.visible = lightsOn;
+        this.compileToMainTarget(() => void this.renderer.compileAsync(obj, this.camera, this.scene).catch(() => {}));
+      }
+      this.roomLightsGroup.visible = roomLightsWereOn;
+    };
+    this.unsubPbrWarmup = onPbrTextureLoaded(enqueueTex);
+
+    this.boardingHouse = buildBoardingHouse(extScene, onAssetLoaded);
+    this.streamer.register({
+      id: "boarding-house",
+      name: "Dãy Trọ 462/14 Lý Thái Tổ",
+      district: "Quận 10",
+      cx: 22,
+      cz: -13,
+      near: this.boardingHouse.root,
+      nearDist: 140,
+      lodDist: 320,
+      alwaysVisible: true,
+    });
+
+    if (phaseStart !== undefined) {
+      perf!.recordStage("atmosphere, room and boarding house",phaseStart);
+      phaseStart = perf!.now();
+    }
+
+    // 5. UNIFIED SAIGON STREET SIMULATION ENGINE (CARLA 5-Stage + QCVN 41:2024 + ACC/IDM+ + Saigon Sublane)
+    this.traffic = new SaigonTrafficManager();
+
+    // 5b. FOUNDATIONAL BUS STATION HUB (ĐƯỜNG LÝ THÁI TỔ — EXACT SOURCE HUB + UNIFIED TRAFFIC FLEET)
+    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion, thdLink: cityExpansion });
+    this.street.blocks.forEach((blk, idx) => {
+      this.streamer.register({
+        id: `ly-thai-to-block-${idx}`,
+        name: `Phố Lý Thái Tổ · Ô ${idx + 1}`,
+        district: "Quận 10",
+        cx: -6,
+        cz: blk.start + 10.5,
+        near: blk.group,
+        lod: blk.far,
+        nearDist: 72,
+        lodDist: 360,
+      });
+    });
+
+    // 6. EXACT ROUTE 06 BUS & 15 EXACT BUS STATION NPCS + DRIVER (UNIFIED WITH SAIGON TRAFFIC!)
+    // Chapter 1 passes its story clock and wallet (`transitHost`), so fares and ride time go through the chapter store.
+    this.route = new BusRouteController({
+      ...external?.transitHost,
+      circuit: this.traffic.busCircuit,
+      onEvent: (event) => this.onRouteEvent(event),
+    });
+    if (this.external) {
+      // Chapter 1: the next Bus 06 waits up the road, out of the traffic, until it is called (see `updateBusCall`).
+      this.route.stageAway();
+    } else {
+      this.route.wait();
+      this.route.update(6.5, { front: false, rear: false }, false);
+      this.traffic.registerBus06(this.route.x, this.route.z, Math.PI + this.route.yaw);
+    }
+    // Keep exteriorGroup free of extra dynamic PointLights (bus already has emissive interior strips!) -> constant light count!
+    this.bus = buildBus(extScene, this.route, false);
+    this.bus.update(0);
+    this.cast = castStreet(
+      castScene,
+      this.bus.root,
+      this.route,
+      () => {
+        // Pre-compile newly streamed NPC skinned shaders asynchronously so stepping outside NEVER freezes!
+        const prev = this.busCastGroup.visible;
+        this.busCastGroup.visible = true;
+        onAssetLoaded(this.busCastGroup);
+        this.busCastGroup.visible = prev;
+      },
+      () => {},
+      this.street.solids,
+      this.traffic,
+      this.humanPresence,
+    );
+
+    if (phaseStart !== undefined) {
+      perf!.recordStage("street, traffic, bus and cast",phaseStart);
+      phaseStart = perf!.now();
+    }
+
+    // 7. EXPANDED HO CHI MINH CITY DISTRICTS + EXACT BITEXCO TOWER & LANDMARK 81 + UNIFIED FLEET & NPCS
+    this.districts = buildSaigonDistricts(
+      extScene,
+      this.streamer,
+      this.software,
+      onAssetLoaded,
+      this.traffic,
+      this.humanPresence,
+      {cityExpansion, deferOptionalLife: external?.roomFirst},
+    );
+    this.storyNpcs = createStoryNpcDirector(onAssetLoaded, this.humanPresence);
+    this.exteriorGroup.add(this.storyNpcs.group);
+    this.outdoorLightSpecs = [...this.boardingHouse.lightSpecs, ...this.districts.lightSpecs];
+
+    this.solidsGround = [
+      ...this.boardingHouse.solidsGround,
+      ...this.street.solids,
+      ...this.districts.solids,
+    ];
+    this.solidsUpper = [...this.boardingHouse.solidsUpper];
+
+    if (external) {
+      const size = this.renderer.getDrawingBufferSize(new T.Vector2());
+      this.backdropRT = new T.WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), {
+        type: T.HalfFloatType,
+        depthBuffer: true,
+        stencilBuffer: false,
+      });
+      this.backdropRT.depthTexture = new T.DepthTexture(Math.max(1, size.x), Math.max(1, size.y), T.UnsignedIntType);
+    }
+    if (!external) this.bindEvents();
+    this.syncCamera();
+    if (!external) this.exposeDebugHandle();
+
+    // Tiny 16×16 GPU VBO/VAO pre-draw warmup target + wide-angle elevated camera (ZERO frustum-culling skips!)
+    // Same colour and depth format as the real targets: on Metal/ANGLE a pipeline is built per target format, so a
+    // warm-up into an RGBA8 target left the first frame in the HDR target to build every pipeline again.
+    this.warmupRT = new T.WebGLRenderTarget(16, 16, {
+      type: T.HalfFloatType,
+      minFilter: T.NearestFilter,
+      magFilter: T.NearestFilter,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    this.warmupRT.depthTexture = new T.DepthTexture(16, 16, T.UnsignedIntType);
+    this.warmupViewRT = this.external
+      ? new T.WebGLRenderTarget(16, 16, { type: T.HalfFloatType, depthBuffer: true, stencilBuffer: false })
+      : null;
+    this.warmupCam = new T.PerspectiveCamera(115, 1, 1, 2000);
+    this.warmupCam.position.set(35, 290, 95);
+    this.warmupCam.lookAt(35, 0, -145);
+    this.warmupCam.updateMatrixWorld(true);
+
+    if (import.meta.env.DEV && perf?.renderAttributionEnabled) {
+      const attribution = perf.attachRenderAttribution(this.renderer, {
+        world: this.scene, mainCamera: this.camera, warmupCamera: this.warmupCam,
+        windowTarget: this.cityRT, backdropTarget: this.backdropRT ?? undefined,
+      });
+      attribution?.tag(this.atmosphere.skyMesh,"world","atmosphere","physical-sky");
+      if (this.apartment) attribution?.tag(this.apartment.root,"room-607","interior-furniture","room-607");
+      attribution?.tag(this.boardingHouse.root,"residential-streets","residential-buildings","authored-boarding-house");
+      attribution?.tag(this.bus.root,"ltt-bus-route","vehicles","bus-06");
+      for (const block of this.street.blocks) {
+        attribution?.tag(block.group,"residential-streets","residential-buildings","authored-residential-frontage");
+        attribution?.tag(block.far,"residential-streets","residential-buildings","authored-residential-far");
+      }
+    }
+    // PHASE 0 ZERO-STUTTER BOOT PIPELINE:
+    // Static ancestors: with matrixAutoUpdate on, every frame flags the whole subtree for a world-matrix recompute
+    // (about 8% of frame CPU on the street). Both groups stay at identity, so freeze them.
+    for (const g of [this.exteriorGroup, this.streetGroup, this.street.environment]) {
+      g.updateMatrix();
+      g.matrixAutoUpdate = false;
+    }
+    if (phaseStart !== undefined) {
+      perf!.recordStage("core city districts and draw configuration",phaseStart);
+      phaseStart = perf!.now();
+    }
+
+    // 1. Pre-apply initial night/wet state BEFORE compile so street.wet() NEVER triggers runtime shader recompiles!
+    this.street.wet(true, 0.86);
+    this.bus.night(true);
+    this.lastStreetEnvHash = 100 + Math.round(0.86 * 20);
+
+    // 2. Make EVERY exterior group, LOD block, busCastGroup, and exteriorGlassMat visible for single-shot boot compile!
+    this.exteriorGroup.visible = true;
+    this.streetGroup.visible = true;
+    this.busCastGroup.visible = true;
+    if (this.apartment) this.apartment.root.visible = true;
+    this.street.blocks.forEach((b) => {
+      b.group.visible = true;
+      b.far.visible = true;
+    });
+    const bootAttribution = import.meta.env.DEV ? perf?.startRenderAttribution("startup") : undefined;
+    try {
+      if(this.cityRenderBudget==="compatibility" || external?.roomFirst) {
+        // Keep the frame-budgeted asset queue, but do not compile and draw the
+        // entire hidden city while rendering the room or starting on a low budget.
+        this.bootWarmupStage=4;
+      } else if (external) {
+        // Chapter 1 already renders its own Room 6.07; the detached room and its light
+        // set never appear here. Prepare just the exterior's actual shader variants.
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        this.renderer.shadowMap.needsUpdate = true;
+        this.renderer.setRenderTarget(this.warmupRT);
+        this.renderer.render(this.scene, this.warmupCam);
+        this.renderer.setRenderTarget(null);
+        this.renderer.shadowMap.needsUpdate = true;
+      } else {
+        const firstPane = this.apartment?.glassPanes[0];
+        const savedPaneMat = firstPane?.material;
+        if (firstPane) firstPane.material = this.exteriorGlassMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
+        this.roomLightsGroup.visible = false;
+        if (firstPane) firstPane.material = this.exteriorGlassMat;
+        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
+        // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
+        // the first shadow refresh on the street does not link them on demand.
+        for (const lightsOn of [false, true]) {
+          this.roomLightsGroup.visible = lightsOn;
+          this.renderer.shadowMap.needsUpdate = true;
+          this.renderer.setRenderTarget(this.warmupRT);
+          this.renderer.render(this.scene, this.warmupCam);
+          this.renderer.setRenderTarget(null);
+        }
+        this.renderer.shadowMap.needsUpdate = true;
+        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
+        this.roomLightsGroup.visible = true;
+      }
+    } finally {
+      bootAttribution?.();
+    }
+
+    if (phaseStart !== undefined) {
+      perf!.recordStage("boot shader compilation and warm draws (CPU elapsed)",phaseStart);
+      phaseStart = perf!.now();
+    }
+
+    // 3. Synchronously pre-upload ALL Room 6.07 textures at boot, AND enqueue ALL exterior CanvasTextures/maps
+    // into texWarmupQueue so they drain smoothly into VRAM (2/frame, <0.4ms) while player is still inside Room 6.07!
+    const texKeys = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "alphaMap", "aoMap"] as const;
+    const uploadedTex = new Set<T.Texture>();
+    this.apartment?.root.traverse((obj) => {
+      if (obj instanceof T.Mesh && obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          const rec = mat as unknown as Record<string, unknown>;
+          for (const k of texKeys) {
+            const tx = rec[k];
+            if (tx instanceof T.Texture && !uploadedTex.has(tx)) {
+              uploadedTex.add(tx);
+              if (tx.image) {
+                this.renderer.initTexture(tx);
+              } else {
+                enqueueTex(tx);
+              }
+            }
+          }
+        }
+      }
+    });
+    this.exteriorGroup.traverse((obj) => {
+      if (obj instanceof T.Mesh && obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          const rec = mat as unknown as Record<string, unknown>;
+          for (const k of texKeys) {
+            const tx = rec[k];
+            if (tx instanceof T.Texture && !uploadedTex.has(tx)) {
+              uploadedTex.add(tx);
+              enqueueTex(tx);
+            }
+          }
+        }
+      }
+    });
+    if (this.dropTex) this.renderer.initTexture(this.dropTex);
+
+    placeStreetFurniture(extScene);
+    if (phaseStart !== undefined) perf!.recordStage("initial texture uploads and queue setup (CPU elapsed)",phaseStart);
+    if (external || startMode === "immediate") {
+      this.clock.start();
+      if (!external) this.tick();
+    } else this.syncCamera();
+  }
+
+  /** Start a single RAF chain after an asynchronously mounted standalone map is ready. */
+  public startStandaloneFrames(): void {
+    if (this.disposed || this.external || this.raf !== 0) return;
+    this.syncCamera();
+    this.clock.start();
+    this.raf = requestAnimationFrame(this.tick);
+  }
+
+  private buildStandaloneApartment(): void {
+    // Animated rain-on-glass caustic gobo texture (verbatim from The Room!)
+    // Disable mipmap regeneration on dynamic 256×256 spotlight gobo to eliminate periodic GPU mipmap sync stalls!
+    this.dropCanvas = dropMaskCanvas();
+    paintDropMask(this.dropCanvas, 0);
+    this.dropTex = new T.CanvasTexture(this.dropCanvas);
+    this.dropTex.generateMipmaps = false;
+    this.dropTex.minFilter = T.LinearFilter;
+    this.dropTex.magFilter = T.LinearFilter;
+
     // 3. EXACT "THE ROOM" ANCHOR — 100% ORIGINAL HEARTFELT RAIN-ON-GLASS & CAUSTIC LIGHTING!
-    this.apartment = buildApartment(this.scene, (panes) => {
+    const apartment = this.apartment = buildApartment(this.scene, (panes) => {
       panes.forEach((pane, idx) => {
         const geom = pane.geometry as T.PlaneGeometry;
         const paneSize = new T.Vector2(geom.parameters.width, geom.parameters.height);
@@ -699,7 +1006,7 @@ export class OpenWorldEngine {
     // Restore ALL 4 signature Room 6.07 cinematic window lights as children of apartment.root (so they move cleanly with ROOM_ANCHOR!)
     const cx = (WIN.x0 + WIN.x1) * 0.5;
     const cy = (WIN.y0 + WIN.y1) * 0.5;
-    const rRoot = this.apartment.root;
+    const rRoot = apartment.root;
 
     // 3a. Soft sky/city window RectAreaLight
     this.winRect = new T.RectAreaLight(0x8d97c8, 1.85, WIN.x1 - WIN.x0, WIN.y1 - WIN.y0);
@@ -710,10 +1017,10 @@ export class OpenWorldEngine {
     this.scene.add(this.roomLightsGroup);
 
     // Permanently configure Room shadow lights (1 crisp 512x512 caustic projector + ceiling spot -> never toggled at runtime!)
-    this.apartment.lights.deskSpot.castShadow = false;
-    this.apartment.lights.deskSpot.penumbra = 0.9;
-    this.apartment.lights.ceilingSpot.castShadow = !this.software;
-    this.apartment.lights.ceilingSpot.shadow.mapSize.set(512, 512);
+    apartment.lights.deskSpot.castShadow = false;
+    apartment.lights.deskSpot.penumbra = 0.9;
+    apartment.lights.ceilingSpot.castShadow = !this.software;
+    apartment.lights.ceilingSpot.shadow.mapSize.set(512, 512);
 
     // PERMANENTLY prune 6 redundant micro-lights BEFORE boot shader compile!
     // Cuts global scene light count from 20 lights (2 RectAreaLights) -> 11 lights (1 RectAreaLight) = ~45% faster pixel shaders EVERYWHERE!
@@ -722,12 +1029,12 @@ export class OpenWorldEngine {
       l.removeFromParent();
       if ("target" in l && (l as T.SpotLight).target) (l as T.SpotLight).target.removeFromParent();
     };
-    pruneLight(this.apartment.lights.kitchen);
-    pruneLight(this.apartment.lights.deskFill);
-    pruneLight(this.apartment.lights.phone);
-    pruneLight(this.apartment.lights.laptop);
-    pruneLight(this.apartment.fridge.point);
-    pruneLight(this.apartment.fridge.spot);
+    pruneLight(apartment.lights.kitchen);
+    pruneLight(apartment.lights.deskFill);
+    pruneLight(apartment.lights.phone);
+    pruneLight(apartment.lights.laptop);
+    pruneLight(apartment.fridge.point);
+    pruneLight(apartment.fridge.spot);
 
     // Hoist remaining 4 essential apartment lights into permanent roomLightsGroup (NEVER hidden -> ZERO door-open recompiles!)
     rRoot.updateMatrixWorld(true);
@@ -737,10 +1044,10 @@ export class OpenWorldEngine {
         this.roomLightsGroup.attach((l as T.SpotLight).target);
       }
     };
-    hoistLight(this.apartment.lights.ceilingSpot);
-    hoistLight(this.apartment.lights.ceilingFill);
-    hoistLight(this.apartment.lights.deskSpot);
-    hoistLight(this.apartment.lights.bedLamp);
+    hoistLight(apartment.lights.ceilingSpot);
+    hoistLight(apartment.lights.ceilingFill);
+    hoistLight(apartment.lights.deskSpot);
+    hoistLight(apartment.lights.bedLamp);
 
     // 1 shared Room accent PointLight smoothly serving laptop/phone glow OR open-fridge interior glow!
     this.roomAccentLight = new T.PointLight(0x88b8ff, 0.35, 3.8, 2);
@@ -758,7 +1065,7 @@ export class OpenWorldEngine {
     outTarget.position.set(-0.3, 0, 0.9);
     this.roomLightsGroup.add(outTarget);
     this.outSpot.target = outTarget;
-    this.outSpot.map = this.dropTex;
+    this.outSpot.map = this.dropTex ?? null;
     this.outSpot.castShadow = !this.software;
     this.outSpot.shadow.mapSize.set(512, 512);
     this.outSpot.shadow.bias = -0.0006;
@@ -773,7 +1080,7 @@ export class OpenWorldEngine {
     upTarget.position.set(-0.4, 2.65, 0.6);
     this.roomLightsGroup.add(upTarget);
     this.upSpot.target = upTarget;
-    this.upSpot.map = this.dropTex;
+    this.upSpot.map = this.dropTex ?? null;
     this.upSpot.castShadow = false; // points straight up at blank ceiling -> no shadow map needed!
     this.roomLightsGroup.add(this.upSpot);
 
@@ -842,16 +1149,16 @@ export class OpenWorldEngine {
 
     // Draw initial crisp Room 6.07 laptop & phone displays
     const initClockStr = formatClock24(this.atmosphere.state.timeOfDay);
-    this.apartment.laptopScreen.draw(1, initClockStr, LAPTOP_DRAFT);
-    this.apartment.laptopScreenMat.color.setScalar(1.0);
-    this.apartment.lights.laptop.intensity = 0.08;
-    this.apartment.phoneScreen.draw("lock", initClockStr, 0, 0);
-    this.apartment.phoneScreenMat.color.setScalar(0.85);
-    this.apartment.lights.phone.intensity = 0.11;
+    apartment.laptopScreen.draw(1, initClockStr, LAPTOP_DRAFT);
+    apartment.laptopScreenMat.color.setScalar(1.0);
+    apartment.lights.laptop.intensity = 0.08;
+    apartment.phoneScreen.draw("lock", initClockStr, 0, 0);
+    apartment.phoneScreenMat.color.setScalar(0.85);
+    apartment.lights.phone.intensity = 0.11;
     this.lastScreenClock = initClockStr;
 
     // Translate Room 6.07 exact furniture colliders into world coordinates!
-    this.roomFurnitureSolids = this.apartment.colliders.map(([x0, x1, z0, z1]) => ({
+    this.roomFurnitureSolids = apartment.colliders.map(([x0, x1, z0, z1]) => ({
       x0: ROOM_ANCHOR.x + x0,
       x1: ROOM_ANCHOR.x + x1,
       z0: ROOM_ANCHOR.z + z0,
@@ -861,327 +1168,24 @@ export class OpenWorldEngine {
     // Batch ~300 static meshes inside Room 6.07 down to ~45 GPU draw calls (7× fewer draw calls, 100% pixel-identical!)
     // Safely excludes all interactive hits, animated doors/sash/clock/fridge, rain-glass panes, and dust/mist particles.
     const roomSkip = new Set<T.Object3D>([
-      this.apartment.doorPivot,
-      this.apartment.rightSash,
-      this.apartment.fridgeDoor,
-      this.apartment.clockHands.h,
-      this.apartment.clockHands.m,
-      this.apartment.clockHands.s,
-      this.apartment.fridge.mist,
+      apartment.doorPivot,
+      apartment.rightSash,
+      apartment.fridgeDoor,
+      apartment.clockHands.h,
+      apartment.clockHands.m,
+      apartment.clockHands.s,
+      apartment.fridge.mist,
       this.dust,
-      ...this.apartment.glassPanes,
-      ...this.apartment.hits,
+      ...apartment.glassPanes,
+      ...apartment.hits,
     ]);
     const isDynamicRoomNode = (o: T.Object3D) => {
       if (roomSkip.has(o)) return true;
       if (o instanceof T.Points || o instanceof T.Light) return true;
       return false;
     };
-    mergeStaticMeshesByMaterial(this.apartment.root, isDynamicRoomNode);
-    freezeStaticMatrices(this.apartment.root, isDynamicRoomNode);
-
-    // 4. VIETNAMESE BOARDING HOUSE COMPLEX (DÃY TRỌ 462/14) WRAPPING THE ROOM
-    this.exteriorGroup.name = "SaigonExteriorWorld";
-    this.streetGroup.name = "LyThaiToStreetHub";
-    this.busCastGroup.name = "BusStationCast";
-    this.exteriorGroup.add(this.streetGroup);
-    this.exteriorGroup.add(this.busCastGroup);
-    this.scene.add(this.exteriorGroup);
-
-    const extScene = this.exteriorGroup as unknown as T.Scene;
-    const streetScene = this.streetGroup as unknown as T.Scene;
-    const castScene = this.busCastGroup as unknown as T.Scene;
-
-    const texProps = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "alphaMap", "aoMap"] as const;
-    const enqueueTex = (tx: T.Texture) => this.enqueueTexture(tx);
-    const onAssetLoaded = (obj: T.Object3D) => {
-      if (this.disposed) return;
-      this.lastAssetAt = this.elapsed;
-      this.shadowProgramsDirty = true;
-      obj.traverse((n) => {
-        if (n instanceof T.Mesh && n.material) {
-          const mats = Array.isArray(n.material) ? n.material : [n.material];
-          for (const mat of mats) {
-            const rec = mat as unknown as Record<string, unknown>;
-            for (const k of texProps) {
-              const tx = rec[k];
-              if (tx instanceof T.Texture) enqueueTex(tx);
-            }
-          }
-        }
-      });
-      // Compile both light-set variants (with / without Room 6.07 lights) so walking away from the room never
-      // triggers a lazy program link. compileAsync collects the lights synchronously, so toggling around it is safe.
-      const roomLightsWereOn = this.roomLightsGroup.visible;
-      for (const lightsOn of [true, false]) {
-        this.roomLightsGroup.visible = lightsOn;
-        this.compileToMainTarget(() => void this.renderer.compileAsync(obj, this.camera, this.scene).catch(() => {}));
-      }
-      this.roomLightsGroup.visible = roomLightsWereOn;
-    };
-    this.unsubPbrWarmup = onPbrTextureLoaded(enqueueTex);
-
-    this.boardingHouse = buildBoardingHouse(extScene, onAssetLoaded);
-    this.streamer.register({
-      id: "boarding-house",
-      name: "Dãy Trọ 462/14 Lý Thái Tổ",
-      district: "Quận 10",
-      cx: 22,
-      cz: -13,
-      near: this.boardingHouse.root,
-      nearDist: 140,
-      lodDist: 320,
-      alwaysVisible: true,
-    });
-
-    if (phaseStart !== undefined) {
-      perf!.recordStage("atmosphere, room and boarding house",phaseStart);
-      phaseStart = perf!.now();
-    }
-
-    // 5. UNIFIED SAIGON STREET SIMULATION ENGINE (CARLA 5-Stage + QCVN 41:2024 + ACC/IDM+ + Saigon Sublane)
-    this.traffic = new SaigonTrafficManager();
-
-    // 5b. FOUNDATIONAL BUS STATION HUB (ĐƯỜNG LÝ THÁI TỔ — EXACT SOURCE HUB + UNIFIED TRAFFIC FLEET)
-    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion });
-    this.street.blocks.forEach((blk, idx) => {
-      this.streamer.register({
-        id: `ly-thai-to-block-${idx}`,
-        name: `Phố Lý Thái Tổ · Ô ${idx + 1}`,
-        district: "Quận 10",
-        cx: -6,
-        cz: blk.start + 10.5,
-        near: blk.group,
-        lod: blk.far,
-        nearDist: 72,
-        lodDist: 360,
-      });
-    });
-
-    // 6. EXACT ROUTE 06 BUS & 15 EXACT BUS STATION NPCS + DRIVER (UNIFIED WITH SAIGON TRAFFIC!)
-    // Chapter 1 passes its story clock and wallet (`transitHost`), so fares and ride time go through the chapter store.
-    this.route = new BusRouteController({
-      ...external?.transitHost,
-      circuit: this.traffic.busCircuit,
-      onEvent: (event) => this.onRouteEvent(event),
-    });
-    if (this.external) {
-      // Chapter 1: the next Bus 06 waits up the road, out of the traffic, until it is called (see `updateBusCall`).
-      this.route.stageAway();
-    } else {
-      this.route.wait();
-      this.route.update(6.5, { front: false, rear: false }, false);
-      this.traffic.registerBus06(this.route.x, this.route.z, Math.PI + this.route.yaw);
-    }
-    // Keep exteriorGroup free of extra dynamic PointLights (bus already has emissive interior strips!) -> constant light count!
-    this.bus = buildBus(extScene, this.route, false);
-    this.bus.update(0);
-    this.cast = castStreet(
-      castScene,
-      this.bus.root,
-      this.route,
-      () => {
-        // Pre-compile newly streamed NPC skinned shaders asynchronously so stepping outside NEVER freezes!
-        const prev = this.busCastGroup.visible;
-        this.busCastGroup.visible = true;
-        onAssetLoaded(this.busCastGroup);
-        this.busCastGroup.visible = prev;
-      },
-      () => {},
-      this.street.solids,
-      this.traffic,
-      this.humanPresence,
-    );
-
-    if (phaseStart !== undefined) {
-      perf!.recordStage("street, traffic, bus and cast",phaseStart);
-      phaseStart = perf!.now();
-    }
-
-    // 7. EXPANDED HO CHI MINH CITY DISTRICTS + EXACT BITEXCO TOWER & LANDMARK 81 + UNIFIED FLEET & NPCS
-    this.districts = buildSaigonDistricts(
-      extScene,
-      this.streamer,
-      this.software,
-      onAssetLoaded,
-      this.traffic,
-      this.humanPresence,
-      {cityExpansion},
-    );
-    this.storyNpcs = createStoryNpcDirector(onAssetLoaded, this.humanPresence);
-    this.exteriorGroup.add(this.storyNpcs.group);
-    this.outdoorLightSpecs = [...this.boardingHouse.lightSpecs, ...this.districts.lightSpecs];
-
-    this.solidsGround = [
-      ...this.boardingHouse.solidsGround,
-      ...this.street.solids,
-      ...this.districts.solids,
-    ];
-    this.solidsUpper = [...this.boardingHouse.solidsUpper];
-
-    if (external) {
-      // The room engine draws the real Room 6.07 (with every story feature); this world's copy of it is not drawn.
-      this.apartment.root.removeFromParent();
-      this.roomLightsGroup.removeFromParent();
-      const size = this.renderer.getDrawingBufferSize(new T.Vector2());
-      this.backdropRT = new T.WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), {
-        type: T.HalfFloatType,
-        depthBuffer: true,
-        stencilBuffer: false,
-      });
-      this.backdropRT.depthTexture = new T.DepthTexture(Math.max(1, size.x), Math.max(1, size.y), T.UnsignedIntType);
-    }
-    if (!external) this.bindEvents();
-    this.syncCamera();
-    if (!external) this.exposeDebugHandle();
-
-    // Tiny 16×16 GPU VBO/VAO pre-draw warmup target + wide-angle elevated camera (ZERO frustum-culling skips!)
-    // Same colour and depth format as the real targets: on Metal/ANGLE a pipeline is built per target format, so a
-    // warm-up into an RGBA8 target left the first frame in the HDR target to build every pipeline again.
-    this.warmupRT = new T.WebGLRenderTarget(16, 16, {
-      type: T.HalfFloatType,
-      minFilter: T.NearestFilter,
-      magFilter: T.NearestFilter,
-      depthBuffer: true,
-      stencilBuffer: false,
-    });
-    this.warmupRT.depthTexture = new T.DepthTexture(16, 16, T.UnsignedIntType);
-    this.warmupViewRT = this.external
-      ? new T.WebGLRenderTarget(16, 16, { type: T.HalfFloatType, depthBuffer: true, stencilBuffer: false })
-      : null;
-    this.warmupCam = new T.PerspectiveCamera(115, 1, 1, 2000);
-    this.warmupCam.position.set(35, 290, 95);
-    this.warmupCam.lookAt(35, 0, -145);
-    this.warmupCam.updateMatrixWorld(true);
-
-    if (import.meta.env.DEV && perf?.renderAttributionEnabled) {
-      const attribution = perf.attachRenderAttribution(this.renderer, {
-        world: this.scene, mainCamera: this.camera, warmupCamera: this.warmupCam,
-        windowTarget: this.cityRT, backdropTarget: this.backdropRT ?? undefined,
-      });
-      attribution?.tag(this.atmosphere.skyMesh,"world","atmosphere","physical-sky");
-      attribution?.tag(this.apartment.root,"room-607","interior-furniture","room-607");
-      attribution?.tag(this.boardingHouse.root,"residential-streets","residential-buildings","authored-boarding-house");
-      attribution?.tag(this.bus.root,"ltt-bus-route","vehicles","bus-06");
-      for (const block of this.street.blocks) {
-        attribution?.tag(block.group,"residential-streets","residential-buildings","authored-residential-frontage");
-        attribution?.tag(block.far,"residential-streets","residential-buildings","authored-residential-far");
-      }
-    }
-    // PHASE 0 ZERO-STUTTER BOOT PIPELINE:
-    // Static ancestors: with matrixAutoUpdate on, every frame flags the whole subtree for a world-matrix recompute
-    // (about 8% of frame CPU on the street). Both groups stay at identity, so freeze them.
-    for (const g of [this.exteriorGroup, this.streetGroup, this.street.environment]) {
-      g.updateMatrix();
-      g.matrixAutoUpdate = false;
-    }
-    if (phaseStart !== undefined) {
-      perf!.recordStage("core city districts and draw configuration",phaseStart);
-      phaseStart = perf!.now();
-    }
-
-    // 1. Pre-apply initial night/wet state BEFORE compile so street.wet() NEVER triggers runtime shader recompiles!
-    this.street.wet(true, 0.86);
-    this.bus.night(true);
-    this.lastStreetEnvHash = 100 + Math.round(0.86 * 20);
-
-    // 2. Make EVERY exterior group, LOD block, busCastGroup, and exteriorGlassMat visible for single-shot boot compile!
-    this.exteriorGroup.visible = true;
-    this.streetGroup.visible = true;
-    this.busCastGroup.visible = true;
-    this.apartment.root.visible = true;
-    this.street.blocks.forEach((b) => {
-      b.group.visible = true;
-      b.far.visible = true;
-    });
-    const bootAttribution = import.meta.env.DEV ? perf?.startRenderAttribution("startup") : undefined;
-    try {
-      if (external) {
-        // Chapter 1 already renders its own Room 6.07; the detached room and its light
-        // set never appear here. Prepare just the exterior's actual shader variants.
-        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-        this.renderer.shadowMap.needsUpdate = true;
-        this.renderer.setRenderTarget(this.warmupRT);
-        this.renderer.render(this.scene, this.warmupCam);
-        this.renderer.setRenderTarget(null);
-        this.renderer.shadowMap.needsUpdate = true;
-      } else {
-        const firstPane = this.apartment.glassPanes[0];
-        const savedPaneMat = firstPane?.material;
-        if (firstPane) firstPane.material = this.exteriorGlassMat;
-        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-        // Second light-set variant (Room 6.07 lights removed) used while the player is on the street.
-        this.roomLightsGroup.visible = false;
-        if (firstPane) firstPane.material = this.exteriorGlassMat;
-        this.compileToMainTarget(() => this.renderer.compile(this.scene, this.camera));
-        // Shadow depth programs are only built when a shadow pass actually runs; force one now (both light sets) so
-        // the first shadow refresh on the street does not link them on demand.
-        for (const lightsOn of [false, true]) {
-          this.roomLightsGroup.visible = lightsOn;
-          this.renderer.shadowMap.needsUpdate = true;
-          this.renderer.setRenderTarget(this.warmupRT);
-          this.renderer.render(this.scene, this.warmupCam);
-          this.renderer.setRenderTarget(null);
-        }
-        this.renderer.shadowMap.needsUpdate = true;
-        if (firstPane && savedPaneMat) firstPane.material = savedPaneMat;
-        this.roomLightsGroup.visible = true;
-      }
-    } finally {
-      bootAttribution?.();
-    }
-
-    if (phaseStart !== undefined) {
-      perf!.recordStage("boot shader compilation and warm draws (CPU elapsed)",phaseStart);
-      phaseStart = perf!.now();
-    }
-
-    // 3. Synchronously pre-upload ALL Room 6.07 textures at boot, AND enqueue ALL exterior CanvasTextures/maps
-    // into texWarmupQueue so they drain smoothly into VRAM (2/frame, <0.4ms) while player is still inside Room 6.07!
-    const texKeys = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "alphaMap", "aoMap"] as const;
-    const uploadedTex = new Set<T.Texture>();
-    if (!external) this.apartment.root.traverse((obj) => {
-      if (obj instanceof T.Mesh && obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const mat of mats) {
-          const rec = mat as unknown as Record<string, unknown>;
-          for (const k of texKeys) {
-            const tx = rec[k];
-            if (tx instanceof T.Texture && !uploadedTex.has(tx)) {
-              uploadedTex.add(tx);
-              if (tx.image) {
-                this.renderer.initTexture(tx);
-              } else {
-                enqueueTex(tx);
-              }
-            }
-          }
-        }
-      }
-    });
-    this.exteriorGroup.traverse((obj) => {
-      if (obj instanceof T.Mesh && obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const mat of mats) {
-          const rec = mat as unknown as Record<string, unknown>;
-          for (const k of texKeys) {
-            const tx = rec[k];
-            if (tx instanceof T.Texture && !uploadedTex.has(tx)) {
-              uploadedTex.add(tx);
-              enqueueTex(tx);
-            }
-          }
-        }
-      }
-    });
-    this.renderer.initTexture(this.dropTex);
-
-    placeStreetFurniture(extScene);
-    if (phaseStart !== undefined) perf!.recordStage("initial texture uploads and queue setup (CPU elapsed)",phaseStart);
-    this.clock.start();
-    if (!external) this.tick();
+    mergeStaticMeshesByMaterial(apartment.root, isDynamicRoomNode);
+    freezeStaticMatrices(apartment.root, isDynamicRoomNode);
   }
 
   /**
@@ -1254,11 +1258,12 @@ export class OpenWorldEngine {
   /** Draws every group once into a tiny target with an enlarged sun shadow box so all depth programs link now. */
   private prewarmShadowPrograms() {
     this.queueAllSceneTextures();
+    if(this.cityRenderBudget==="compatibility" || this.external?.roomFirst)return;
     const light = this.atmosphere.sunLight;
     const cam = light.shadow.camera as T.OrthographicCamera;
     const saved = { l: cam.left, r: cam.right, t: cam.top, b: cam.bottom, far: cam.far };
     const vis = [
-      this.apartment.root,
+      ...(this.apartment ? [this.apartment.root] : []),
       this.exteriorGroup,
       this.streetGroup,
       this.busCastGroup,
@@ -1325,7 +1330,7 @@ export class OpenWorldEngine {
     if (x >= STAIR.xTop - 0.1 && x <= 31.8 && z >= -19.1 && z <= -12.4 && curY >= 2.15) {
       return FLOOR2_Y;
     }
-    if(this.cityExpansion && (onPechonimexMouth(x,z)||onLttSouthShoulder(x,z)))return 0;
+    if(this.cityExpansion && (onPechonimexMouth(x,z)||onLttSouthShoulder(x,z)||inThdLink(x,z)||x>=50 && x<62 && atThdMouth(z)))return 0;
     if (x >= 0 || x <= -12.8 || this.districts.isWalkableSidewalk(x, z)) {
       return CURB_HEIGHT;
     }
@@ -1397,7 +1402,8 @@ export class OpenWorldEngine {
     z = col.z;
     // Khối nhà của thành phố thủ tục: cùng phép đẩy hình tròn–chữ nhật với map chuẩn.
     if (this.citySolids.length) {
-      const cityCol = resolveSolids(x, z, r, this.citySolids);
+      const indexed = this.citySolidResolver?.source === this.citySolids ? this.citySolidResolver.index : undefined;
+      const cityCol = indexed?.(x, z, r) ?? resolveSolids(x, z, r, this.citySolids);
       x = cityCol.x;
       z = cityCol.z;
     }
@@ -1748,7 +1754,7 @@ export class OpenWorldEngine {
       return;
     }
 
-    if (this.isInsideRoom(this.feet.x, this.feet.y, this.feet.z)) {
+    if (this.apartment && this.isInsideRoom(this.feet.x, this.feet.y, this.feet.z)) {
       this.raycaster.setFromCamera(new T.Vector2(0, 0), this.camera);
       this.raycaster.far = 3.2;
       const hits = this.raycaster.intersectObjects(this.apartment.hits, true);
@@ -1977,6 +1983,7 @@ export class OpenWorldEngine {
 
   private updateRoomFidelity(dt: number, atm: AtmosphereState, indoors: boolean, nearRoom: boolean) {
     const a = this.apartment;
+    if (!a) return;
     const L = this.lightLevels;
     const ease = (cur: number, on: boolean, up: number, down: number) =>
       T.MathUtils.clamp(cur + (on ? dt * up : -dt * down), 0, 1);
@@ -2068,8 +2075,10 @@ export class OpenWorldEngine {
       this.dropTimer += dt;
       if (this.dropTimer > 0.11) {
         this.dropTimer = 0;
-        paintDropMask(this.dropCanvas, this.elapsed);
-        this.dropTex.needsUpdate = true;
+        if (this.dropCanvas && this.dropTex) {
+          paintDropMask(this.dropCanvas, this.elapsed);
+          this.dropTex.needsUpdate = true;
+        }
       }
     }
 
@@ -2107,7 +2116,7 @@ export class OpenWorldEngine {
     // - OUTDOORS: Photorealistic dark architectural reflective glass looking back into Dãy Trọ!
     if (indoors !== this.glassModeIndoor) {
       this.glassModeIndoor = indoors;
-      this.apartment.glassPanes.forEach((pane, idx) => {
+      a.glassPanes.forEach((pane, idx) => {
         pane.material = indoors ? this.rainGlassMats[idx] : this.exteriorGlassMat;
       });
     }
@@ -2251,6 +2260,8 @@ export class OpenWorldEngine {
   /** Part of the backdrop target that holds the picture (uv scale). */
   private readonly backdropScale = new T.Vector2(1, 1);
   private backdropDrawn = false;
+  /** Counter increments only when cityRT contains a rendered view at the real room window. */
+  public windowFrameId = 0;
 
   /** The location line and the street state for the host HUD while playing embedded. */
   public get lastSnapshot(): OpenWorldSnapshot | null {
@@ -2385,14 +2396,14 @@ export class OpenWorldEngine {
 
     // 2. Smooth Hinged Room Door & Sliding Window Sash
     this.doorAnim = T.MathUtils.lerp(this.doorAnim, this.doorOpen ? 1 : 0, 1 - Math.exp(-dt * 7.5));
-    this.apartment.doorPivot.rotation.y = this.doorAnim * 1.72;
+    if (this.apartment) this.apartment.doorPivot.rotation.y = this.doorAnim * 1.72;
 
     this.winAnim = T.MathUtils.lerp(this.winAnim, this.winOpen ? 1 : 0, 1 - Math.exp(-dt * 5.0));
     if (this.external) {
       this.doorAnim = this.extDoor;
       this.winAnim = this.extWin;
     }
-    this.apartment.rightSash.position.x = -this.winAnim * 0.68;
+    if (this.apartment) this.apartment.rightSash.position.x = -this.winAnim * 0.68;
 
     if (!viewMode) this.syncCamera();
     this.renderFrame++;
@@ -2650,7 +2661,7 @@ export class OpenWorldEngine {
         this.lastCityRtYaw = this.yaw;
         this.lastCityRtPitch = this.pitch;
         this.lastCityRtTime = this.elapsed;
-        this.apartment.root.visible = false;
+        if (this.apartment) this.apartment.root.visible = false;
         this.exteriorGroup.visible = true;
         this.streetGroup.visible = false;
         this.boardingHouse.root.visible = false;
@@ -2668,13 +2679,14 @@ export class OpenWorldEngine {
         }
         this.renderer.setRenderTarget(this.cityRT);
         this.renderer.render(this.scene, this.camera);
+        this.windowFrameId++;
         this.renderer.setRenderTarget(null);
         if (viewMode) sm.needsUpdate = keepShadowUpdate;
         if (preview) this.districts.setWindowPreviewMode(false);
         this.streetGroup.visible = true;
         this.boardingHouse.root.visible = true;
         this.bus.root.visible = true;
-        this.apartment.root.visible = true;
+        if (this.apartment) this.apartment.root.visible = true;
       }
     }
 
@@ -2699,9 +2711,9 @@ export class OpenWorldEngine {
       const prevBH = this.boardingHouse.root.visible;
       const prevDist = this.districts.root.visible;
       const prevCast = this.busCastGroup.visible;
-      const prevApt = this.apartment.root.visible;
+      const prevApt = this.apartment?.root.visible;
 
-      this.apartment.root.visible = false;
+      if (this.apartment) this.apartment.root.visible = false;
       this.exteriorGroup.visible = true;
       this.boardingHouse.root.visible = this.bootWarmupStage === 0;
       this.streetGroup.visible = this.bootWarmupStage === 1;
@@ -2723,7 +2735,7 @@ export class OpenWorldEngine {
       this.boardingHouse.root.visible = prevBH;
       this.districts.root.visible = prevDist;
       this.busCastGroup.visible = prevCast;
-      this.apartment.root.visible = prevApt;
+      if (this.apartment && prevApt !== undefined) this.apartment.root.visible = prevApt;
       this.bootWarmupStage++;
     }
 
@@ -3001,6 +3013,10 @@ export class OpenWorldEngine {
     const onResize = () => {
       const w = this.container.clientWidth || window.innerWidth;
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      if(this.cityRenderBudget==="compatibility" && !this.external){
+        const dpr=saigonDpr(this.cityRenderBudget,w,h,window.devicePixelRatio);
+        if(Math.abs(dpr-this.renderer.getPixelRatio())>1e-6)this.renderer.setPixelRatio(dpr);
+      }
       const pr = this.renderer.getPixelRatio();
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
@@ -3126,7 +3142,7 @@ export class OpenWorldEngine {
     this.warmupViewRT?.dispose();
     this.backdropRT?.depthTexture?.dispose();
     this.backdropRT?.dispose();
-    this.dropTex.dispose();
+    this.dropTex?.dispose();
     this.exteriorGlassMat.dispose();
     this.rainGlassMats.forEach((m) => m.dispose());
     this.composer?.dispose();
