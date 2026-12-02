@@ -30,6 +30,8 @@ const loading = {
     themes: "This game explores themes of deception, manipulation, financial loss, and the consequences of human decisions.",
     discretion: "Player discretion is advised.",
     storyTagline: "The story is fictional. The risks are real.",
+    readingTime: "Take at least {{seconds}} seconds to read the notice.",
+    preparing: "Preparing the room…",
     restartTagline: "In this game, you can start over. In real life, you may not get a second chance.",
   },
   continueEyebrow: "Saved game",

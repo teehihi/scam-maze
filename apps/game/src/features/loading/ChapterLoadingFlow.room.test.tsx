@@ -10,6 +10,7 @@ import { createTestDeps } from "../../test/fakeAssets";
 import { ROOM_ENTRY_TIMEOUT_MS } from "../roomv2/game/roomEntryTimeout";
 import { consumeRoomPreload, discardRoomPreload, getRoomPreloadStatus, peekReadyRoom } from "../chapter1/room/roomPreloader";
 import { ChapterLoadingFlow } from "./ChapterLoadingFlow";
+import { NEW_GAME_DISCLAIMER_MIN_MS } from "./NewGameDisclaimer";
 import { CHAPTER_LOADING_MIN_DISPLAY_MS } from "./loadingHold";
 
 const fake = vi.hoisted(() => ({
@@ -120,12 +121,16 @@ describe("direct room entry loading gate", () => {
     expect(screen.getByRole("heading", { name: "DISCLAIMER" })).toBeTruthy();
     expect(screen.queryByTestId("loading-screen")).toBeNull();
     expect(onEnterChapter).not.toHaveBeenCalled();
+    await advance(NEW_GAME_DISCLAIMER_MIN_MS);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await advance(0);
+    expect(onEnterChapter).not.toHaveBeenCalled();
     view.rerender(flow({ phase: "ready", error: null }));
     await advance(0);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
   });
 
-  it("does not add a timer before entering an already-rendered New Game room", async () => {
+  it("waits for reading time and explicit continuation even if New Game already rendered", async () => {
     const onEnterChapter = vi.fn(), onStageResume = vi.fn();
     const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, { getChapter });
     render(<ChapterLoadingFlow request={newGame} prepareRoom={room}
@@ -140,7 +145,17 @@ describe("direct room entry loading gate", () => {
     await advance(CHAPTER_LOADING_MIN_DISPLAY_MS);
     expect(screen.getByTestId("new-game-disclaimer")).toBeTruthy();
     expect(onEnterChapter).not.toHaveBeenCalled();
+    await advance(NEW_GAME_DISCLAIMER_MIN_MS);
+    const button = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
     await act(async () => reportNoticePaint());
+    await advance(NEW_GAME_DISCLAIMER_MIN_MS - 1);
+    expect(button.disabled).toBe(true);
+    await advance(1);
+    expect(button.disabled).toBe(false);
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await advance(0);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(onStageResume.mock.lastCall?.[0]);
   });
 

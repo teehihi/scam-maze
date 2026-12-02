@@ -82,8 +82,8 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const [leavingToMenu, setLeavingToMenu] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const handedToChapter = useRef(false);
-  const [noticePresented, setNoticePresented] = useState(false);
-  const markNoticePresented = useCallback(() => setNoticePresented(true), []);
+  const [noticeAccepted, setNoticeAccepted] = useState(false);
+  const markNoticeAccepted = useCallback(() => setNoticeAccepted(true), []);
   const [stagedSession, setStagedSession] = useState<ChapterSession | null>(null);
   const { t } = useTranslation(["loading", "common"]);
   const { t: tChapters } = useTranslation("chapters");
@@ -108,7 +108,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   // uncovering the staged scene. The playable room's first rendered frame still owns entry.
   const showNotice = needsNotice && minElapsed && !error;
   const ready = session !== null && (!needsRoom || roomPrepared) && entryReady &&
-    (!needsNotice || noticePresented) && !error && (hold === null || hold.done);
+    (!needsNotice || noticeAccepted) && !error && (hold === null || hold.done);
   const visible = shouldShowLoadingScreen({
     done: ready,
     minElapsed,
@@ -151,7 +151,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
     if (roomEntry) discardRoomPreload();
     onStageResume?.(null);
     setStagedSession(null);
-    setNoticePresented(false);
+    setNoticeAccepted(false);
     retry();
     setAttempt((value) => value + 1);
   }, [onStageResume, retry, roomEntry]);
@@ -220,7 +220,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
     <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50"
       durationMs={showContinueEstimate ? 340 : undefined}>
       {showNotice ? (
-        <NewGameDisclaimer onPresented={markNoticePresented} onCancel={visible && !leavingToMenu ? handleBack : undefined} />
+        <NewGameDisclaimer onContinue={markNoticeAccepted} onCancel={visible && !leavingToMenu ? handleBack : undefined} />
       ) : (
         <LoadingScreen
           eyebrow={eyebrow}

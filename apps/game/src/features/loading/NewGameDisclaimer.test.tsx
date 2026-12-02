@@ -14,10 +14,10 @@ describe("New Game disclaimer", () => {
       "Trong trò chơi, bạn có thể bắt đầu lại. Ngoài đời thực, cơ hội thứ hai có thể không bao giờ đến."],
   ] as const)("renders the complete %s notice with both taglines emphasized", (locale, title, discretion, story, restart) => {
     initI18n(locale);
-    render(<NewGameDisclaimer onPresented={vi.fn()} />);
+    render(<NewGameDisclaimer onContinue={vi.fn()} />);
     const notice = screen.getByRole("region", { name: title });
     const paragraphs = within(notice).getAllByRole("paragraph");
-    expect(paragraphs).toHaveLength(7); // Brand, four body paragraphs, and two closing lines.
+    expect(paragraphs).toHaveLength(8); // Brand, four body paragraphs, two closing lines, and the reading hint.
     expect(paragraphs[4].textContent).toBe(discretion);
     expect(within(notice).getByText(story).tagName).toBe("EM");
     expect(within(notice).getByText(restart).tagName).toBe("EM");
@@ -25,7 +25,7 @@ describe("New Game disclaimer", () => {
 
   it("still lets the player cancel the notice via the keyboard", () => {
     const onCancel = vi.fn();
-    render(<NewGameDisclaimer onPresented={vi.fn()} onCancel={onCancel} />);
+    render(<NewGameDisclaimer onContinue={vi.fn()} onCancel={onCancel} />);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onCancel).toHaveBeenCalledOnce();
   });
