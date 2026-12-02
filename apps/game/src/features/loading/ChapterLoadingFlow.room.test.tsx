@@ -117,7 +117,7 @@ describe("direct room entry loading gate", () => {
     view.rerender(flow({ phase: "room", error: null }));
     await advance(3_000);
     expect(screen.getByTestId("scene-transition")).toBe(layer);
-    expect(screen.getByRole("heading", { name: "Before you play" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "DISCLAIMER" })).toBeTruthy();
     expect(screen.queryByTestId("loading-screen")).toBeNull();
     expect(onEnterChapter).not.toHaveBeenCalled();
     view.rerender(flow({ phase: "ready", error: null }));

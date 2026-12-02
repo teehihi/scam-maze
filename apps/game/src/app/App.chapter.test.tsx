@@ -399,7 +399,7 @@ describe("App chapter routing", () => {
     fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
     expect(screen.queryByTestId("chapter-loading")).toBeNull();
     const layer = await screen.findByTestId("chapter-layer-stub");
-    expect(await screen.findByRole("heading", { name: "Before you play" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "DISCLAIMER" })).toBeTruthy();
     expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
     expect(harness.layerProps?.session.progress).toBeUndefined();
     expect(layer.getAttribute("data-engine-ready")).toBe("false");
