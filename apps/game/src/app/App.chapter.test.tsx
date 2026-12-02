@@ -178,6 +178,92 @@ afterEach(() => {
 });
 
 describe("App chapter routing", () => {
+  it("stops menu music at Continue, ignores late audio unlocks, and resumes once per menu return", async () => {
+    writeV3Save();
+    harness.sessionOrigin = "saved-game";
+    const menuTrack = { name: "menu_music.mp3" };
+    const playingMenuSources: Array<{ stop: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
+    const gains: Array<{
+      gain: { cancelScheduledValues: ReturnType<typeof vi.fn>; setValueAtTime: ReturnType<typeof vi.fn> };
+    }> = [];
+    class TestAudioContext {
+      currentTime = 8;
+      state = "running";
+      destination = {};
+      close = async () => {};
+      resume = async () => {};
+      decodeAudioData = async (decoded: unknown) => decoded;
+      createGain() {
+        const node = {
+          gain: {
+            value: 0,
+            cancelScheduledValues: vi.fn(),
+            setValueAtTime: vi.fn(),
+            setTargetAtTime: vi.fn(),
+            linearRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+        };
+        gains.push(node);
+        return node;
+      }
+      createBufferSource() {
+        const source = {
+          buffer: null as unknown,
+          loop: false,
+          connect: vi.fn(),
+          stop: vi.fn(),
+          disconnect: vi.fn(),
+          start: () => {
+            if (source.buffer === menuTrack) playingMenuSources.push(source);
+          },
+        };
+        return source;
+      }
+    }
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("AudioContext", TestAudioContext);
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
+      const url = String(input);
+      if (!url.startsWith("/assets/audio/")) return realFetch(input, options);
+      return Promise.resolve({
+        arrayBuffer: async () => url.endsWith("/menu_music.mp3") ? menuTrack : { url },
+      });
+    });
+    try {
+      const { unmount } = render(<App />);
+      try {
+        await waitFor(() => expect(playingMenuSources).toHaveLength(1));
+        const [first] = playingMenuSources;
+        fireEvent.click(continueButton());
+        expect(harness.loadingRequest).toEqual({ kind: "continue" });
+        expect(first.stop).toHaveBeenCalledTimes(1);
+        expect(first.disconnect).toHaveBeenCalledTimes(1);
+        expect(gains[1].gain.cancelScheduledValues).toHaveBeenLastCalledWith(8);
+        expect(gains[1].gain.setValueAtTime).toHaveBeenLastCalledWith(0, 8);
+
+        fireEvent.click(screen.getByRole("button", { name: "Stub stage resume" }));
+        await screen.findByTestId("chapter-layer-stub");
+        fireEvent.keyDown(window, { key: "x" });
+        expect(playingMenuSources).toHaveLength(1);
+
+        fireEvent.click(screen.getByRole("button", { name: "Stub loading back" }));
+        await waitFor(() => expect(playingMenuSources).toHaveLength(2));
+
+        fireEvent.click(continueButton());
+        fireEvent.click(screen.getByRole("button", { name: "Stub enter chapter" }));
+        await screen.findByTestId("chapter-layer-stub");
+        expect(playingMenuSources[1].stop).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole("button", { name: "Return to menu" }));
+        await waitFor(() => expect(playingMenuSources).toHaveLength(3));
+      } finally {
+        unmount();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders the main menu with Continue disabled when nothing is saved", async () => {
     render(<App />);
     expect(screen.getByRole("navigation", { name: "Game Main Menu" })).toBeTruthy();
