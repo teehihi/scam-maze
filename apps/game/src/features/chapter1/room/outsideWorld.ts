@@ -188,8 +188,11 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   const cityLayoutSignal = cityLayoutAbort.signal;
   // Keep the wet glass neutral until the final skyline/sky is stable and has drawn.
   // The canonical boarding house and base street remain the fallback if expansion fails.
-  let windowFrameAtSettle: number | undefined;
-  const settleWindow = () => { windowFrameAtSettle = world.windowFrameId; };
+  // Indoor entries can reveal the real native street as soon as it has drawn.
+  // It is already the canonical skyline, not the standalone room's old miniature.
+  // An expansion mount must not briefly hide those same windows again.
+  let windowFrameAtSettle: number | undefined = roomFirst ? world.windowFrameId : undefined;
+  const settleWindow = () => { if (!roomFirst) windowFrameAtSettle = world.windowFrameId; };
   let citySeconds = 0;
   let ambientPending = true;
   const startVisibleLife = () => {

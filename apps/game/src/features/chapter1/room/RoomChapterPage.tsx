@@ -104,8 +104,11 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   // An outdoor checkpoint keeps its existing fast path under the curtain.
   // An indoor entry retains its first-room gate. Prepare the street asynchronously after
   // the room is visible, independent of when the player dismisses Alex’s monologue.
-  const roomPresented = !entryCurtain && engineReady && !!roomUI?.started;
-  const roomStarted = roomPresented && introFinished;
+  // engineReady for an indoor entry is published after a room frame was composited.
+  // Begin preparing the window during the monologue; input and ambient crowds retain
+  // their own gates rather than holding the visible exterior hostage.
+  const roomPresented = !entryCurtain && engineReady;
+  const roomStarted = roomPresented && !!roomUI?.started && introFinished;
   const outside = useOutsideWorld(
     roomEngine,
     Boolean(outsidePose) || roomPresented,
@@ -296,7 +299,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
 
       {playing && !paused && !inStreetDialogue && (
         // The chapter layer draws the map, the status ring, the clock and cash itself.
-        <PrologueHud objective={null} prompt={null} showResume={showResume} cursorMode={cursorMode} crosshair={false} />
+        <PrologueHud objective={null} prompt={null} showResume={showResume} cursorMode={cursorMode} crosshair={false} mouseKeyHint={false} />
       )}
 
       {playing && !paused && (

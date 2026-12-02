@@ -162,9 +162,13 @@ describe("Chapter 1 embedded Saigon map", () => {
       await vi.advanceTimersByTimeAsync(100);
       const host = (await pending)!;
       expect(mocks.constructor.mock.calls[0][2]).toMatchObject({ roomFirst: true });
+      expect(fixture.view().windowFrame?.()).toBeNull();
+      host.world.windowFrameId = 1;
+      expect(fixture.view().windowFrame?.()).toBe(1);
       await vi.dynamicImportSettled();
       await vi.advanceTimersByTimeAsync(150);
       expect(mocks.mount).toHaveBeenCalledOnce();
+      expect(fixture.view().windowFrame?.()).toBe(1);
 
       const pose = {
         ...sampleLens, position: new Vector3(), quaternion: new Quaternion(),

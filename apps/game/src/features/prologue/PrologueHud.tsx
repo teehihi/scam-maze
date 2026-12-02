@@ -86,10 +86,12 @@ export interface PrologueHudProps {
   questArea?: React.ReactNode;
   /** Shows the quest key hints (J and Q) in the footer. */
   questKeys?: boolean;
+  /** Whether this footer owns the Ctrl hint, rather than a dedicated timed guide. */
+  mouseKeyHint?: boolean;
 }
 
 /** Story HUD in the game's style: clock, objective, crosshair, prompt, resume hint, key hints. */
-export const PrologueHud: React.FC<PrologueHudProps> = ({ objective, prompt, showResume, cursorMode, clock, crosshair = true, minimap, questArea, questKeys }) => {
+export const PrologueHud: React.FC<PrologueHudProps> = ({ objective, prompt, showResume, cursorMode, clock, crosshair = true, minimap, questArea, questKeys, mouseKeyHint = true }) => {
   const { t } = useTranslation(["chapter1", "worlds"]);
   const hudScale = useHudScale();
   return (
@@ -153,10 +155,10 @@ export const PrologueHud: React.FC<PrologueHudProps> = ({ objective, prompt, sho
 
       <div className="absolute bottom-4 left-[clamp(1rem,3vw,2.5rem)] right-[clamp(1rem,3vw,2.5rem)] z-10 flex items-end justify-between gap-4">
         <div data-testid="hud-key-hints" data-hud-footer-hints="" style={hudScaleStyle(hudScale, "bottom left")} className={`pointer-events-none flex flex-wrap items-center gap-x-5 max-sm:hidden gap-y-2 font-menu text-xs font-semibold uppercase tracking-[0.14em] text-zinc-300/75 opacity-70 ${SHADOW}`}>
-          <span className="flex items-center gap-1.5">
+          {mouseKeyHint && <span className="flex items-center gap-1.5">
             <kbd className={KEYCAP}>Ctrl</kbd>
             {t("chapter1:room.hud.mouseKeyHint")}
-          </span>
+          </span>}
           <span className="flex items-center gap-1.5">
             <kbd className={KEYCAP}>Esc</kbd>
             {t("worlds:khupho.game.story.pause")}

@@ -212,7 +212,7 @@ export function useOutsideWorld(
           }
         })
         .catch((error) => { console.error("Outside world failed to load:", error); finishMissingWorld(); });
-    }, resumePose ? 0 : 1200);
+    }, 0);
     return () => {
       scope.abort();
       window.clearTimeout(timer);

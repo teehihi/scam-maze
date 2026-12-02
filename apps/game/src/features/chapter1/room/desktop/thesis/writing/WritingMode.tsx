@@ -1,6 +1,5 @@
-// Writing Mode of the thesis desk: Alex types one short sentence of the draft. A small panel sits over
-// the laptop screen at the top of the view while the 3D camera shows the keyboard and Alex's hands
-// under it (the host moves the camera; this component never touches three or the game core).
+// Writing Mode is an editor inside the projected thesis document. The host aims the camera
+// at the screen and keyboard; this component never touches Three or the game core.
 //
 // The typing engine (`typingEngine.ts`) is the only source of truth for what was typed. A completed
 // sprint is committed once through the host's `onCommit`, which dispatches the existing thesis work
@@ -11,7 +10,6 @@
 // a state, so the browser shapes whole words. The caret is a zero-width inline mark: it adds no space
 // and no line-break opportunity inside a word.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { ArrowRight, BellRing, CheckCircle2, Pause, PenLine, Play, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { usePrefersReducedMotion } from "../../../../../../components/ui/usePrefersReducedMotion";
@@ -315,16 +313,15 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
     gain !== undefined && gain > 0 ? t("laptop.thesisDesk.writing.reward", { percent: gain, time: props.commitTime }) : props.commitTime;
   const motion = reducedMotion ? "" : "transition-all duration-500 ease-out";
 
-  const content = (
-    <div className="pointer-events-none fixed inset-x-0 top-[4.5rem] z-[46] flex justify-center px-3" data-testid="writing-mode">
+  return (
       <section
-        role="dialog"
-        aria-modal="false"
+        data-testid="writing-mode"
+        role="region"
         inert={suspended}
         aria-labelledby="writing-mode-heading"
-        className="pointer-events-auto w-full max-w-[40rem] overflow-hidden rounded-xl border border-[#e3dccd] bg-[#fbf8f1]/95 font-sans text-[#2b2620] shadow-[0_14px_40px_-16px_rgba(20,16,8,0.6)] backdrop-blur-sm"
-        // The panel's keys must not reach the laptop window behind it (its Tab trap and shortcuts).
-        onKeyDown={(event) => event.stopPropagation()}
+        className="w-full overflow-hidden rounded-lg border border-[#c9d3e6] bg-[#fbfcff] font-sans text-[#2b2620]"
+        // Typing shortcuts belong to this editor; Tab still belongs to the enclosing laptop dialog.
+        onKeyDown={(event) => { if (event.key !== "Tab") event.stopPropagation(); }}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="flex items-center gap-2 px-3.5 pt-2.5">
@@ -478,7 +475,5 @@ export const WritingMode: React.FC<WritingModeProps> = (props) => {
           )}
         </footer>
       </section>
-    </div>
   );
-  return typeof document === "undefined" ? content : createPortal(content, document.body);
 };

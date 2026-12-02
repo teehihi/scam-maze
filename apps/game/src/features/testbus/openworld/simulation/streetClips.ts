@@ -20,6 +20,8 @@ const cache = new Map<string, Promise<StreetClips>>();
 export interface StreetClips {
   walk?: T.AnimationClip;
   idle?: T.AnimationClip;
+  jog?: T.AnimationClip;
+  talk?: T.AnimationClip;
   /** Metres per second the walk clip covers for a model `height` metres tall at timeScale 1. */
   walkSpeedAt(height: number): number;
 }
@@ -40,16 +42,18 @@ export function streetClips(key: string, rest: T.Object3D, own: T.AnimationClip[
   if (p) return p;
   const ownWalk = own.find((c) => /^walk$/i.test(c.name));
   const ownIdle = own.find((c) => /^idle$/i.test(c.name));
+  const ownJog = own.find((c) => /^jog$/i.test(c.name)) ?? own.find((c) => /^run$/i.test(c.name));
+  const talk = own.find((c) => /^(talk(ing)?|chat(ting)?|convers(ation|ing))$/i.test(c.name));
   const restClone = cloneSkinned(rest);
   p = (async (): Promise<StreetClips> => {
     const fixed = (h: number) => (SOURCE_WALK_SPEED * h) / SOURCE_HEIGHT;
-    if (ownWalk && ownIdle) return { walk: ownWalk, idle: ownIdle, walkSpeedAt: fixed };
+    if (ownWalk && ownIdle) return { walk: ownWalk, idle: ownIdle, jog: ownJog, talk, walkSpeedAt: fixed };
     let ue = false;
     restClone.traverse((o) => {
       if (o.name === "pelvis") ue = true;
     });
     const src = ue ? await loadSource() : null;
-    if (!src) return { walk: ownWalk, idle: ownIdle, walkSpeedAt: fixed };
+    if (!src) return { walk: ownWalk, idle: ownIdle, jog: ownJog, talk, walkSpeedAt: fixed };
     const pick = (name: string) => src.clips.find((c) => c.name === name);
     const make = (name: string) => {
       const clip = pick(name);
@@ -61,7 +65,7 @@ export function streetClips(key: string, rest: T.Object3D, own: T.AnimationClip[
         return undefined;
       }
     };
-    return { walk: ownWalk ?? make("walk"), idle: ownIdle ?? make("idle"), walkSpeedAt: fixed };
+    return { walk: ownWalk ?? make("walk"), idle: ownIdle ?? make("idle"), jog: ownJog ?? make("jog"), talk, walkSpeedAt: fixed };
   })();
   cache.set(key, p);
   return p;

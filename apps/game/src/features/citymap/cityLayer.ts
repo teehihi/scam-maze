@@ -95,6 +95,7 @@ export interface CityLayer {
   anchors: CityMesh["anchors"];
   /** Raised avenue islands also block the player in the OpenWorldEngine's collision pass. */
   medianSolids: CityMesh["medianSolids"];
+  pedestrianAwnings: CityMesh["pedestrianAwnings"];
   /** Street-lamp pole bases are solid in the same collision pass as buildings and medians. */
   poleSolids: CityMesh["poleSolids"];
   /** Non-collidable scenery is still kept out of later street-name sign placement. */
@@ -1223,6 +1224,7 @@ const addChunked = (
     rejectedUtilitySites: meshData.rejectedUtilitySites,
     anchors: meshData.anchors,
     medianSolids: meshData.medianSolids,
+    pedestrianAwnings: meshData.pedestrianAwnings,
     poleSolids: [
       ...meshData.poleSolids,
       ...streetscape.solids,

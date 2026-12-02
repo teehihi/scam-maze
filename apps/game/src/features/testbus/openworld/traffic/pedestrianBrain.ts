@@ -19,6 +19,14 @@ export interface PedestrianStaticObstacle {
   z1: number;
 }
 
+/** Optional ambient override; only used by managed background residents on a sidewalk. */
+export interface PedestrianSidewalkIntent {
+  target: PedestrianWaypoint;
+  speed: number;
+  face?: PedestrianWaypoint;
+  canStep?: (x: number, z: number) => boolean;
+}
+
 export interface SmartPedestrianAgent {
   id: string;
   x: number;
@@ -41,6 +49,7 @@ export interface SmartPedestrianAgent {
   routeDirection: 1 | -1;
   crossingAxis: PedestrianAxis | null;
   activity: PedestrianActivity;
+  sidewalkIntent?: PedestrianSidewalkIntent;
   /** Crosswalk assignment when crossing a Saigon zebra strip */
   crosswalkId: string | null;
   crossFromA: boolean;
@@ -178,8 +187,24 @@ export class PedestrianBrain {
       let desiredSpeed = a.baseSpeed;
       let inCrosswalkId: string | null = null;
 
+      const intent = a.phase === "sidewalk" ? a.sidewalkIntent : undefined;
+      if (intent?.speed === 0) {
+        a.vx = a.vz = a.speed = 0;
+        if (intent.face) {
+          const yaw = Math.atan2(intent.face.x - a.x, intent.face.z - a.z);
+          a.yaw = lerpAngle(a.yaw, yaw, Math.min(1, dt * 8));
+        }
+        continue;
+      }
+      if (intent) {
+        goalX = intent.target.x;
+        goalZ = intent.target.z;
+        const remaining = Math.hypot(goalX - a.x, goalZ - a.z);
+        desiredSpeed = Math.min(intent.speed, remaining * 5);
+      }
+
       // 1. State Machine: Sidewalk Patrol <-> Curb Wait <-> Zebra Crossing
-      if (a.phase === "sidewalk") {
+      if (!intent && a.phase === "sidewalk") {
         if (a.route && a.route.length > 1 && a.activity === "walking") {
           let target = a.route[a.routeWaypoint];
           if (Math.hypot(target.x - a.x, target.z - a.z) < 0.7) {
@@ -362,7 +387,7 @@ export class PedestrianBrain {
       a.vx += (fx - a.vx) * alpha;
       a.vz += (fz - a.vz) * alpha;
 
-      const maxSpd = desiredSpeed * 1.35 + 0.2;
+      const maxSpd = intent ? (intent.speed > 0 ? desiredSpeed * 1.2 : 0) : desiredSpeed * 1.35 + 0.2;
       const curSpd = Math.hypot(a.vx, a.vz);
       if (curSpd > maxSpd) {
         a.vx = (a.vx / curSpd) * maxSpd;
@@ -371,12 +396,20 @@ export class PedestrianBrain {
       a.speed = Math.hypot(a.vx, a.vz);
 
       if (a.phase !== "wait_curb" || desiredSpeed > 0) {
-        a.x += a.vx * dt;
-        a.z += a.vz * dt;
+        const nextX = a.x + a.vx * dt;
+        const nextZ = a.z + a.vz * dt;
+        if (!intent?.canStep || intent.canStep(nextX, nextZ)) {
+          a.x = nextX;
+          a.z = nextZ;
+        } else {
+          a.vx = a.vz = a.speed = 0;
+        }
       }
 
-      if (a.speed > 0.15) {
-        const targetYaw = Math.atan2(a.vx, a.vz);
+      if (intent?.face || a.speed > 0.15) {
+        const targetYaw = intent?.face
+          ? Math.atan2(intent.face.x - a.x, intent.face.z - a.z)
+          : Math.atan2(a.vx, a.vz);
         a.yaw = lerpAngle(a.yaw, targetYaw, Math.min(1, dt * 8));
       }
 

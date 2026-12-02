@@ -10,9 +10,13 @@ import { upgradeHumanMaterials } from "../testbus/openworld/simulation/humanReal
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 import { streetClips, type StreetClips } from "../testbus/openworld/simulation/streetClips";
 import { CityNpcSunglasses, wearsCitySunglasses } from "./cityNpcSunglasses";
-import { CityResidentMotion } from "./cityResidentMotion";
+import { CityResidentMotion, makeResidentNodClip } from "./cityResidentMotion";
+import { CityAmbientBehavior, type CityAmbientOptions, type CityLocalSocialSite } from "./cityAmbientBehavior";
+import { boundsAt, makeClearanceIndex } from "./cityRoadFurnitureClearance";
 import type { CityTrafficExtension } from "./cityTraffic";
 import { inRealWorld } from "./realWorldFootprint";
+import { humanoPreviewMode, CityHumanoPreview, type HumanoTemplate } from "./cityHumanoPreview";
+import { allowEgyptianPreview, CityEgyptianPreview, EGYPTIAN_PREVIEW_FILE } from "./cityEgyptianPreview";
 
 const CURB_HEIGHT = 0.17;
 const WALKER_RADIUS = 0.34;
@@ -49,6 +53,7 @@ export interface CityPedestrianSpawn {
   crossingAxis?: PedestrianAxis;
   crossingDelay?: number;
   activity: PedestrianActivity;
+  partnerId?: string;
 }
 
 export interface CityPedestrianPlan {
@@ -66,6 +71,8 @@ export interface CityPedestrianPopulationOptions {
   /** Number of nearest residents using real skinned NPC GLBs. */
   maxRealNpcVisuals?: number;
   humanPresence?: HumanPresenceSystem;
+  /** Native sidewalk shelters plus generated, actually rendered street canopies. */
+  ambient?: CityAmbientOptions & { localSites: readonly CityLocalSocialSite[] };
 }
 
 interface SidewalkCorridor {
@@ -105,6 +112,7 @@ interface ResidentTemplate {
 interface ResidentVisual {
   root: THREE.Group;
   motion: CityResidentMotion;
+  humano: HumanoTemplate | null;
 }
 
 
@@ -278,7 +286,7 @@ function makeStaticObstacles(city: City): PedestrianStaticObstacle[] {
 export function buildCityPedestrianPlan(
   city: City,
   extension: CityTrafficExtension,
-  options: Pick<CityPedestrianPopulationOptions, "software" | "maxWalkers" | "maxGathering"> = {},
+  options: Pick<CityPedestrianPopulationOptions, "software" | "maxWalkers" | "maxGathering" | "ambient"> = {},
 ): CityPedestrianPlan {
   const software = Boolean(options.software);
   const walkerLimit = Math.max(0, Math.floor(options.maxWalkers ?? (software ? 78 : 150)));
@@ -348,49 +356,58 @@ export function buildCityPedestrianPlan(
       .sort((a, b) => a.key - b.key);
     let groupIndex = 0;
 
-    const addGroup = (anchor: { x: number; z: number }, activityA: PedestrianActivity, activityB: PedestrianActivity, seed: number): boolean => {
-      const spot = nearestSidewalk(city, corridors, anchor.x, anchor.z);
-      if (!spot) return false;
-      const { point, corridor } = spot;
-      const tangentOffset = 0.72;
-      const candidates = [
-        { x: point.x - corridor.tx * tangentOffset, z: point.z - corridor.tz * tangentOffset },
-        { x: point.x + corridor.tx * tangentOffset, z: point.z + corridor.tz * tangentOffset },
-      ];
-      const first = isWalkable(city, candidates[0].x, candidates[0].z) ? candidates[0] : point;
-      const second = isWalkable(city, candidates[1].x, candidates[1].z) ? candidates[1] : point;
-      spawns.push({
-        id: `CITY_GATHER_${groupIndex}_A`,
-        x: first.x,
-        z: first.z,
-        baseSpeed: 0,
-        canCross: false,
-        seed: 5000 + seed,
-        activity: activityA,
-      });
-      spawns.push({
-        id: `CITY_GATHER_${groupIndex}_B`,
-        x: second.x,
-        z: second.z,
-        baseSpeed: 0,
-        canCross: false,
-        seed: 5100 + seed,
-        activity: activityB,
-      });
+    const cityObstacles = makeClearanceIndex(options.ambient?.solidRects ?? []);
+    const pointClear = (point: PedestrianWaypoint) => !cityObstacles.hits(boundsAt(point.x, point.z, 0.39));
+    const addPair = (
+      first: PedestrianWaypoint, second: PedestrianWaypoint,
+      activityA: PedestrianActivity, activityB: PedestrianActivity, seed: number,
+    ): boolean => {
+      if (gathering + 2 > activityBudget || !pointClear(first) || !pointClear(second)) return false;
+      if (spawns.some((p) => (p.x - first.x) ** 2 + (p.z - first.z) ** 2 < 0.92 ** 2 ||
+        (p.x - second.x) ** 2 + (p.z - second.z) ** 2 < 0.92 ** 2)) return false;
+      const a = `CITY_GATHER_${groupIndex}_A`;
+      const b = `CITY_GATHER_${groupIndex}_B`;
+      const talks = activityA === "talking" && activityB === "talking";
+      spawns.push(
+        { ...first, id: a, baseSpeed: 0, canCross: false, activity: activityA, seed: 5000 + seed, partnerId: talks ? b : undefined },
+        { ...second, id: b, baseSpeed: 0, canCross: false, activity: activityB, seed: 5100 + seed, partnerId: talks ? a : undefined },
+      );
       groupIndex += 1;
       gathering += 2;
       return true;
+    };
+    for (const site of options.ambient?.localSites ?? []) {
+      // The screen-space corridor is a real native sidewalk, not necessarily in city.walk.
+      // Try a few slots near the shelter without blocking seats, front posts or store colliders.
+      for (const shift of [0, -1.5, 2, -2.7]) {
+        const [a, b] = site.conversation.map((p) => ({ x: p.x, z: p.z + shift }));
+        if (options.ambient!.onSidewalk(a.x, a.z) && options.ambient!.onSidewalk(b.x, b.z) &&
+            addPair(a, b, "talking", "talking", 600 + groupIndex)) break;
+      }
+    }
+    const addGroup = (anchor: PedestrianWaypoint, activityA: PedestrianActivity, activityB: PedestrianActivity, seed: number) => {
+      const spot = nearestSidewalk(city, corridors, anchor.x, anchor.z);
+      if (!spot) return false;
+      const { point, corridor } = spot;
+      for (const shift of [0, 2.5, -2.5, 4.5, -4.5]) {
+        const candidate = (offset: number) => ({ x: point.x + corridor.tx * offset, z: point.z + corridor.tz * offset });
+        const a = candidate(shift - 0.72), b = candidate(shift + 0.72);
+        if ([a, b].every((p) => isWalkable(city, p.x, p.z) && !inRealWorld(p.x, p.z, 1.8)) &&
+            addPair(a, b, activityA, activityB, seed)) return true;
+      }
+      return false;
     };
 
     // Some stalls/POIs sit inside a block with no usable sidewalk within reach. Try the remaining
     // deterministic sites rather than silently losing part of the configured gathering budget.
     for (let i = 0; i < stallSites.length && gathering < activityBudget; i += 1) {
       const prop = stallSites[i].prop;
-      addGroup(prop, "vendor", i % 3 === 0 ? "queue" : "talking", i);
+      const pair = i % 3 === 1;
+      addGroup(prop, pair ? "talking" : "vendor", pair ? "talking" : "queue", i);
     }
     for (let i = 0; i < poiSites.length && gathering < activityBudget; i += 1) {
       const poi = poiSites[i].poi;
-      addGroup(poi, "talking", i % 2 === 0 ? "phone" : "queue", 100 + i);
+      addGroup(poi, "talking", i % 3 === 1 ? "phone" : "talking", 100 + i);
     }
   }
 
@@ -410,8 +427,11 @@ export class CityPedestrianPopulation {
   private readonly traffic: SaigonTrafficManager;
   private readonly presence?: HumanPresenceSystem;
   private readonly agents: SmartPedestrianAgent[];
+  private readonly ambient?: CityAmbientBehavior;
   private readonly collisionRoot = new THREE.Group();
   private readonly realNpcVisuals = new Map<string, ResidentVisual>();
+  private humanoPreview: CityHumanoPreview | null = null;
+  private egyptianPreview: CityEgyptianPreview | null = null;
   private residentTemplates: ResidentTemplate[] = [];
   private sunglasses: CityNpcSunglasses | null = null;
   private readonly maxRealNpcVisuals: number;
@@ -446,7 +466,23 @@ export class CityPedestrianPopulation {
       this.seeds.set(spawn.id, spawn.seed);
       return this.traffic.pedestrians.registerSidewalkWalker(spawn);
     });
+    const partners = new Map(this.plan.spawns.flatMap((spawn) => spawn.partnerId ? [[spawn.id, spawn.partnerId]] : []));
+    if (options.ambient) {
+      const generatedObstacles = this.plan.staticObstacles.filter((o) => o.id.startsWith("building:"));
+      this.ambient = new CityAmbientBehavior(this.agents, partners, {
+        ...options.ambient,
+        solidRects: [...options.ambient.solidRects, ...generatedObstacles],
+      });
+    }
     parent.add(this.root);
+    if (this.npcVisualsEnabled && typeof location !== "undefined") {
+      const mode = humanoPreviewMode(import.meta.env.DEV, location.hostname, location.search);
+      if (mode) this.humanoPreview = new CityHumanoPreview(this.plan.spawns, new GLTFLoader(), mode);
+    }
+    if (this.npcVisualsEnabled && typeof location !== "undefined"
+        && allowEgyptianPreview(import.meta.env.DEV, location)) {
+      this.egyptianPreview = new CityEgyptianPreview(new GLTFLoader());
+    }
     if (this.npcVisualsEnabled) void this.loadResidentTemplates();
   }
 
@@ -470,8 +506,21 @@ export class CityPedestrianPopulation {
     return this.presenceProxies.size;
   }
 
-  update(dt: number, cameraX: number, cameraZ: number): void {
+  /** Read-only activity counts used by the browser regression probe. */
+  behaviorCounts(): Record<"chatting" | "rushing" | "sheltered", number> {
+    const counts = { chatting: 0, rushing: 0, sheltered: 0 };
+    for (const agent of this.agents) {
+      const mood = this.ambient?.getMood(agent.id);
+      if (mood === "chat") counts.chatting += 1;
+      else if (mood === "rushing") counts.rushing += 1;
+      else if (mood === "under-cover") counts.sheltered += 1;
+    }
+    return counts;
+  }
+
+  update(dt: number, cameraX: number, cameraZ: number, rainIntensity = 0): void {
     if (this.disposed) return;
+    this.ambient?.update(dt, cameraX, cameraZ, rainIntensity);
     const visible: SmartPedestrianAgent[] = [];
     const distances = new Map<string, number>();
 
@@ -504,13 +553,12 @@ export class CityPedestrianPopulation {
       this.presenceProxies.get(agent.id)?.unregister();
     }
     this.presenceProxies.clear();
-    for (const visual of this.realNpcVisuals.values()) {
-      visual.motion.mixer.stopAllAction();
-      visual.root.removeFromParent();
-    }
+    for (const visual of this.realNpcVisuals.values()) this.releaseResidentVisual(visual);
     this.realNpcVisuals.clear();
     for (const template of this.residentTemplates) disposeScene(template.scene);
     this.residentTemplates = [];
+    this.humanoPreview?.dispose();
+    this.egyptianPreview?.dispose();
     this.sunglasses?.dispose();
     this.traffic.pedestrians.registerStaticObstacles([]);
     this.root.removeFromParent();
@@ -573,41 +621,68 @@ export class CityPedestrianPopulation {
       })
       .sort((a, b) => (distances.get(a.id) ?? Infinity) - (distances.get(b.id) ?? Infinity))
       .slice(0, this.maxRealNpcVisuals);
+    this.egyptianPreview?.assign(candidates);
     const selected = new Set(candidates.map((agent) => agent.id));
 
     for (const [id, visual] of this.realNpcVisuals) {
       if (selected.has(id)) continue;
-      visual.motion.mixer.stopAllAction();
-      visual.root.removeFromParent();
+      this.releaseResidentVisual(visual);
       this.realNpcVisuals.delete(id);
     }
 
     for (const agent of candidates) {
       let visual = this.realNpcVisuals.get(agent.id);
-      if (!visual) {
-        const created = this.createResidentVisual(agent);
+      const moving = (agent.sidewalkIntent?.speed ?? 0) > 0;
+      const running = this.ambient?.isRushing(agent.id) ?? false;
+      const egyptian = this.egyptianPreview?.forResident(agent.id);
+      const humano = egyptian ? null : this.humanoPreview?.forResident(agent.id, moving, running) ?? null;
+      if (!visual || visual.humano !== humano || Boolean(egyptian) !== (visual.root.userData.asset === EGYPTIAN_PREVIEW_FILE)) {
+        const created = this.createResidentVisual(agent, humano, egyptian);
         if (!created) continue;
+        if (visual) this.releaseResidentVisual(visual);
         visual = created;
         this.realNpcVisuals.set(agent.id, visual);
       }
-      const distance = agent.activity === "walking"
+      const distance = agent.activity === "walking" || (agent.sidewalkIntent?.speed ?? 0) > 0
         ? Math.hypot(agent.x - visual.root.position.x, agent.z - visual.root.position.z)
         : 0;
       visual.root.position.set(agent.x, CURB_HEIGHT, agent.z);
       visual.root.rotation.y = agent.yaw;
       visual.root.visible = true;
-      visual.motion.update(dt, distance);
+      visual.motion.update(dt, distance, {
+        running,
+        talking: this.ambient?.isChatting(agent.id),
+      });
     }
   }
 
-  private createResidentVisual(agent: SmartPedestrianAgent): ResidentVisual | null {
-    const allowed = this.residentTemplates.filter((template) => agent.activity !== "walking" || (template.clips.walk && template.clips.idle));
-    const matching = allowed.filter((template) => template.vendor === (agent.activity === "vendor"));
+  private releaseResidentVisual(visual: ResidentVisual): void {
+    const { mixer } = visual.motion;
+    mixer.stopAllAction();
+    mixer.uncacheRoot(mixer.getRoot());
+    visual.root.traverse(node => {
+      // SkeletonUtils gives each visual its own skeleton/bone texture. Geometry
+      // and materials are shared with the loaded template and are not disposed here.
+      if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
+    });
+    visual.root.removeFromParent();
+  }
+
+  private createResidentVisual(agent: SmartPedestrianAgent, humano: HumanoTemplate | null,
+    egyptian: ReturnType<CityEgyptianPreview["forResident"]>): ResidentVisual | null {
+    const vendor = agent.activity === "vendor";
+    const allowed = this.residentTemplates.filter((template) => vendor || (template.clips.walk && template.clips.idle));
+    const matching = allowed.filter((template) => template.vendor === vendor);
     const pool = matching.length ? matching : allowed;
     if (!pool.length) return null;
     const seed = this.seeds.get(agent.id) ?? hash(agent.id);
     const template = pool[seed % pool.length];
-    const model = cloneSkinned(template.scene);
+    const model = cloneSkinned(egyptian?.scene ?? humano?.scene ?? template.scene);
+    if (humano?.idle) {
+      const sample = new THREE.AnimationMixer(model);
+      sample.clipAction(humano.idle).play();
+      sample.update(0);
+    }
     const bounds = new THREE.Box3().setFromObject(model, true);
     const size = bounds.getSize(new THREE.Vector3());
     const targetHeight = template.vendor ? 1.55 : 1.58 + ((seed >>> 5) % 5) * 0.04;
@@ -623,20 +698,24 @@ export class CityPedestrianPopulation {
 
     const root = new THREE.Group();
     root.name = `city-real-npc-${agent.id}`;
-    root.userData.asset = template.key;
+    root.userData.asset = egyptian ? EGYPTIAN_PREVIEW_FILE : humano?.scene.name ?? template.key;
     root.position.set(agent.x, CURB_HEIGHT, agent.z);
     root.rotation.y = agent.yaw;
-    if (wearsCitySunglasses(template.key)) this.sunglasses?.fit(model);
+    if (!egyptian && !humano && wearsCitySunglasses(template.key)) this.sunglasses?.fit(model);
     root.add(model);
     this.root.add(root);
 
     const mixer = new THREE.AnimationMixer(model);
     return {
       root,
+      humano,
       motion: new CityResidentMotion(
-        mixer, template.clips.walk, template.clips.idle,
-        Math.max(0.25, template.clips.walkSpeedAt(targetHeight)),
+        mixer, egyptian?.walk ?? (humano ? humano.walk : template.clips.walk),
+        egyptian?.idle ?? (humano ? humano.idle : template.clips.idle),
+        egyptian ? 0.317 * targetHeight : Math.max(0.25, template.clips.walkSpeedAt(targetHeight)),
         (seed % 97) / 97,
+        egyptian ? {} : humano ? { talk: humano.talk }
+          : { jog: template.clips.jog, talk: template.clips.talk ?? makeResidentNodClip(model) },
       ),
     };
   }

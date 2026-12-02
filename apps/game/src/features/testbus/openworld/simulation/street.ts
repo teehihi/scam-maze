@@ -14,6 +14,7 @@ import { type SaigonTrafficManager } from '../traffic';
 import * as T from 'three';
 import { CURB_HEIGHT, rect, ROUTE_BOARD, STOP_SIGN, type Point, type Solid } from './boarding';
 import { ROUTE } from './transit';
+import { BUS_SHELTER_ROOF } from './busShelterRoof';
 import { BENCH_LOCAL_Z, BENCH_X } from './benchSeats';
 import { asset, batch, box, contact, contactMaterial, granular, label, lamp, material, mesh, orb, plane, polygon, random, rod, rounded, textLabel, tube, write } from './scene-kit';
 
@@ -84,7 +85,7 @@ function stopEnvironment(parent: T.Group, solids: Solid[], stopZ: number, destin
   const bench = material(0xabb6b8, 0.42, 0.65);
   const light = lamp(0xe9ebcb, 1.0);
   const glass = new T.MeshPhysicalMaterial({ color: 0x729c98, metalness: 0.23, roughness: 0.14, transparent: true, opacity: 0.23, side: T.DoubleSide, depthWrite: false, clearcoat: 0.7, envMapIntensity: 1.15 });
-  const centre = 1.12;
+  const centre = BUS_SHELTER_ROOF.centerZ;
   const ends = [-2.39, -0.59, 1.12, 2.84, 4.63];
   for (const z of ends) {
     box(g, [3.99, 1.43, z], [0.10, 2.54, 0.10], steel);
@@ -103,10 +104,12 @@ function stopEnvironment(parent: T.Group, solids: Solid[], stopZ: number, destin
   box(g, [4.09, 2.627, centre], [0.09, 0.13, 7.78], rim);
   // Barrel-vaulted canopy from the Drive stop, fitted to the existing posts and boarding bay.
   const arc=(u:number)=>2.84-.21*u+.52*Math.sin(Math.PI*u);
-  for(let j=0;j<12;j++){const u=j/12,v=(j+1)/12,dx=2.69/12,dy=arc(v)-arc(u);
-    box(g,[1.47+(u+v)*1.345,(arc(u)+arc(v))*.5,centre],[Math.hypot(dx,dy)+.008,.044,7.78],roof).rotation.z=Math.atan2(dy,dx);
-    if(j%3===0)box(g,[1.47+u*2.69,arc(u)-.04,centre],[.047,.066,7.78],nickel);}
-  for(const z of ends){const pts:[number,number,number][]=Array.from({length:9},(_,j)=>[1.47+j*2.69/8,arc(j/8)-.055,z]);tube(g,pts,.042,rim,12);}
+  const { x0, x1, depth } = BUS_SHELTER_ROOF;
+  const roofWidth = x1 - x0;
+  for(let j=0;j<12;j++){const u=j/12,v=(j+1)/12,dx=roofWidth/12,dy=arc(v)-arc(u);
+    box(g,[x0+(u+v)*roofWidth*.5,(arc(u)+arc(v))*.5,centre],[Math.hypot(dx,dy)+.008,.044,depth],roof).rotation.z=Math.atan2(dy,dx);
+    if(j%3===0)box(g,[x0+u*roofWidth,arc(u)-.04,centre],[.047,.066,depth],nickel);}
+  for(const z of ends){const pts:[number,number,number][]=Array.from({length:9},(_,j)=>[x0+j*roofWidth/8,arc(j/8)-.055,z]);tube(g,pts,.042,rim,12);}
   for (const z of [0.27, 1.98]) {
     const panel = plane(g, [3.994, 1.43, z], [1.63, 1.93], glass, X_ANGLE);
     panel.renderOrder = 2;

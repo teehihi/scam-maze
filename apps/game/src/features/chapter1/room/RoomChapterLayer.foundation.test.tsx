@@ -215,7 +215,9 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     const current = () => within(screen.getByTestId("task-tracker")).getByTestId("task-current").textContent;
     expect(screen.queryByTestId("task-others")).toBeNull();
     expect(current()).toBe("Type two sentences of your thesis");
-    expect(screen.getByTestId("device-arrival-slot").className).toContain("top-1/2");
+    const rail = screen.getByTestId("chapter-notification-rail");
+    expect(rail.className).toContain("right-");
+    expect(within(rail).getByTestId("device-arrival-slot")).toBeTruthy();
     fireEvent.click(screen.getByTestId("dismiss-arrival"));
     expect(screen.queryByTestId("device-arrival-slot")).toBeNull();
     expect(rig.store().getState().events.some(({ action }) => action.type === "OPEN_DEVICE_ITEM")).toBe(false);
@@ -236,6 +238,7 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     act(() => rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 10 }));
     act(() => rig.bridge.onProp("laptop", "inspect-ready"));
     expect(screen.getByTestId("objective-tracker-slot").style.visibility).toBe("visible");
+    expect(screen.getByTestId("task-tracker").getAttribute("data-compact")).toBe("true");
     expect(screen.getByTestId("desktop-icon-device-mail").getAttribute("data-task-target")).toBeNull();
     expect(screen.getByTestId("desktop-icon-thesis").getAttribute("data-task-target")).toBe("true");
     // The surrounding HUD supplies the one visible clock.
@@ -285,7 +288,10 @@ describe("RoomChapterLayer with LAST SUBMISSION routing", () => {
     act(() => rig.bridge.onProp("laptop", "inspect-ready"));
     fireEvent.click(screen.getByTestId("desktop-icon-thesis"));
     fireEvent.click(screen.getByTestId("thesis-draft-start"));
-    const input = screen.getByTestId("writing-input") as HTMLTextAreaElement;
+    const thesis = screen.getByTestId("thesis-window");
+    expect(within(thesis).getByTestId("writing-mode")).toBeTruthy();
+    expect(screen.queryByTestId("thesis-draft-start")).toBeNull();
+    const input = within(thesis).getByTestId("writing-input") as HTMLTextAreaElement;
     fireEvent.input(input, { target: { value: "a" } });
     const progress = screen.getByTestId("writing-progress").textContent;
     fireEvent.keyDown(input, { code: "KeyP", key: "p" });

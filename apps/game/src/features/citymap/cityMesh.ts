@@ -94,6 +94,8 @@ export interface CityMesh {
   canopies: Part[];
   /** Chi tiết dán lên mặt tiền: cửa cuốn, biển hiệu, mái hiên, ban công. Không vân, màu phẳng. */
   details: Part[];
+  /** Ground projections of physically rendered walk-under fabric awnings. */
+  pedestrianAwnings: CityRect[];
   /** Bồn nước inox trên mái — hình trụ. */
   drums: Part[];
   /** Cột đèn đường — hình trụ mảnh, dùng chung một lưới instanced. */
@@ -290,6 +292,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   const trunks: Part[] = [];
   const canopies: Part[] = [];
   const details: Part[] = [];
+  const pedestrianAwnings: CityRect[] = [];
   const litFrontages: Part[] = [];
   const lampEmitters: CityMesh["lampEmitters"] = [];
   const facadePanels: CityMesh["facadePanels"] = [];
@@ -1004,9 +1007,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const centreT = (k + 0.5) / pieces;
           // Mái hiên bạt vươn 1,5 m ra hè: che nắng và tạo bóng đổ trên vỉa hè — đúng ảnh tham chiếu.
           const off = wallPlane + outDir * 0.72;
-          push(details, alongX
+          const awning = alongX
             ? { x: b.x0 + 0.25 + faceLen * centreT, y: 3.25, z: off, sx: segLen, sy: 0.09, sz: 1.5, color: aw }
-            : { x: off, y: 3.25, z: b.z0 + 0.25 + faceLen * centreT, sx: 1.5, sy: 0.09, sz: segLen, color: aw });
+            : { x: off, y: 3.25, z: b.z0 + 0.25 + faceLen * centreT, sx: 1.5, sy: 0.09, sz: segLen, color: aw };
+          if (push(details, awning)) pedestrianAwnings.push({
+            x0: awning.x - awning.sx / 2, x1: awning.x + awning.sx / 2,
+            z0: awning.z - awning.sz / 2, z1: awning.z + awning.sz / 2,
+          });
         }
       }
       // biển dọc trước cửa: mảng màu bão hoà, đúng chất phố buôn bán
@@ -1846,7 +1853,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, retailBays, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, pedestrianAwnings, litFrontages, facadePanels, corridorFrontage, retailBays, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,

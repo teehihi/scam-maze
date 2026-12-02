@@ -6,6 +6,7 @@ import { Engine, type UIState } from "./game/engine";
 import type { RoomOptions, RoomStoryPort } from "./game/outside";
 import { waitForRoomEntry } from "./game/roomEntryTimeout";
 import { setTranslator } from "./game/strings";
+import "./roomChrome.css";
 
 interface RoomV2PageProps {
   settings: GameSettings;
@@ -154,7 +155,7 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
   const keyClass = "rounded border border-white/40 px-1.5 py-0.5 text-[11px]";
 
   return (
-    <div className="fixed inset-0 select-none overflow-hidden bg-black text-stone-100">
+    <div className="fixed inset-0 select-none overflow-hidden bg-black text-stone-100" data-room-embedded={embedded || undefined}>
       <div ref={mountRef} className="absolute inset-0" />
 
       {!embedded && (
@@ -198,7 +199,7 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
       </div>
 
       {ui.inspecting && !ui.ended && (
-        <div className="pointer-events-none absolute bottom-8 right-8 flex flex-col items-end gap-1.5 text-[13px] text-white/75" style={SHADOW}>
+        <div data-room-control-guide="" className={`pointer-events-none absolute right-8 flex flex-col items-end gap-1.5 text-[13px] text-white/75 ${embedded ? "bottom-20" : "bottom-8"}`} style={SHADOW}>
           {ui.inspecting.title && <div className="mb-1 text-[11px] uppercase tracking-[0.25em] text-white/45">{ui.inspecting.title}</div>}
           {ui.inspecting.actions.map((action) => (
             <div key={action.key} className="flex items-center gap-2">
@@ -210,7 +211,7 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
       )}
 
       {ui.seated && ui.started && !ui.inspecting && !ui.ended && (
-        <div className="pointer-events-none absolute bottom-8 right-8 flex flex-col items-end gap-1.5 text-[13px] text-white/75" style={SHADOW}>
+        <div data-room-control-guide="" className={`pointer-events-none absolute right-8 flex flex-col items-end gap-1.5 text-[13px] text-white/75 ${embedded ? "bottom-20" : "bottom-8"}`} style={SHADOW}>
           <div className="mb-1 text-[11px] uppercase tracking-[0.25em] text-white/45">{t("roomv2.seated.title")}</div>
           <div className="flex items-center gap-2">
             {t("roomv2.seated.stand")}
