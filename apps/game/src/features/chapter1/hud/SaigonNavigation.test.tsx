@@ -29,7 +29,8 @@ describe("Saigon map waypoint",()=>{
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.keyDown(window,{code:"KeyM"});
     expect(screen.getByRole("dialog",{name:"Bản đồ Sài Gòn"})).toBeTruthy();
-    expect(screen.getByRole("heading",{name:"Đường 3/2"})).toBeTruthy();
+    expect(screen.queryByRole("heading",{name:"Đường 3/2"})).toBeNull();
+    expect(screen.queryByText("Vị trí hiện tại")).toBeNull();
     expect(screen.getByTestId("street-labels").textContent).toContain("Đường 3/2");
     fireEvent.change(screen.getByRole("slider"),{target:{value:"1"}});
     expect(screen.queryByTestId("street-labels")).toBeNull();
@@ -69,7 +70,7 @@ describe("Saigon map waypoint",()=>{
     render(<StreetMap/>);
     fireEvent.keyDown(window,{code:"KeyM"});
     expect(screen.getByRole("dialog",{name:"Saigon map"})).toBeTruthy();
-    expect(screen.getByRole("heading",{name:"Đường 3/2"})).toBeTruthy();
+    expect(screen.getByTestId("street-labels").textContent).toContain("Đường 3/2");
     fireEvent.change(screen.getByRole("slider",{name:"Map zoom"}),{target:{value:"2"}});
     expect(screen.queryByRole("button",{name:/Uncle Long/})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"Route to VinFast"}));

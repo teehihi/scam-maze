@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Building2, LocateFixed, MapPin, Minus, Plus, X } from "lucide-react";
+import { Building2, MapPinOff, LocateFixed, MapPin, Minus, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BRAND, CINE } from "../theme";
 import type { CSSProperties, Dispatch, PointerEvent, SetStateAction } from "react";
 import type { SaigonRadarData } from "./SaigonMinimap";
 import fuelIcon from "./assets/saigon-fuel-pump.webp";
 import "./saigonNavigation.css";
+import { MAP_INK, roofInk } from "./saigonMapPalette";
 import { MINIMAP_LAYERS } from "./saigonMinimapMap";
 import { findSaigonRoute, mapStreetName, mapStreetLabels, NAV_PLACES, type NavPoint, type SaigonRoute } from "./saigonRoutePlanner";
 
@@ -61,12 +62,11 @@ export function useSaigonNavigation(radar: SaigonRadarData | null, enabled: bool
   return {open:open&&enabled,close:()=>setOpen(false),destination,select,clear,route};
 }
 
-const colors={park:"#29403e",water:"#243a52",island:"#3b5049",sidewalk:"#383647",road:"#504e60",building:"#2f2c3d"};
 const theme={
   "--map-bg":BRAND.graphite,"--map-panel":CINE.color.panelRgb,
   "--map-border":CINE.color.borderStrong,"--map-text":CINE.color.text,
   "--map-muted":CINE.color.textMuted,"--map-accent":CINE.color.accentText,
-  "--map-selected":CINE.color.selectedBg,
+  "--map-selected":CINE.color.selectedBg, "--map-ground":MAP_INK.ground, "--map-ground-light":MAP_INK.groundLight,
 } as CSSProperties;
 const marker=(n:number)=>n.toFixed(1);
 const MAX_ZOOM=8;
@@ -88,8 +88,16 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
   const drag=useRef<{id:number;x:number;y:number;anchor:NavPoint;scale:number;moved:boolean}|null>(null);
   const layers=useMemo(()=>{
     const view=radar.map?.neighborhood(cx,cz,Math.max(width,height)*.55);
-    return MINIMAP_LAYERS.map(layer=>({layer,d:[...(view?.[layer]??[])].map(poly=>
-      poly.length>2?"M"+poly.map(([x,z])=>marker(x)+","+marker(z)).join("L")+"Z":"").join("")}));
+    return MINIMAP_LAYERS.flatMap(layer=>{
+      const paths=new Map<string,string>();
+      for(const poly of view?.[layer]??[]) {
+        if(poly.length<3)continue;
+        const fill=layer==="building"?roofInk(poly[0][0],poly[0][1]):MAP_INK[layer];
+        const path="M"+poly.map(([x,z])=>marker(x)+","+marker(z)).join("L")+"Z";
+        paths.set(fill,(paths.get(fill)??"")+path);
+      }
+      return [...paths].map(([fill,d])=>({layer,fill,d}));
+    });
   },[radar.map,cx,cz,width,height]);
   useEffect(()=>{
     closeRef.current?.focus();
@@ -126,10 +134,10 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     return()=>el.removeEventListener("wheel",wheel);
   },[zoom,size.height,x0,z0,w,h,width,height]);
   const graph=radar.map?.graph;
-  const street=useMemo(()=>radar.map?.findRenderedStreet?.(p)??mapStreetName(graph,p),[radar.map,graph,p.x,p.z]);
   const labels=useMemo(()=>zoom<LABEL_ZOOM ? [] : mapStreetLabels(graph,{x0,z0,x1:x0+w,z1:z0+h},scale),
     [graph,graph?.edges.size,zoom,x0,z0,w,h,scale]);
   const pin=nav.route?.destination??nav.destination?.point;
+  const routePoints=nav.route?.points.map(a=>a.x+","+a.z).join(" ");
   const places:readonly {key:PlaceKey|"quest";point:NavPoint;marker?:NavPoint;label:string}[]=[
     ...NAV_PLACES.filter(place=>place.key!=="fuel"||radar.map?.frame).map(place=>({...place,label:t(`map.${place.key}`)})),
     ...(radar.questPin ? [{key:"quest" as const,point:radar.questPin,label:radar.questPin.label}] : []),
@@ -171,9 +179,13 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     <svg ref={mapRef} aria-label={t("map.canvas")}
       viewBox={[x0,z0,w,h].join(" ")} className="saigon-map__canvas"
       onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={()=>{drag.current=null;}}>
-      {layers.map(({layer,d})=><path key={layer} d={d} fill={colors[layer]} />)}
-      {nav.route && <polyline points={nav.route.points.map(a=>a.x+","+a.z).join(" ")} fill="none" stroke={BRAND.lavender}
-        strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+      {layers.map(({layer,fill,d})=><path key={layer+fill} d={d} fill={fill}
+        stroke={layer==="building"?MAP_INK.roofEdge:undefined} strokeWidth=".48" strokeLinejoin="round" />)}
+      {routePoints && <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
+        {[{color:BRAND.graphite,width:5.5},{color:BRAND.lavender,width:3.5}].map(({color,width})=>
+          <polyline key={color} points={routePoints}
+            stroke={color} strokeWidth={width} vectorEffect="non-scaling-stroke" />)}
+      </g>}
       {labels.length>0 && <g data-testid="street-labels" className="saigon-map__street-labels" fontSize={12*scale}>
         {labels.map(({name,x,z,angle})=><text key={name} x={x} y={z} transform={`rotate(${angle} ${x} ${z})`}
           textAnchor="middle" dominantBaseline="central" strokeWidth={3.5*scale}>{name}</text>)}
@@ -209,6 +221,9 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
       </g>
     </svg>
     <div className="saigon-map__actions">
+      {nav.destination && <button type="button" className="saigon-map__icon-button" aria-label={t("map.clear")} title={t("map.clear")} onClick={nav.clear}>
+        <MapPinOff size={18} aria-hidden="true"/>
+      </button>}
       <button type="button" className="saigon-map__icon-button" aria-label={t("map.recenter")} title={t("map.recenter")} onClick={recenter}>
         <LocateFixed size={18} aria-hidden="true"/>
       </button>
@@ -222,16 +237,9 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
         min={1} max={MAX_ZOOM} step={.1} value={zoom} onChange={e=>setZoom(Number(e.currentTarget.value))} />
       <Minus size={14} aria-hidden="true"/>
     </div>
-    <footer className="saigon-map__location">
-      <span className="saigon-map__region"><span aria-hidden="true" />{t("map.region")}</span>
-      <h2>{street??t("map.offStreet")}</h2>
-      <p aria-live="polite">{nav.destination ? nav.route
-        ? t("map.distance",{place:placeLabel,distance:Math.round(nav.route.meters)})
-        : t("map.unreachable") : t("map.currentPosition")}</p>
-      {nav.destination && <button type="button" aria-label={t("map.clear")} title={t("map.clear")} className="saigon-map__clear" onClick={nav.clear}>
-        <X size={12} aria-hidden="true"/>
-      </button>}
-    </footer>
     <span className="saigon-map__hint">{t("map.dropHint")}</span>
+    <span className={nav.destination?"saigon-map__route-status":"sr-only"} aria-live="polite">{nav.destination ? nav.route
+      ? t("map.distance",{place:placeLabel,distance:Math.round(nav.route.meters)})
+      : t("map.unreachable") : ""}</span>
   </section>;
 }
