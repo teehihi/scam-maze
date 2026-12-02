@@ -1,3 +1,4 @@
+import { waitForRoomBackgroundTurn } from "./roomBackgroundTurn";
 /**
  * Chapter 1 host for the Saigon open world and its city expansion around Room 6.07.
  *
@@ -37,6 +38,8 @@ export interface OutsideWorldHooks {
   dogEncounterHost?: DogEncounterHost;
   timeline?: ChapterTimeline;
   resumePose?: PlacedPlayerPose;
+  /** New Game and indoor Continue only; outdoor restores still require a complete street. */
+  roomFirst?: boolean;
   signal?: AbortSignal;
   cubBridge?: RoomStoryBridge;
   /** Bus 06 events from the route controller, for the chapter store. */
@@ -53,16 +56,6 @@ export interface OutsideWorldHandle {
   dispose(): void;
   selectStoryReply?(index: number): void;
   closeStoryDialogue?(): void;
-}
-
-/** The door stays locked while the chapter runs; `?opendoor` (testing) opens it from the start. */
-export function doorForcedOpen(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return new URLSearchParams(window.location.search).has("opendoor");
-  } catch {
-    return false;
-  }
 }
 
 let checkpointFurniture: Promise<void> | undefined;
@@ -89,6 +82,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   const container = room.renderer.domElement.parentElement;
   if (!container) return null;
   let world: OpenWorldEngine;
+  const roomFirst = hooks.roomFirst === true && !hooks.resumePose;
   let radarMap: SaigonMinimapMap | undefined;
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
   let ride: ReturnType<typeof installChapterBusRide> = null;
@@ -106,6 +100,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       loadNativeStreet(), loadCheckpointFurniture(),
     ]);
     ({ checkpointStreetFeet, restoreStreetFeet } = checkpoint);
+    if (room.disposed || hooks.signal?.aborted) return null;
+    if (roomFirst && !await waitForRoomBackgroundTurn(room, hooks.signal)) return null;
     if (room.disposed || hooks.signal?.aborted) return null;
     world = new World(container, (snap) => {
       const canFastForwardRide = snap.onBus && ride?.canFastForward() === true;
@@ -127,6 +123,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     }, {
       renderer: room.renderer,
       viewTarget: room.cityRT,
+      roomFirst,
       clockHours: () => (room.storyClockSeconds === null ? null : (room.storyClockSeconds + (hooks.timeline?.readFractionSeconds() ?? 0)) / 3600),
       onDoor: () => room.toggleOutsideDoor(),
       onThunder: (intensity) => room.outsideThunder(intensity),
@@ -189,10 +186,16 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   if (hooks.signal?.aborted) relayLayoutAbort();
   else hooks.signal?.addEventListener("abort", relayLayoutAbort, { once: true });
   const cityLayoutSignal = cityLayoutAbort.signal;
+  // Keep the wet glass neutral until the final skyline/sky is stable and has drawn.
+  // The canonical boarding house and base street remain the fallback if expansion fails.
+  let windowFrameAtSettle: number | undefined;
+  const settleWindow = () => { windowFrameAtSettle = world.windowFrameId; };
   let citySeconds = 0;
   let ambientPending = true;
   const startVisibleLife = () => {
-    if (!city || !ambientPending || room.isEntryCovered) return;
+    if (room.isEntryCovered || (roomFirst && !room.outdoors) || (hooks.timeline && !hooks.timeline.isRunning())) return;
+    if (roomFirst) world.districts?.startOptionalLife?.();
+    if (!city || !ambientPending) return;
     ambientPending = false;
     city.startAmbientLife();
   };
@@ -257,6 +260,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     setSfxVolume: (volume) => world.setStreetSfxVolume(volume),
     setDucked: (on) => ambience?.setDucked(on),
     backdrop: () => world.backdrop,
+    windowFrame: () => windowFrameAtSettle !== undefined && world.windowFrameId > windowFrameAtSettle
+      ? world.windowFrameId : null,
     exposure: () => 1.26 + 0.16 * world.atmosphere.state.nightFactor,
     rainAmount: () => world.atmosphere.state.rainIntensity,
     daylight: () => 1 - world.atmosphere.state.nightFactor,
@@ -283,9 +288,12 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady);
       }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
+      finally { settleWindow(); }
     };
     if (hooks.resumePose) attachCity(); // Restore only once both the terrain and its colliders exist.
-    else if (typeof window.requestIdleCallback === "function") {
+    else if (roomFirst) {
+      if (await waitForRoomBackgroundTurn(room, cityLayoutSignal)) attachCity();
+    } else if (typeof window.requestIdleCallback === "function") {
       const id = window.requestIdleCallback(attachCity, { timeout: 1500 });
       cancelCityMount = () => window.cancelIdleCallback(id);
     } else {
@@ -293,7 +301,10 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       cancelCityMount = () => window.clearTimeout(id);
     }
   }).catch((error: unknown) => {
-    if (!disposed && !cityLayoutSignal.aborted) console.error("Saigon expansion failed to load, keeping the original street:", error);
+    if (!disposed && !cityLayoutSignal.aborted) {
+      console.error("Saigon expansion failed to load, keeping the original street:", error);
+      settleWindow();
+    }
   }).finally(() => hooks.signal?.removeEventListener("abort", relayLayoutAbort));
   if (hooks.resumePose) {
     await cityReady;

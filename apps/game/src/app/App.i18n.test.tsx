@@ -24,7 +24,15 @@ vi.mock("../features/loading/MenuStartupLoading", () => ({ MenuStartupLoading: (
 vi.mock("../features/loading/ChapterLoadingFlow", () => ({ ChapterLoadingFlow: () => null }));
 vi.mock("../features/testmove", () => ({ TestMovePage: () => null }));
 vi.mock("../features/ueh", () => ({ UEHPage: () => null }));
-vi.mock("../features/hue", () => ({ HuePage: () => null }));
+vi.mock("../features/hue", async () => {
+  const { useTranslation } = await import("react-i18next");
+  return {
+    HuePage: () => {
+      const { t } = useTranslation("worlds");
+      return <div data-testid="hue-page">{t("hue.backToMenu")}</div>;
+    },
+  };
+});
 
 import { App } from "./App";
 
@@ -230,4 +238,20 @@ describe("App language", () => {
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(screen.getByRole("navigation", { name: "Game Main Menu", hidden: true })).toBeTruthy();
   });
+});
+
+it("keeps the map dictionary off the menu and resolves it before the first direct map render", async () => {
+  expect(i18n.getResource("en", "worlds", "hue")).toBeUndefined();
+  expect(i18n.getResource("vi", "worlds", "hue")).toBeUndefined();
+
+  window.history.replaceState(null, "", "/hue");
+  storeSettings({ ...DEFAULT_SETTINGS, language: "vi" });
+  render(<App />);
+
+  const mounted = await screen.findByTestId("hue-page");
+  expect(mounted.textContent).toBe("Về Menu Chính");
+  act(() => applyLocale("en"));
+  expect(screen.getByTestId("hue-page")).toBe(mounted);
+  expect(mounted.textContent).toBe("Back to Main Menu");
+  expect(i18n.getResource("en", "worlds", "mientay")).toBeUndefined();
 });

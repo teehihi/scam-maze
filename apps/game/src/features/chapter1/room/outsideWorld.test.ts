@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { attachOutsideWorld, OutsideWorldHooks } from "./outsideWorld";
 let outsideWorld: typeof import("./outsideWorld");
 import { RoomStoryBridge } from "./roomStoryBridge";
+import { ChapterTimeline } from "../world/chapterTimeline";
 import { resolveStoryNpcDialogue } from "../../../game/narrative/chapter1/storyCast";
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
 import type { OpenWorldEngine, OpenWorldSnapshot } from "../../testbus/openworld/world/OpenWorldEngine";
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   disposeCity: vi.fn(),
   startAmbientLife: vi.fn(),
+  startOptionalLife: vi.fn(),
   disposeWorld: vi.fn(),
   stepView: vi.fn(),
   stepPlay: vi.fn(),
@@ -37,6 +39,9 @@ vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
   OpenWorldEngine: class {
     atmosphere = { state: { nightFactor: .4, rainIntensity: .1 } };
     backdrop = { texture: "street" };
+    windowFrameId = 0;
+    districts = { startOptionalLife: mocks.startOptionalLife };
+    traffic = { signals: { update: vi.fn() }, step: vi.fn() };
     storyNpcs = { getActiveDialogue: mocks.nativeDialogue };
     selectStoryReply = mocks.selectNativeReply;
     closeStoryDialogue = mocks.closeNativeDialogue;
@@ -62,6 +67,7 @@ const makeRoom = () => {
     storyClockSeconds: 21_600,
     outdoors: false,
     isEntryCovered: false,
+    streetPreparationBusy: false,
     setOutside: vi.fn((next: OutsideView | null) => { active = next; }),
     toggleOutsideDoor: vi.fn(),
     outsideThunder: vi.fn(),
@@ -141,6 +147,78 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.disposeCity).toHaveBeenCalledOnce();
     expect(mocks.disposeWorld).toHaveBeenCalledOnce();
     expect(mocks.disposeCity.mock.invocationCallOrder[0]).toBeLessThan(mocks.disposeWorld.mock.invocationCallOrder[0]);
+  });
+
+  it("prepares core and expansion on separate room-first turns, leaving ambient life for outdoors", async () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const fixture = makeRoom();
+      fixture.room.isEntryCovered = true;
+      const pending = fixture.attach({ onSnapshot: vi.fn(), roomFirst: true });
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(mocks.constructor).not.toHaveBeenCalled();
+      fixture.room.isEntryCovered = false;
+      await vi.advanceTimersByTimeAsync(100);
+      const host = (await pending)!;
+      expect(mocks.constructor.mock.calls[0][2]).toMatchObject({ roomFirst: true });
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(150);
+      expect(mocks.mount).toHaveBeenCalledOnce();
+
+      const pose = {
+        ...sampleLens, position: new Vector3(), quaternion: new Quaternion(),
+        yaw: 0, pitch: 0, door: 0, window: 0, backdrop: false,
+      };
+      fixture.view().stepView(.02, pose);
+      expect(mocks.startAmbientLife).not.toHaveBeenCalled();
+      expect(mocks.startOptionalLife).not.toHaveBeenCalled();
+      fixture.room.outdoors = true;
+      fixture.view().stepPlay(.02, { ...sampleLens, keys: new Set(), yaw: 0, pitch: 0, door: 1 });
+      expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
+      expect(mocks.startOptionalLife).toHaveBeenCalledOnce();
+      host.dispose();
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it("reveals the window only after the final exterior draws, without waiting to mount the room", async () => {
+    const fixture = makeRoom();
+    const timeline = new ChapterTimeline();
+    const host = (await fixture.attach({ onSnapshot: vi.fn(), timeline }))!;
+    expect(fixture.view().windowFrame?.()).toBeNull();
+    host.world.windowFrameId = 1;
+    expect(fixture.view().windowFrame?.()).toBeNull(); // Early base-street draw is not the final skyline.
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(fixture.view().windowFrame?.()).toBeNull(); // Mounted but target still holds the old draw.
+    host.world.windowFrameId = 2;
+    expect(fixture.view().windowFrame?.()).toBe(2);
+    const pose: Parameters<OutsideView["stepView"]>[1] = {
+      ...sampleLens, position: new Vector3(), quaternion: new Quaternion(),
+      yaw: 0, pitch: 0, door: 0, window: 0, backdrop: false,
+    };
+    fixture.view().stepView(.02, pose);
+    expect(mocks.stepView).toHaveBeenLastCalledWith(0, pose);
+    expect(mocks.startAmbientLife).not.toHaveBeenCalled();
+    timeline.setRunning(true);
+    fixture.view().stepView(.02, pose);
+    expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
+    host.dispose();
+  });
+
+  it("reveals the canonical base street rather than the prototype when expansion fails", async () => {
+    const fixture = makeRoom();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.mount.mockImplementationOnce(() => { throw new Error("Offline map tile"); });
+    const host = (await fixture.attach({ onSnapshot: vi.fn() }))!;
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+    expect(fixture.view().windowFrame?.()).toBeNull();
+    host.world.windowFrameId++;
+    expect(fixture.view().windowFrame?.()).toBe(1);
+    host.dispose();
   });
 
   it("publishes the loaded expansion map by reference in Chapter 1 street snapshots", async () => {

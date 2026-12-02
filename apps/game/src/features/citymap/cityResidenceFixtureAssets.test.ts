@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as T from "three";
 import { readFileSync } from "node:fs";
-import { entryFixtureDimensions,createResidenceFixtureAssets,splitResidenceLift } from "./cityResidenceFixtureAssets";
+import { entryFixtureDimensions,createResidenceFixtureAssets,splitResidenceLift,LIFT_APPEARANCE_TIMEOUT_MS } from "./cityResidenceFixtureAssets";
 
 const loadAsync=vi.hoisted(()=>vi.fn());
 vi.mock("three/addons/loaders/GLTFLoader.js",()=>({GLTFLoader:class {
@@ -55,6 +55,39 @@ describe("owner-supplied residence fixtures",()=>{
     }
     return group;
   }
+  it("commits to the fallback after a stalled native asset and never swaps it under the rider",async()=>{
+    const root=stageTree(),car=new T.Group(),oldCab=box("legacyCab");
+    root.add(car);car.add(oldCab);oldCab.visible=false;
+    const publish:Array<()=>void>=[];
+    loadAsync.mockReset().mockImplementation(async()=>({scene:originalKit()}));
+    const fixtures=createResidenceFixtureAssets(root,(_scene,swap)=>publish.push(swap));
+    const clock=vi.spyOn(performance,"now").mockReturnValue(1000);
+    const skin=fixtures.elevator(car,oldCab,false,()=>true,()=>undefined);
+    expect(skin.isSettled(true)).toBe(false);
+    expect(oldCab.visible).toBe(false);
+    await flush();
+    clock.mockReturnValue(1000+LIFT_APPEARANCE_TIMEOUT_MS);
+    expect(skin.isSettled(true)).toBe(true);
+    expect(oldCab.visible).toBe(true);
+    publish.forEach(fn=>fn());await flush();
+    expect(skin.isReady()).toBe(false);
+    expect(oldCab.visible).toBe(true);
+    expect(car.getObjectByName("residence-authored-elevator-cabin")).toBeUndefined();
+    fixtures.dispose();
+  });
+  it("opens with the original fallback when the native kit is not usable",async()=>{
+    loadAsync.mockReset().mockImplementation(async()=>template(box("not-the-cab")));
+    const root=stageTree(),car=new T.Group(),oldCab=box("legacyCab");
+    root.add(car);car.add(oldCab);oldCab.visible=false;
+    const fixtures=createResidenceFixtureAssets(root);
+    const skin=fixtures.elevator(car,oldCab,false,()=>true,()=>undefined);
+    expect(skin.isSettled(true)).toBe(false);
+    await flush();
+    expect(skin.isSettled(true)).toBe(true);
+    expect(skin.isReady()).toBe(false);
+    expect(oldCab.visible).toBe(true);
+    fixtures.dispose();
+  });
   it("keeps original cab furniture, both door pairs, and calls separate with no procedural mix",async()=>{
     const source=originalKit();
     loadAsync.mockReset().mockImplementation(async()=>({scene:source}));

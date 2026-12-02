@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { applyLocale } from "../i18n";
+import { loadPreviewWorldLocales, PREVIEW_WORLD_AREAS } from "../i18n/previewWorldLocales";
 import type { GameLocale } from "@scammaze/shared-types";
 import { HueHUD } from "./hue/components/HueHUD";
 import { HUE_PLACE_NAMES } from "./hue/placeNames";
@@ -14,6 +15,8 @@ import { UEHOverlay, UEH_TRACK_TITLES } from "./ueh/UEHOverlay";
 
 // The overlay and HUD components are plain DOM: they import no 3D canvas and no audio, so no
 // mocks are needed. The setup file resets the locale to "en" after each test.
+
+beforeAll(async () => { await Promise.all(PREVIEW_WORLD_AREAS.map(loadPreviewWorldLocales)); });
 
 const noop = () => {};
 

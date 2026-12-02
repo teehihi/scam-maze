@@ -22,12 +22,13 @@ const loading: LocaleShape<typeof en> = {
     ready: "Sẵn sàng",
   },
   newGameEyebrow: "Câu chuyện mới",
-  newGameTitle: "Trở lại con phố của bạn",
-  newGameSubtitle: "Khu phố đang thức dậy.",
+  newGameTitle: "Về phòng của Alex",
+  newGameSubtitle: "Đang chuẩn bị phòng của Alex.",
   continueEyebrow: "Trò chơi đã lưu",
   continueTitle: "Tiếp tục",
   continueSubtitle: "Tiếp tục từ chỗ bạn đã dừng lại.",
   resumeScene: {
+    room: "Đang chuẩn bị phòng",
     prepare: "Đang mở điểm lưu",
     roomFiles: "Đang tải phòng",
     firstFrame: "Đang chuẩn bị khung hình đầu tiên",
@@ -41,26 +42,6 @@ const loading: LocaleShape<typeof en> = {
   estimatedPercent: "Khoảng {{percent}}",
   slowNotice: "Việc tải đang lâu hơn bình thường. Bạn có thể tiếp tục chờ hoặc tải lại trang.",
   fileCount_other: "{{completed}} / {{total}} tệp",
-  prologueStreet: {
-    world: "Dựng con phố và những ngôi nhà",
-    life: "Đánh thức hàng xóm",
-    optimize: "Dọn dẹp con hẻm",
-    props: "Đẩy xe bánh mì ra",
-    hands: "Chuẩn bị đi dạo",
-    shaders: "Chuẩn bị ánh sáng",
-    warmup: "Sắp xong rồi",
-  },
-  prologueHome: {
-    eyebrow: "Trên đường về nhà",
-    title: "Về phòng của bạn",
-    subtitle: "Mưa vẫn đang rơi.",
-    stage: {
-      room: "Mở cửa vào nhà",
-      hands: "Làm ấm đôi tay",
-      build: "Bật đèn trong phòng",
-      ready: "Về đến nhà",
-    },
-  },
   errors: {
     "invalid-chapter": {
       title: "Không tìm thấy chương",

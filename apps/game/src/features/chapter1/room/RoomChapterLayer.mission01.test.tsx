@@ -77,7 +77,7 @@ describe("Mission 01 in the phone", () => {
     expect(screen.getByTestId("task-objective").textContent).toBe("Finish the draft by Wednesday, 06:00, and confirm you can sign in to submit by Friday, 17:00.");
     act(() => void rig.store().dispatch({ type: "ADVANCE_TIME", minutes: 10 }));
     expect(screen.getByTestId("event-arrival-notice").textContent).toContain("Graduation Clearance — Action Required");
-    expect(screen.getByTestId("task-current").textContent).toBe("Read the new email about your submission account");
+    expect(screen.getByTestId("task-current").textContent).toBe("Type two sentences of your thesis");
     const phone = openPhone(rig);
     expect(within(phone).getByTestId("phone-app-mail").textContent).toContain("4 unread");
     expect(within(phone).queryByTestId("phone-app-calendar")?.textContent).not.toMatch(/unread/);
@@ -179,7 +179,7 @@ describe("Mission 01 in the phone", () => {
     // The mission moved to its "verified" path. The email is still unread, so the tracker asks for it before the draft.
     expect(state.world.missions["m01.missing-access"].path).toBe("verified");
     expect(screen.getByTestId("task-objective").textContent).toBe("Portal access is confirmed. Finish the draft by Wednesday, 06:00; submit by Friday, 17:00.");
-    expect(screen.getByTestId("task-current").textContent).toBe("Read the new email about your submission account");
+    expect(screen.getByTestId("task-current").textContent).toBe("Type two sentences of your thesis");
   }, 40_000);
 
   it("way C: the draft remains available from the laptop without checking the suspicious mail", () => {
@@ -192,7 +192,7 @@ describe("Mission 01 in the phone", () => {
     expect(rig.store().getState().resources.cash).toBe(2_500_000);
   });
 
-  it("only applies the authored work time once, automatically, and shows it after putting the laptop away", () => {
+  it("keeps the HUD visible and applies the authored draft time once", () => {
     vi.useFakeTimers();
     try {
       const rig = mountLayer(false, true);
@@ -201,7 +201,7 @@ describe("Mission 01 in the phone", () => {
       fireEvent.click(screen.getByTestId("thesis-draft-start"));
       expect(rig.bridge.doorLocked()).toBe(true);
       expect(screen.queryByTestId("desktop-clock")).toBeNull();
-      expect(screen.queryByTestId("resource-time")).toBeNull();
+      expect(screen.getByTestId("resource-time")).toBeTruthy();
       const before = rig.store().getState().resources.timeMinutes;
       act(() => vi.advanceTimersByTime(25_000));
       expect(rig.store().getState().resources.timeMinutes).toBe(before);
@@ -216,7 +216,7 @@ describe("Mission 01 in the phone", () => {
       expect(screen.getByTestId("writing-thesis-progress").textContent).toBe("67%");
       expect(screen.queryByTestId("writing-commit")).toBeNull();
       expect(screen.queryByTestId("writing-time-cut")).toBeNull();
-      expect(screen.queryByTestId("resource-time")).toBeNull();
+      expect(screen.getByTestId("resource-time")).toBeTruthy();
       fireEvent.click(screen.getByTestId("writing-finish"));
       expect(screen.queryByTestId("writing-mode")).toBeNull();
       expect(rig.bridge.commands?.closeInspect).toHaveBeenCalledOnce();

@@ -99,6 +99,25 @@ describe("Minh's independent interview call", () => {
     expect(screen.queryByTestId("incoming-call-notice")).toBeNull();
   });
 
+  it("rings over the laptop and raises the answer screen with plain P while typing", () => {
+    const rig = mountLayer();
+    act(() => rig.bridge.onProp("laptop", "inspect-ready"));
+    fireEvent.click(screen.getByTestId("desktop-icon-thesis"));
+    fireEvent.click(screen.getByTestId("thesis-draft-start"));
+    deliverFirstMail(rig.store());
+    wait(INCOMING_RING_DELAY_MS);
+    const editor = screen.getByTestId("writing-input");
+    expect(rig.ring).toHaveBeenLastCalledWith(true);
+    fireEvent.keyDown(editor, { key: "p", code: "KeyP" });
+    const phone = screen.getByTestId("held-phone");
+    expect(within(phone).getByTestId("incoming-call-name").textContent).toBe("Minh");
+    expect(screen.getByTestId("thesis-window")).toBeTruthy();
+    expect(screen.getByTestId("objective-tracker-slot").style.visibility).toBe("visible");
+    fireEvent.click(within(phone).getByTestId("incoming-call-accept"));
+    expect(rig.ring).toHaveBeenLastCalledWith(false);
+    expect(rig.bridge.commands?.closeInspect).not.toHaveBeenCalled();
+  });
+
   it("declining leaves Minh's SMS and shows the two opening tasks to choose from", () => {
     const rig = mountLayer();
     deliverFirstMail(rig.store());
@@ -123,7 +142,7 @@ describe("Minh's independent interview call", () => {
     fireEvent.keyDown(window, { key: "t", code: "KeyT" });
     fireEvent.click(within(screen.getByTestId("task-list")).getByTestId("task-mission-pick-m01.missing-access"));
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.getByTestId("task-current").textContent).toBe("Read the new email about your submission account");
+    expect(screen.getByTestId("task-current").textContent).toBe("Type two sentences of your thesis");
   });
 
   it("routes a real outdoor dialogue selection through the same session and updates both task rows", () => {

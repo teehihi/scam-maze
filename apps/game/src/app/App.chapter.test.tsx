@@ -88,16 +88,6 @@ vi.mock("../features/citymap/SaigonEnginePage", () => ({
 }));
 vi.mock("../features/ueh", () => ({ UEHPage: () => null }));
 vi.mock("../features/hue", () => ({ HuePage: () => null }));
-vi.mock("../features/prologue", () => ({
-  ProloguePage: (props: { onBackToMenu: () => void }) => (
-    <div data-testid="prologue-page">
-      <button type="button" onClick={props.onBackToMenu}>
-        Stub prologue back
-      </button>
-    </div>
-  ),
-}));
-
 vi.mock("../features/loading/ChapterLoadingFlow", () => ({
   ChapterLoadingFlow: (props: {
     request: ChapterLoadRequest;
@@ -162,6 +152,7 @@ function continueButton(): HTMLButtonElement {
 function startNewGameAndEnterChapter() {
   fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
   expect(screen.getByTestId("chapter-loading")).toBeTruthy();
+  expect(screen.getByTestId("menu-canvas")).toBeTruthy(); // Cancel can still restore this menu.
   expect(harness.loadingRequest).toEqual({ kind: "new-game", chapterId: "chapter-1" });
   fireEvent.click(screen.getByRole("button", { name: "Stub enter chapter" }));
 }
@@ -169,7 +160,7 @@ function startNewGameAndEnterChapter() {
 beforeEach(() => {
   window.localStorage.clear();
   harness.resumeCheckpointControls.mockClear();
-  // These tests cover the street chapter itself; the prologue has its own test below.
+  // Keep old bookmarked URLs compatible with the direct room entry.
   window.history.replaceState(null, "", "/?skip-prologue");
   harness.sessionChapterId = "chapter-1";
   harness.loadingRequest = null;
@@ -198,8 +189,8 @@ describe("App chapter routing", () => {
     expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
     expect(screen.queryByText("Gameplay for this chapter is still in development.")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Game Main Menu" })).toBeNull();
-    // The menu canvas stays mounted underneath.
-    expect(screen.getByTestId("menu-canvas")).toBeTruthy();
+    // The hidden menu must not retain a WebGL renderer for the entire chapter.
+    expect(screen.queryByTestId("menu-canvas")).toBeNull();
     // One stable bridge is shared by the engine page and the layer; the room is not in standby.
     expect(harness.roomProps).toMatchObject({ embedded: true, hasOverlay: true });
     expect(harness.roomProps?.story).toBeInstanceOf(RoomStoryBridge);
@@ -220,9 +211,8 @@ describe("App chapter routing", () => {
     expect(harness.loadingRequest).toEqual({ kind: "continue" });
     fireEvent.click(screen.getByRole("button", { name: "Stub enter chapter" }));
 
-    // A saved game never plays the prologue, even without ?skip-prologue.
+    // The saved game adopts the room even without the legacy query parameter.
     expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
-    expect(screen.queryByTestId("prologue-page")).toBeNull();
     expect(harness.layerProps?.session.origin).toBe("saved-game");
   });
 
@@ -307,7 +297,6 @@ describe("App chapter routing", () => {
     render(<App />);
     startNewGameAndEnterChapter();
     expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
-    expect(screen.queryByTestId("prologue-page")).toBeNull();
     expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
   });
 

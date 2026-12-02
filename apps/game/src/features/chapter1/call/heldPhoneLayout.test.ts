@@ -26,6 +26,16 @@ describe("heldPhoneLayout", () => {
     expect(at(0, true)).toBe(0);
   });
 
+  it("uses a smaller screen to the right of the desk without changing the free-roam layout", () => {
+    const view = { width: 1512, height: 850 };
+    const desk = heldPhoneLayout(view, true).screen;
+    const roaming = heldPhoneLayout(view).screen;
+    expect(desk.left).toBeGreaterThan(view.width * .7);
+    expect(desk.height).toBeLessThan(roaming.height);
+    expect(desk.left + desk.width).toBeLessThan(view.width);
+    expect(desk.top + desk.height).toBeCloseTo(view.height - HELD_BOTTOM_INSET);
+  });
+
   it("keeps the call layout on a narrow viewport", () => {
     const viewport = { width: 390, height: 800 };
     expect(heldPhoneLayout(viewport).screen).toEqual(computeCallLayout(viewport).screen);

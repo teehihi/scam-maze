@@ -119,3 +119,10 @@ test("ranked pass aggregates separate runtime, startup, and background, without 
   assert.equal(summary.startup[0].cpuExclusiveP95Ms.median,10);
   assert.equal(summary.background[0].pass,"reflection");
 });
+
+test("benchmarks explicit device quality without changing legacy defaults",()=>{
+  const low=parseOptions(["--quality=low","--scenarios=startup-cold"]);
+  assert.equal(low.quality,"low");
+  assert.equal(parseOptions(["--scenarios=startup-cold"]).quality,undefined);
+  assert.throws(()=>parseOptions(["--quality=ultra"]),/--quality=auto/);
+});

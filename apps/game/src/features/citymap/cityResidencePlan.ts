@@ -55,6 +55,7 @@ export class ResidenceLift {
   private openTime = 0;
 
   get destination():Level { return this.dest; }
+  get waitingForDestination():boolean { return this.mode === "travel" && this.t === 1; }
 
   request(level:Level, board:boolean): boolean {
     if (this.mode === "travel" || this.mode === "closing" || (board && (this.mode !== "open" || this.door < .95))) return false;
@@ -73,9 +74,10 @@ export class ResidenceLift {
     return true;
   }
 
-  step(dt:number, occupied:boolean, inThreshold=false) {
+  step(dt:number, occupied:boolean, inThreshold=false, destinationReady=true, cabinReady=true) {
     const d=Math.min(Math.max(dt,0),.1);
     if (this.mode==="opening") {
+      if(!cabinReady)return;
       this.door=Math.min(1,this.door+d*1.33);
       if (this.door>=1) { this.mode="open"; this.openTime=0; this.rider=false; }
     } else if (this.mode==="open") {
@@ -98,7 +100,7 @@ export class ResidenceLift {
       this.t=Math.min(1,this.t+d/this.duration);
       const eased=this.t*this.t*(3-2*this.t);
       this.y=this.fromY+(this.dest.y-this.fromY)*eased;
-      if (this.t===1) { this.floor=this.dest; this.y=this.dest.y; this.mode="opening"; }
+      if (this.t===1 && destinationReady) { this.floor=this.dest; this.y=this.dest.y; this.mode="opening"; }
     }
   }
 }

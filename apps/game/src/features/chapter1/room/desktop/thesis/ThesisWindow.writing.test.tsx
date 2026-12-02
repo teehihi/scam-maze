@@ -107,6 +107,19 @@ describe("ThesisWindow draft: type two sentences", () => {
     expect(screen.queryByTestId("thesis-work")).toBeNull();
   });
 
+  it("allows tired players to keep typing after the story draft, without rest or time-skip buttons", () => {
+    const writing = host();
+    render(<ThesisWindow {...props({ writing, tasks: [{ ...DRAFT, done: true, blocked: "done" }],
+      fatigue: { level: "exhausted", slowdownPercent: 50 }, rest: { napMinutes: 30, sleepMinutes: 480, onRest: vi.fn() },
+      singleDraft: true, allowWritingAfterDraft: true })} />);
+    expect(screen.queryByTestId("rest-panel")).toBeNull();
+    expect(screen.queryByTestId("thesis-work")).toBeNull();
+    const keepWriting = screen.getByTestId("thesis-writing-start") as HTMLButtonElement;
+    expect(keepWriting.disabled).toBe(false);
+    fireEvent.click(keepWriting);
+    expect(writing.setActive).toHaveBeenCalledWith(true);
+  });
+
   it("offers the draft as one task and opens Writing Mode for it, without the free writing button", () => {
     const writing = host();
     render(<ThesisWindow {...props({ tasks: [DRAFT], writing })} />);

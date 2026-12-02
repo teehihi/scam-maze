@@ -50,6 +50,7 @@ export type HudScaleOrigin =
   | "top right"
   | "bottom left"
   | "bottom right"
+  | "center right"
   | "top center"
   | "bottom center";
 

@@ -28,11 +28,12 @@ export interface SuiteView {
 export interface TowerView {
   group: T.Group;
   car: T.Group; carLeft: T.Group; carRight: T.Group;
-  interior: Map<number,InteriorView>; ensureLevel:(id:number)=>InteriorView; roofLamps: T.MeshStandardMaterial;
+  interior: Map<number,InteriorView>; ensureLevel:(id:number)=>InteriorView; prepareLevelSlice:(id:number)=>boolean; roofLamps: T.MeshStandardMaterial;
   elevatorText: (text: string)=>void;
   setCarDoor: (normalized:number)=>void;
   hasAuthoredLift: ()=>boolean;
   prepareElevatorAppearance: () => void;
+  elevatorAppearanceSettled: (boarding?:boolean) => boolean;
   updateNight:(night:number)=>void;
 }
 
@@ -1257,8 +1258,8 @@ export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:nu
   };
   const interior=new Map<number,InteriorView>();
   let currentFloor:string=RESIDENCE_LEVELS[0].label;
-  function ensureLevel(id:number):InteriorView{
-    const existing=interior.get(id);if(existing)return existing;
+  const pendingLevels = new Map<number, Generator<void, InteriorView>>();
+  function* buildLevel(id:number):Generator<void,InteriorView>{
     const level=RESIDENCE_LEVELS.find(a=>a.id===id);
     if(!level)throw new RangeError(`Unknown residence floor ${id}`);
     const floor=new T.Group();floor.name=`residence-floor-${level.id}`;floor.position.y=level.y;
@@ -1310,17 +1311,37 @@ export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:nu
       v.units=new Map();
       // One proximity lamp per floor handles active-unit illumination with no per-unit light count.
       const light=new T.PointLight("#ffd1a3",0,7,2);light.visible=false;floor.add(light);
-      for(const u of RESIDENCE_UNITS) v.units.set(u.id,mountSuite(floor,m,u,`${coordinate.id}${level.id}${u.id}`,light,plant,populate,fixtures));
+      // Pause between the landing and each unit. A cabin can ride four frames rather than
+      // synchronously generating an entire furnished storey in one update.
+      for(const u of RESIDENCE_UNITS) {
+        yield;
+        v.units.set(u.id,mountSuite(floor,m,u,`${coordinate.id}${level.id}${u.id}`,light,plant,populate,fixtures));
+      }
     }
-    interior.set(level.id,v);
     return v;
+  }
+  function prepareLevelSlice(id:number):boolean {
+    if(interior.has(id))return true;
+    let job=pendingLevels.get(id);
+    if(!job){job=buildLevel(id);pendingLevels.set(id,job);}
+    const next=job.next();
+    if(!next.done)return false;
+    pendingLevels.delete(id);
+    interior.set(id,next.value);
+    return true;
+  }
+  function ensureLevel(id:number):InteriorView {
+    // Preserve debug and save-resume paths that can place a player on a floor
+    // without any elevator journey in which to prepare it.
+    while (!prepareLevelSlice(id)) { /* finish this visible floor */ }
+    return interior.get(id)!;
   }
   ensureLevel(25);
   // The visible cab is physically translated; the player travels on its floor.
   const car=new T.Group();car.name="residence-elevator-cab";g.add(car);
   car.position.y=RESIDENCE_LEVELS[0].y;
   car.visible=false;
-  const fallback=new T.Group();fallback.name="residence-car-fallback";car.add(fallback);
+  const fallback=new T.Group();fallback.name="residence-car-fallback";fallback.visible=!fixtures;car.add(fallback);
   let {elevatorText}=mountLiftCab(fallback,m);
   const carLeft=makeLeaf(fallback,m,0,0,-.12,-1),carRight=makeLeaf(fallback,m,0,0,-.12,1);
   let skin:ReturnType<ResidenceFixtureAssets["elevator"]>|undefined;
@@ -1335,7 +1356,7 @@ export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:nu
     });
     skin.updateDoor(doorAmount);
   };
-  return {group:g,car,carLeft,carRight,interior,ensureLevel,roofLamps:m.glow,
+  return {group:g,car,carLeft,carRight,interior,ensureLevel,prepareLevelSlice,roofLamps:m.glow,
     elevatorText(text){currentFloor=text;elevatorText(text);},
     setCarDoor(open){
       doorAmount=open;
@@ -1343,6 +1364,10 @@ export function mountTower(parent:T.Object3D,coordinate:{id:string;x:number;z:nu
       skin?.updateDoor(open);
     },
     hasAuthoredLift:()=>skin?.isReady()??false,
+    elevatorAppearanceSettled: (boarding=false) => {
+      if(boarding)prepareElevatorAppearance();
+      return !fixtures||(skin?.isSettled(boarding)??false);
+    },
     prepareElevatorAppearance,updateNight};
 }
 

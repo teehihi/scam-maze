@@ -1,4 +1,7 @@
-import { allowedGeneratedProp, landingLevel, planCrossingLandings, type StreetCrossingGeometry } from "./cityRoadFurnitureClearance";
+import { addDistantFacadeLayer, withDistantFacadeData } from "./cityDistantFacades";
+import { buildCityRetailSurfaceGeometry } from "./cityRetailSurfaceGeometry";
+import type { StageCityAsset } from "./cityAssetReveal";
+import { boundsAt, GENERATED_TREE_CROWN_RADIUS_M, fitFurnitureFootprint, fitGeneratedPropModel, landingLevel, orientedFurnitureBounds, planCrossingLandings, planGeneratedProps, type StreetCrossingGeometry } from "./cityRoadFurnitureClearance";
 import { mountCityRiverView, SAIGON_RIVER_ID } from "./cityRiverView";
 import { RESIDENCE_GARAGE } from "./cityResidenceAmenitiesPlan";
 import { residenceRectOutsideHole } from "./cityResidencePlan";
@@ -8,6 +11,7 @@ import { insideVinfastLot, vinfastLotClear } from "./vinfastShowroomSite";
 import { PARK_TURF_CELL_METERS, parkTurfGeometry, parkTurfProfile, planParkTurf } from "./cityParkTurf";
 import { mountParkModels } from "./cityParkModels";
 import { buildQ10PocketPark, medianPlantings, Q10_POCKET_PARK } from "./cityPocketPark";
+import { AUTHORED_LOT_RESERVATIONS } from "./cityAuthoredSiteBounds";
 import { makeCityTowerSkin } from "./cityTowerSkin";
 import { FACADE_BAND_UV, type FacadeBandKind } from "./cityFacadeBands";
 import { placeStreetProps } from "../testbus/openworld/simulation/streetPropsGlb";
@@ -41,6 +45,14 @@ export const CITY_CHUNK_METERS = 320;
 export const CITY_DETAIL_CULL_METERS = 260;
 export const CITY_PROP_CULL_METERS = 180;
 
+/** Bounds and radius are in world meters. Squared comparison keeps the same
+ * culled footprint without an expensive hypot for each chunk on every frame. */
+export function cityChunkWithin(bounds: CityRect, x: number, z: number, radius: number): boolean {
+  const dx = Math.max(bounds.x0 - x, 0, x - bounds.x1);
+  const dz = Math.max(bounds.z0 - z, 0, z - bounds.z1);
+  return radius >= 0 && dx * dx + dz * dz <= radius * radius;
+}
+
 /** Low-end tree LOD keeps the broadleaf silhouette while cutting density, leaf cards and shadow work. */
 export function resolveCityTreeLod(software: boolean): { stride: number; leafCards: number; castTrunkShadow: boolean } {
   return software
@@ -70,6 +82,7 @@ export interface CityLayerOptions {
   /** The live traffic graph publishes its validated crossing shape, not a second list of coords. */
   prepareCrossings?: (surface: CitySurface) => readonly StreetCrossingGeometry[];
   onParkPropMounted?: (footprint: CityRect) => void;
+  stageAsset?: StageCityAsset;
 }
 
 export interface CityLayer {
@@ -84,6 +97,8 @@ export interface CityLayer {
   medianSolids: CityMesh["medianSolids"];
   /** Street-lamp pole bases are solid in the same collision pass as buildings and medians. */
   poleSolids: CityMesh["poleSolids"];
+  /** Non-collidable scenery is still kept out of later street-name sign placement. */
+  furniturePlacementBounds: readonly CityRect[];
   medianSegments: number;
   medianLengthM: number;
   /** Number of instanced batches after spatial chunking. */
@@ -112,22 +127,31 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const skipTree = (x:number,z:number) => vinfastSiteReady && insideVinfastLot(x,z);
   const validatedCrossings=opts.prepareCrossings?.(surface);
   const streetCrossingClearance=validatedCrossings?planCrossingLandings(validatedCrossings,surface):undefined;
-  const generatedProps=city.props.filter(p=>allowedGeneratedProp(p,surface,streetCrossingClearance));
-  const streetscape = buildCityStreetscape(city, surface, {crossings:streetCrossingClearance,props:generatedProps,protectedSolids:opts.protectedSolidRects});
+  const authoredFurnitureExclusions = [...AUTHORED_LOT_RESERVATIONS,
+    Q10_POCKET_PARK,...(city.apartmentClearance?[city.apartmentClearance.parcel]:[])];
+  const propProtection = [...(opts.protectedSolidRects??[]),...authoredFurnitureExclusions];
+  const generatedProps=planGeneratedProps(city,surface,{
+    crossings:streetCrossingClearance,protectedSolids:propProtection,
+  });
+  const streetscape = buildCityStreetscape(city, surface, {crossings:streetCrossingClearance,props:generatedProps,protectedSolids:propProtection});
   const meshData = opts.meshData ?? buildCityMesh(city, {
     surface,
     protectedSolidRects: opts.protectedSolidRects,
     streetCrossings:streetCrossingClearance,
     generatedProps,
+    furnitureExclusions:[...authoredFurnitureExclusions,...streetscape.solids,
+      ...streetscape.bins.map(bin=>bin.bounds),...streetscape.batterySites.map(site=>boundsAt(site.x,site.z,.95))],
   });
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
   const parkSolids: CityRect[] = [];
+  const furniturePlacementBounds: CityRect[] = [];
   let parkLampsMounted = false;
   const parkLampEmitters: THREE.MeshStandardMaterial[] = [];
   let parkContactMaterial: THREE.MeshBasicMaterial | null = null;
   let towerSkin: THREE.MeshStandardMaterial | null = null;
+  let retailSignLight: THREE.MeshLambertMaterial | undefined;
   let shophouseMaterial: THREE.MeshLambertMaterial | null = null;
   const nightFacadeMaterials: THREE.MeshStandardMaterial[] = [];
   const sxSurroundings={value:0};
@@ -137,16 +161,17 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   let sidewalkApronMaterial: THREE.MeshStandardMaterial | null = null;
   let litFrontageMaterial: THREE.MeshStandardMaterial | null = null;
   let lampPoolMaterial: THREE.MeshBasicMaterial | null = null;
-  const distanceCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number; hysteresis: number }> = [];
-  const shadowCull: Array<{ mesh: THREE.InstancedMesh; maxDistance: number }> = [];
+  const distanceCull: Array<{ mesh: THREE.InstancedMesh; bounds: CityRect; enter: number; leave: number }> = [];
+  const shadowCull: Array<{ mesh: THREE.InstancedMesh; bounds: CityRect; maxDistance: number }> = [];
   let chunks = 0;
   let furnitureModels = 0;
   const furnitureDraws: Array<{mesh:THREE.InstancedMesh;center:THREE.Vector3;radius:number}> = [];
   const renderedBinBounds: CityRect[] = [];
+  type ChunkMaterials = { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean; distantFacade?: boolean };
   const addCityChunks = (
     geometry: THREE.BufferGeometry,
     parts: Part[],
-    chunkOpts: { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean } = {},
+    chunkOpts: ChunkMaterials = {},
   ) => {
     const result = addChunked(root, geometry, parts, chunkMeters, chunkOpts);
     chunks += result.length;
@@ -156,34 +181,33 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
     geometry: THREE.BufferGeometry,
     parts: Part[],
     maxDistance: number,
-    chunkOpts: { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean } = {},
+    chunkOpts: ChunkMaterials = {},
     localChunk?: { meters: number; hysteresis: number },
   ) => {
     const result = localChunk
       ? addChunked(root, geometry, parts, localChunk.meters, chunkOpts)
       : addCityChunks(geometry, parts, chunkOpts);
     if (localChunk) chunks += result.length;
-    for (const mesh of result) distanceCull.push({ mesh, maxDistance, hysteresis: localChunk?.hysteresis ?? 24 });
+    const hysteresis = localChunk?.hysteresis ?? 24;
+    for (const mesh of result) {
+      const bounds = mesh.userData.cityChunk?.bounds as CityRect | undefined;
+      if (bounds) distanceCull.push({ mesh, bounds, enter: maxDistance - hysteresis, leave: maxDistance + hysteresis });
+    }
     return result;
   };
   const addShadowChunks = (
     geometry: THREE.BufferGeometry,
     parts: Part[],
     maxDistance: number,
-    chunkOpts: { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean } = {},
+    chunkOpts: ChunkMaterials = {},
   ) => {
     const result = addCityChunks(geometry, parts, { ...chunkOpts, castShadow: false });
-    for (const mesh of result) shadowCull.push({ mesh, maxDistance });
+    for (const mesh of result) {
+      const bounds = mesh.userData.cityChunk?.bounds as CityRect | undefined;
+      if (bounds) shadowCull.push({ mesh, bounds, maxDistance });
+    }
     return result;
   };
-  const distanceToChunk = (mesh: THREE.InstancedMesh, cameraX: number, cameraZ: number): number | null => {
-    const bounds = mesh.userData.cityChunk?.bounds as { x0: number; x1: number; z0: number; z1: number } | undefined;
-    if (!bounds) return null;
-    const dx = Math.max(bounds.x0 - cameraX, 0, cameraX - bounds.x1);
-    const dz = Math.max(bounds.z0 - cameraZ, 0, cameraZ - bounds.z1);
-    return Math.hypot(dx, dz);
-  };
-
   /**
    * NỀN ĐẤT. Không có tấm này thì giữa các tuyến phố là **hố**: mặt phố chỉ là những dải hẹp, còn
    * khoảng trống giữa chúng chỉ có trời. Ở `/testbus`, tấm nền 880 m của vòng chân trời giả từng
@@ -414,11 +438,14 @@ const addChunked = (
   geometry: THREE.BufferGeometry,
   parts: Part[],
   chunkMeters: number,
-  opts: { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean } = {},
+  opts: { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean; distantFacade?: boolean } = {},
 ) => {
   if (!parts.length) return [] as THREE.InstancedMesh[];
+  const create = (list: Part[]) => addInstanced(parent, opts.distantFacade
+    ? withDistantFacadeData(geometry,list)
+    : geometry,list,opts.materials);
   if (chunkMeters <= 0) {
-    const mesh = addInstanced(parent, geometry, parts, opts.materials);
+    const mesh = create(parts);
     if (!mesh) return [];
     mesh.castShadow = opts.castShadow ?? true;
     mesh.receiveShadow = opts.receiveShadow ?? true;
@@ -433,7 +460,7 @@ const addChunked = (
   }
   const out: THREE.InstancedMesh[] = [];
   for (const [key, list] of buckets) {
-    const mesh = addInstanced(parent, geometry, list, opts.materials);
+    const mesh = create(list);
     if (!mesh) continue;
     mesh.castShadow = opts.castShadow ?? true;
     mesh.receiveShadow = opts.receiveShadow ?? true;
@@ -524,6 +551,16 @@ const addChunked = (
       "painted_worn_brick",
     ];
     const facadeLoader = new THREE.TextureLoader();
+    // One resident atlas for both tiers. Delay the blend until it has decoded, so a slow
+    // response never paints uninitialised black windows over the fully usable wall mass.
+    const farFacadeReady = { value: 0 };
+    const shophouseAtlas = meshData.facadePanels.length
+      ? facadeLoader.load(`${import.meta.env.BASE_URL}assets/saigon/textures/q10-shophouses-albedo.webp`, () => { farFacadeReady.value = 1; })
+      : null;
+    if (shophouseAtlas) {
+      shophouseAtlas.colorSpace = THREE.SRGBColorSpace;
+      shophouseAtlas.anisotropy = SOFT_GL ? 1 : 4;
+    }
     const facadeMaps = (id: string, suffix: "map" | "normal" | "rough") => {
       const texture = facadeLoader.load(`/assets/testbus/ow/images/q1/${id}-${suffix}.webp`);
       texture.colorSpace = suffix === "map" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -547,6 +584,7 @@ const addChunked = (
         emissiveMap: map,
         emissiveIntensity: 0,
       }));
+      if(shophouseAtlas)addDistantFacadeLayer(material,shophouseAtlas,farFacadeReady);
       if(city.apartmentClearance)addSongXanhFacadeBounce(material,sxSurroundings);
       nightFacadeMaterials.push(material);
       return material;
@@ -565,7 +603,9 @@ const addChunked = (
     buckets.forEach((parts, i) => {
       if (!parts.length) return;
       const m = facadeMats[i];
-      addShadowChunks(facadeCube, parts, CITY_DETAIL_CULL_METERS + 80, { materials: [m, roofMat], receiveShadow: true });
+      addShadowChunks(facadeCube, parts, CITY_DETAIL_CULL_METERS + 80, {
+        materials: [m, roofMat], receiveShadow: true, distantFacade: Boolean(shophouseAtlas),
+      });
     });
     // The outlook from Sông Xanh uses shared scans, true geometric glazing and a low-cost
     // south backdrop. No collision, navigable streets or river geometry is added by the backdrop.
@@ -583,10 +623,8 @@ const addChunked = (
     addCityChunks(cube,meshData.southSkyline.trims,{materials:trimMat,castShadow:false});
     addCityChunks(cube,meshData.southSkyline.roofs,{materials:roofMat,castShadow:false});
     if(opts.reserveVinfastShowroom) mountSouthBackdrop(root,city,skylineConcrete,roofMat);
-    if (meshData.facadePanels.length) {
-      const atlas = facadeLoader.load("/assets/saigon/textures/q10-shophouses-albedo.webp");
-      atlas.colorSpace = THREE.SRGBColorSpace;
-      atlas.anisotropy = SOFT_GL ? 1 : 4;
+    if (shophouseAtlas) {
+      const atlas = shophouseAtlas;
       shophouseMaterial = new THREE.MeshLambertMaterial({
         map: atlas, emissiveMap: atlas, emissive: "#5d554b", emissiveIntensity: 0,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
@@ -611,6 +649,29 @@ const addChunked = (
           (1 - Math.floor(tile / 3) + 0.014 + (v0 + uv.getY(i) * (v1 - v0)) * 0.972) / 2);
         addDistanceChunks(geo, panels, 265, { materials: shophouseMaterial, receiveShadow: true });
       }
+    }
+    if (meshData.retailBays.length) {
+      // Fetch the one bounded atlas off the critical path. Publish it through the same
+      // GPU prep queue as other city assets; neutral backing panels work before upload.
+      new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/saigon/textures/q10-retail-frontages.webp`, (map) => {
+        if (!root.parent) { map.dispose(); return; }
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = SOFT_GL ? 1 : 4;
+        const material = new THREE.MeshLambertMaterial({ map, vertexColors:true, emissiveMap: map, emissive: "#a99b83", emissiveIntensity: .10 });
+        const geometry = buildCityRetailSurfaceGeometry(meshData.retailBays.flatMap((bay) => [bay.sign,bay.display]));
+        const signs = new THREE.Mesh(geometry, material);
+        signs.name = "q10-retail-signs";
+        signs.receiveShadow = true;
+        const dispose = () => { geometry.dispose(); material.dispose(); map.dispose(); };
+        const publish = () => {
+          if (root.parent) {
+            retailSignLight = material;
+            root.add(signs);
+          } else dispose();
+        };
+        if (opts.stageAsset) opts.stageAsset(signs, publish, dispose);
+        else publish();
+      });
     }
     // Shallow street-facing geometry shades the textured panels without multiplying materials.
     addDistanceChunks(cube, meshData.corridorFrontage, 160, {
@@ -954,7 +1015,13 @@ const addChunked = (
         if (skipTree(t.x,t.z)) continue;
         // Cây đường phố thật cao 7–11 m; khung xương mẫu cao 5,2 m nên scale suy từ chiều cao cũ.
         const scale = Math.min(2.1, Math.max(0.9, (t.sy + c.sy) / 5.2));
-        batch.addShadeTree(t.x, t.y, t.z, scale, treeLod.leafCards);
+        const crown=c.treeCrown;
+        const radius=GENERATED_TREE_CROWN_RADIUS_M*scale;
+        const plantedY=crown?(surface.onSurface(t.x,t.z,"sidewalk")?CURB_HEIGHT:ground.position.y):t.y;
+        furniturePlacementBounds.push(boundsAt(t.x,t.z,.24*scale));
+        batch.addShadeTree(t.x,plantedY,t.z,scale,treeLod.leafCards,crown?{
+          x:Math.min(1,crown.halfWidthX/radius),z:Math.min(1,crown.halfWidthZ/radius),
+        }:undefined);
         renderedTreeCount += 1;
       }
       const wind = { uTime: { value: 0 }, uWind: { value: 0.55 } };
@@ -1013,23 +1080,28 @@ const addChunked = (
     // Model-only streets: if a GLB is unavailable it is not represented by a cuboid.
     const modelled: WorldPropPlacement[] = [];
     const addSampledFurniture = (sourceKind: CityPropKind, propKind: PropKind, limit: number) => {
-      if (!hasProp(propKind)) return;
+      const size=propSize(propKind);
+      if (!size) return;
       const items = generatedProps.filter((p) => p.kind === sourceKind && !inRealWorld(p.x,p.z,2));
       const stride = Math.max(1,Math.ceil(items.length/limit));
       for(let i=0;i<items.length;i+=stride){
         const p=items[i];
-        modelled.push({ kind:propKind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot });
+        const scale=fitGeneratedPropModel(p,size);
+        const y=surface.onSurface(p.x,p.z,"sidewalk")?CURB_HEIGHT:ground.position.y;
+        if(scale!==null)modelled.push({kind:propKind,x:p.x,y,z:p.z,yaw:p.rot,scale});
       }
     };
     addSampledFurniture("stall","table-set",44);
     addSampledFurniture("bin","trash-bin",32);
-    if (hasProp("trash-bin")) {
+    const binSize=propSize("trash-bin");
+    const binScale=binSize?fitFurnitureFootprint(binSize,.54,.54,.78):null;
+    if (binScale!==null) {
       const bins = streetscape.bins.filter((bin)=>bin.x>130&&bin.x<285&&Math.abs(bin.z+76)<12);
       const near=new Set(bins);
       const rest=streetscape.bins.filter((bin)=>!near.has(bin));
       const stride=Math.max(1,Math.ceil(rest.length/44));
       for (const bin of [...bins,...rest.filter((_,i)=>i%stride===0)]) {
-        modelled.push({kind:"trash-bin",x:bin.x,y:CURB_HEIGHT,z:bin.z,yaw:bin.yaw,scale:.78});
+        modelled.push({kind:"trash-bin",x:bin.x,y:CURB_HEIGHT,z:bin.z,yaw:bin.yaw,scale:binScale});
         renderedBinBounds.push(bin.bounds);
       }
     }
@@ -1041,9 +1113,12 @@ const addChunked = (
       const other=spots.filter(p=>!nearSet.has(p));
       const stride=Math.max(1,Math.ceil(other.length/72));
       const chosen=[...near,...other.filter((_,i)=>i%stride===0)];
-      chosen.forEach(({x,z,yaw},i)=>modelled.push({
-        kind:safeParked[i%safeParked.length],x,z,y:CURB_HEIGHT,yaw:yaw+Math.PI/2,scale:.95,
-      }));
+      chosen.forEach(({x,z,yaw,halfWidth,halfLength},i)=>{
+        const kind=safeParked[i%safeParked.length];
+        const size=propSize(kind);
+        const scale=size?fitFurnitureFootprint(size,halfWidth*2,halfLength*2,.95):null;
+        if(scale!==null)modelled.push({kind,x,z,y:CURB_HEIGHT,yaw:yaw+Math.PI/2,scale});
+      });
       const props=generatedProps.filter(p=>p.kind==="moto"&&!inRealWorld(p.x,p.z,2));
       const step=Math.max(1,Math.ceil(props.length/38));
       for(let i=0;i<props.length;i+=step){
@@ -1051,14 +1126,18 @@ const addChunked = (
         const kind=safeParked[i%safeParked.length], size=propSize(kind);
         if(!size) continue;
         // Fit the real model inside the footprint already audited by CityGen.
-        const scale=Math.min(1,.8/Math.max(size.x,.01),1.9/Math.max(size.z,.01));
-        modelled.push({kind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot,scale});
+        const scale=fitGeneratedPropModel(p,size);
+        if(scale!==null)modelled.push({kind,x:p.x,y:CURB_HEIGHT,z:p.z,yaw:p.rot,scale});
       }
     }
     const furnitureRoot=new THREE.Group();
     furnitureRoot.name="saigon-model-furniture";
     root.add(furnitureRoot);
     furnitureModels=placeStreetFurniture(furnitureRoot,modelled);
+    for(const {kind,x,z,yaw=0,scale=1} of modelled){
+      const size=propSize(kind);
+      if(size)furniturePlacementBounds.push(orientedFurnitureBounds(x,z,yaw,size.x*scale,size.z*scale));
+    }
     for (const mesh of furnitureRoot.children) {
       if (!(mesh instanceof THREE.InstancedMesh)||!mesh.boundingSphere) continue;
       mesh.castShadow=false;
@@ -1140,6 +1219,7 @@ const addChunked = (
     root,
     surface,
     streetCrossingClearance,
+    furniturePlacementBounds,
     rejectedUtilitySites: meshData.rejectedUtilitySites,
     anchors: meshData.anchors,
     medianSolids: meshData.medianSolids,
@@ -1184,6 +1264,7 @@ const addChunked = (
       for (const material of nightFacadeMaterials) material.emissiveIntensity = lampLit * 0.34;
       if (towerSkin) towerSkin.emissiveIntensity = lampLit * 0.78;
       if (shophouseMaterial) shophouseMaterial.emissiveIntensity = lampLit * 0.32;
+      if (retailSignLight) retailSignLight.emissiveIntensity = 0.09 + lampLit * .41;
       if (cityRoadMaterial) {
         cityRoadMaterial.roughness = THREE.MathUtils.lerp(0.84, 0.14, wetness);
         cityRoadMaterial.metalness = THREE.MathUtils.lerp(0.06, 0.42, wetness);
@@ -1195,16 +1276,11 @@ const addChunked = (
       }
       if (litFrontageMaterial) litFrontageMaterial.emissiveIntensity = lampLit * 0.84;
       if (lampPoolMaterial) lampPoolMaterial.opacity = lampLit * (0.62 + wetness * 0.16);
-      for (const { mesh, maxDistance, hysteresis } of distanceCull) {
-        const distance = distanceToChunk(mesh, cameraX, cameraZ);
-        if (distance === null) continue;
-        const threshold = maxDistance + (mesh.visible ? hysteresis : -hysteresis);
-        mesh.visible = distance <= threshold;
+      for (const { mesh, bounds, enter, leave } of distanceCull) {
+        mesh.visible = cityChunkWithin(bounds, cameraX, cameraZ, mesh.visible ? leave : enter);
       }
-      for (const { mesh, maxDistance } of shadowCull) {
-        const distance = distanceToChunk(mesh, cameraX, cameraZ);
-        if (distance === null) continue;
-        mesh.castShadow = distance <= maxDistance;
+      for (const { mesh, bounds, maxDistance } of shadowCull) {
+        mesh.castShadow = cityChunkWithin(bounds, cameraX, cameraZ, maxDistance);
       }
     },
     vinfastSiteReady,

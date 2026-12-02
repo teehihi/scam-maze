@@ -59,6 +59,8 @@ export interface OutsideView {
   setSfxVolume?(volume: number): void;
   /** Keeps the recorded street bed underneath Chapter 1 foreground audio. */
   setDucked?(on: boolean): void;
+  /** Identifier of a canonical rendered window frame, or null while the district prepares. */
+  windowFrame?(): number | null;
   /** What the last step drew, or null. */
   backdrop(): { color: THREE.Texture; depth: THREE.DepthTexture; scale?: THREE.Vector2 } | null;
   /** Exposure the outside is meant to be seen at (the room's tone mapping applies on top). */
@@ -215,7 +217,8 @@ export class Engine implements RoomStoryCommands {
   finalPass!: ShaderPass;
   cityRT: THREE.WebGLRenderTarget;
   apt!: Apartment;
-  city!: ReturnType<typeof buildCity>;
+  city?: ReturnType<typeof buildCity>;
+  private windowFrameFloor = -1;
   audio: AudioEngine;
   pmrem: THREE.PMREMGenerator;
   envScene = new THREE.Scene();
@@ -255,6 +258,7 @@ export class Engine implements RoomStoryCommands {
   private checkpointPose: SavedPlayerPose | null = null;
   private checkpointRestorePending = false;
   private entryCovered = false;
+  private lastStreetPreparationInput = -Infinity;
   private checkpointPointerPending = false;
   private readonly checkpointFrameWaiters = new Set<() => void>();
 
@@ -446,9 +450,11 @@ export class Engine implements RoomStoryCommands {
     try {
       this.glassMats.forEach((m) => m.uniforms.uRes.value.set(canvas.width, canvas.height));
       this.camera.layers.set(1);
-      r.setRenderTarget(this.cityRT);
-      r.render(this.scene, this.camera);
-      r.setRenderTarget(null);
+      if (this.city) {
+        r.setRenderTarget(this.cityRT);
+        r.render(this.scene, this.camera);
+        r.setRenderTarget(null);
+      }
       this.camera.layers.set(0);
       this.camera.layers.enable(1);
       r.shadowMap.needsUpdate = true;
@@ -577,6 +583,12 @@ export class Engine implements RoomStoryCommands {
 
   get isEntryCovered(): boolean { return this.entryCovered; }
 
+  get streetPreparationBusy(): boolean {
+    return performance.now() - this.lastStreetPreparationInput < 220 ||
+      this.keys.has("KeyW") || this.keys.has("KeyA") || this.keys.has("KeyS") || this.keys.has("KeyD") ||
+      this.keys.has("ArrowUp") || this.keys.has("ArrowDown") || this.keys.has("ArrowLeft") || this.keys.has("ArrowRight");
+  }
+
   /** Resolve only when the world and composite renderer have drawn the restored standing camera. */
   waitForCheckpointFrame(signal?: AbortSignal): Promise<void> {
     if (this.disposed || signal?.aborted) return Promise.resolve();
@@ -601,7 +613,7 @@ export class Engine implements RoomStoryCommands {
     return true;
   }
 
-  /** Plugs a live outside world into the window (replaces the built-in city). */
+  /** Plugs in the same live street seen through the window and accessible through the front door. */
   setOutside(view: OutsideView | null) {
     if (!view && this.outdoors && this.opts.story) this.getCheckpointPose();
     this.outside = view;
@@ -609,7 +621,9 @@ export class Engine implements RoomStoryCommands {
     view?.setSfxVolume?.(this.sfxVolume);
     view?.setDucked?.(this.foregroundVoice);
     this.audio.onMutedChange = (muted) => this.outside?.setMuted?.(muted);
-    this.city.group.visible = view === null;
+    if (this.city) this.city.group.visible = view === null;
+    this.windowFrameFloor = -1;
+    if (this.opts.story) for (const m of this.glassMats) m.uniforms.uExteriorMix.value = 0;
     // The dark hall stub only exists for the entrance shot; the real corridor replaces it.
     for (const o of this.apt.hallStub) o.visible = view === null;
     // The doorway in the entrance wall opens only onto a real corridor.
@@ -719,10 +733,12 @@ export class Engine implements RoomStoryCommands {
 
   /* =================== BUILD =================== */
   build() {
-    this.city = buildCity(this.scene);
+    // The standalone showroom keeps its cinematic miniature. Chapter 1 uses only the actual street.
+    if (!this.opts.story) this.city = buildCity(this.scene);
     this.apt = buildApartment(this.scene, (panes) => {
       panes.forEach((p) => {
         const m = createRainGlass(this.cityRT.texture, new THREE.Vector2((p.geometry as THREE.PlaneGeometry).parameters.width, (p.geometry as THREE.PlaneGeometry).parameters.height), p.userData.seed);
+        if (this.opts.story) m.uniforms.uExteriorMix.value = 0;
         p.material = m;
         this.glassMats.push(m);
       });
@@ -894,6 +910,7 @@ export class Engine implements RoomStoryCommands {
     if (Math.abs(e.movementX) > MAX_MOUSE_STEP || Math.abs(e.movementY) > MAX_MOUSE_STEP) return;
     const s = 0.0021;
     if (this.seat === 'sitting' || this.seat === 'standing') return;
+    if (!this.outdoors && (e.movementX || e.movementY)) this.lastStreetPreparationInput = performance.now();
     if (this.inspect) {
       this.lookOffset.x = THREE.MathUtils.clamp(this.lookOffset.x - e.movementX * s * 0.5, -0.22, 0.22);
       this.lookOffset.y = THREE.MathUtils.clamp(this.lookOffset.y - e.movementY * s * 0.5, -0.16, 0.16);
@@ -916,6 +933,7 @@ export class Engine implements RoomStoryCommands {
     }
     this.keys.add(e.code);
     if (!this.ui.started) return;
+    if (!this.outdoors && !e.repeat) this.lastStreetPreparationInput = performance.now();
     if (this.checkpointPointerPending && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
         /^(Key[WASD]|Arrow(?:Up|Down|Left|Right))$/.test(e.code)) this.lock();
     if (this.outdoors) {
@@ -958,6 +976,10 @@ export class Engine implements RoomStoryCommands {
     this.composer.setSize(w, h);
     if (this.screenWatch) this.readScreenOffset();
     const pr = this.renderer.getPixelRatio();
+    if (this.opts.story) {
+      this.windowFrameFloor = this.outside?.windowFrame?.() ?? -1;
+      for (const m of this.glassMats) m.uniforms.uExteriorMix.value = 0;
+    }
     this.cityRT.setSize(Math.floor(w * pr * 0.5), Math.floor(h * pr * 0.5));
   };
 
@@ -1245,7 +1267,7 @@ export class Engine implements RoomStoryCommands {
     if (this.extRinging === on) return;
     this.extRinging = on;
     this.vibeClock = 0;
-    if (on) this.audio.ring(true); else this.stopVibe();
+    if (on) this.audio.ring(true, this.outdoors); else this.stopVibe();
   }
 
   /** Time of day from a story host (seconds), or null for the room's own clock. */
@@ -2002,7 +2024,7 @@ export class Engine implements RoomStoryCommands {
     this.updateStory(rawDt);
     this.updateLights(dt);
     this.updateDevices(dt);
-    this.city.update(this.t, dt);
+    this.city?.update(this.t, dt);
     if (this.envDirty) this.updateEnv();
 
     // fade in
@@ -2045,6 +2067,13 @@ export class Engine implements RoomStoryCommands {
         const windowInView = window > 0.01 || this.outsidePortal(false, true) !== false;
         const portal = this.outsidePortal(this.outDoorT > 0.01, window > 0.01);
         out.stepView(dt, { ...this.lensForOutside(), position: cam.position, quaternion: cam.quaternion, yaw: this.yaw, pitch: this.pitch, door: this.outDoorT, window, backdrop: portal !== false, portal: portal || null, windowInView });
+        const frame = out.windowFrame?.();
+        if (this.opts.story && frame != null && frame > this.windowFrameFloor) {
+          for (const m of this.glassMats) {
+            const mix = m.uniforms.uExteriorMix;
+            mix.value = Math.min(1, mix.value + dt / 0.65);
+          }
+        }
       }
       const bd = out.backdrop();
       const quad = this.backdropQuad;
@@ -2058,7 +2087,7 @@ export class Engine implements RoomStoryCommands {
           u.uGain.value = (out.exposure?.() ?? 1.3) / Math.max(0.05, r.toneMappingExposure);
         }
       }
-    } else {
+    } else if (this.city) {
       this.camera.layers.set(1);
       r.setRenderTarget(this.cityRT);
       r.render(this.scene, this.camera);

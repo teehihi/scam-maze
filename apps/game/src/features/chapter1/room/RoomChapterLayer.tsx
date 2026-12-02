@@ -129,7 +129,7 @@ import {
   type RoomPresentation,
 } from "./roomPresentation";
 import { RoomCallLayer } from "./RoomCallLayer";
-import { doorForcedOpen } from "./outsideWorld";
+import { doorForcedOpen } from "./chapterDoorDebug";
 import { RoomCareNotice } from "./RoomCareNotice";
 import { roomCareKey, selectRoomCare } from "./roomCare";
 import { RoomEndingLayer } from "./RoomEndingLayer";
@@ -1018,6 +1018,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const ringable = useChapterState(store, ringableSelector);
   const free = engineReady && !introOpen && overlays.length === 0 && inspecting === null && !blocking;
   const [writingActive, setWritingActive] = useState(false);
+  const laptopOpen = isOpen(overlays, "laptop");
   // The writing scene represents one in-fiction work session. Its clock advances only when the
   // two typed sentences auto-complete, not again in the background as the player types.
   // Real play time counts in calls and device apps, but not in menus or during intro/ending.
@@ -1151,7 +1152,11 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const incoming = useIncomingCall({
     store, scenario,
     enabled: taskMode && engineReady && !introOpen && !callOpen && !clockPaused,
-    allowStart: firstMailArrived && overlays.length === 0 && inspecting === null,
+    allowStart: firstMailArrived && (
+      (overlays.length === 0 && inspecting === null) ||
+      (overlays[0]?.kind === "laptop" && (overlays.length === 1 ||
+        (overlays.length === 2 && overlays[1].kind === "phone")))
+    ),
   });
   const incomingCaller = incoming.callerId === null ? null : (phoneDevice.apps.contacts.find((item) => item.id === incoming.callerId) ?? null);
   const incomingRinging = incoming.phase === "ringing" && incomingCaller !== null;
@@ -1242,10 +1247,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   };
   // The draft deadline is the mission's own deadline from the scenario, read from the same core clock.
   const draftDeadlineMinutesLeft = openMissions.find((mission) => mission.id === "m01.missing-access")?.minutesLeft ?? undefined;
-  // Unread mail, chats, listings and job offers while the desk is open: shown as a chip, never opened.
-  const thesisDistractions = (["mail", "messages", "housing", "jobs"] as const)
-    .filter((app) => laptopDevice.unread[app] > 0)
-    .map((app) => ({ key: app, appId: app === "messages" ? "device-mail" : `device-${app}`, label: text(`device.apps.${app}`), count: laptopDevice.unread[app] }));
+
 
   useEffect(() => {
     if (!free || ringable === null) return;
@@ -1288,8 +1290,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const toggleTasks = useCallback(() => {
     if (introOpenRef.current || store.getState().status !== "playing") return;
     const stack = overlaysRef.current;
-    if (stack.length === 0) {
-      if (openOverlay({ kind: "tasks" })) setTasksSeen(new Set(openMissions.map((mission) => mission.id)));
+    if (stack.length === 0 || (stack.length === 1 && stack[0].kind === "laptop")) {
+      if (openOverlay({ kind: "tasks" }, { stack: stack.length > 0 })) setTasksSeen(new Set(openMissions.map((mission) => mission.id)));
     } else if (top(stack)?.kind === "tasks") closeTop();
   }, [closeTop, openMissions, openOverlay, store]);
   useEffect(() => {
@@ -1318,6 +1320,17 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         togglePhone();
       }
     };
+    const onDeskPhoneKey = (event: KeyboardEvent) => {
+      if (event.repeat || !phoneCarried || event.code !== "KeyP" ||
+          event.ctrlKey || event.metaKey || event.shiftKey || !isOpen(overlaysRef.current, "laptop")) return;
+      // Normally P remains a letter in text inputs. An incoming call may take that key
+      // until the phone is raised; it never intercepts typing into the raised phone.
+      const ringingOverDesk = incomingRinging && !isOpen(overlaysRef.current, "phone") && isTypingTarget(event.target);
+      if (!event.altKey && !ringingOverDesk) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      togglePhone();
+    };
     const onTab = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || overlaysRef.current.length === 0) return;
       // The laptop overlay traps Tab by itself.
@@ -1326,14 +1339,16 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       if (dialog) trapTabKey(dialog, event);
     };
     window.addEventListener("keydown", onEscape, true);
+    window.addEventListener("keydown", onDeskPhoneKey, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keydown", onTab);
     return () => {
       window.removeEventListener("keydown", onEscape, true);
+      window.removeEventListener("keydown", onDeskPhoneKey, true);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onTab);
     };
-  }, [canClose, closeTop, phoneCarried, togglePhone, toggleTasks]);
+  }, [canClose, closeTop, incomingRinging, phoneCarried, togglePhone, toggleTasks]);
 
   // Focus returns to the element that opened the overlay when it closes (Requirement 22.1).
   const previousOverlaysRef = useRef<OverlayStack>(EMPTY_OVERLAYS);
@@ -1344,6 +1359,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     if (!closed || isOpen(overlays, closed.kind)) return;
     const opener = openersRef.current.get(closed.kind) ?? null;
     openersRef.current.delete(closed.kind);
+    // The editor is portaled outside the projection; it restores focus when suspension ends.
+    if (writingActive && top(overlays)?.kind === "laptop") return;
     const dialog = topDialog(overlayLayerRef.current);
     if (dialog) {
       if (opener?.isConnected && dialog.contains(opener)) opener.focus({ preventScroll: true });
@@ -1351,7 +1368,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     } else if (opener?.isConnected) {
       opener.focus({ preventScroll: true });
     }
-  }, [overlays]);
+  }, [overlays, writingActive]);
 
   // --- HUD state ----------------------------------------------------------------------------
   const activeObjectivesSelector = useCallback((state: ChapterState) => selectActiveObjectives(state, scenario), [scenario]);
@@ -1378,12 +1395,12 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     inspecting,
   });
   const callFocused = uiMode === "call" || uiMode === "decision";
-  // The laptop is a focused desktop surface: suppress the room HUD while it is open, and let
-  // LaptopDesktop provide its own clock and controls. The carried phone remains a separate overlay.
-  const hudWithPhone = taskMode && !callFocused && overlays.length === 1 && overlays[0].kind === "phone";
+  const focusedOverlay = top(overlays)?.kind;
+  const hudWithDesk = taskMode && laptopOpen && !callFocused && (focusedOverlay === "laptop" || focusedOverlay === "phone");
+  const hudWithPhone = taskMode && !callFocused && overlays.length === 1 && focusedOverlay === "phone";
   const careInInspect = roomCare !== null && overlays.length === 0 && !callFocused &&
     (inspecting === "fridge" || inspecting === "bed");
-  const trackerHidden = !hudWithPhone && (callFocused || (uiMode === "investigation" && !careInInspect) || overlays.length > 0);
+  const trackerHidden = !hudWithPhone && !hudWithDesk && (callFocused || (uiMode === "investigation" && !careInInspect) || overlays.length > 0);
 
   const { toast, notice, announcements, completed, dismissToast, dismissNotice } = useHudNotices(store);
   // Open missions show the objective of their current path next to the authored objectives.
@@ -1402,6 +1419,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const desktopUiRef = useRef<DesktopState | undefined>(undefined);
   const handleDesktopState = useCallback((next: DesktopState) => {
     desktopUiRef.current = next;
+    // Switching apps leaves the editor, but the draft belongs to the chapter, not the desktop window.
+    if (next.activeId !== "thesis") setWritingActive(false);
   }, []);
   const registerLaptopEscape = useCallback((handler: (() => boolean) | null) => {
     laptopEscapeRef.current = handler;
@@ -1418,6 +1437,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const keyVolume = settings.soundEnabled ? 1 : 0;
   const writingHost: ThesisWritingHost = {
     active: writingActive,
+    suspended: laptopOpen && focusedOverlay !== "laptop",
     setActive: setWritingActive,
     completedSessions: completedWorkSessions,
     draft: writingDraftRef.current,
@@ -1504,10 +1524,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           {...thesisProps}
           onWork={(minutes) => store.dispatch({ type: "WORK_ON_THESIS", minutes }).accepted}
           singleDraft
+          allowWritingAfterDraft
           onCloseLaptop={closeLaptop}
           quality={thesisView.quality}
           draftDeadlineMinutesLeft={draftDeadlineMinutesLeft}
-          distractions={thesisDistractions}
           writing={writingHost}
         />
       ),
@@ -1529,14 +1549,14 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         // Chapter 1 has no laptop device actions: its laptop is the interactive desktop. The parked
         // story keeps the original sidebar overlay.
         if (!legacyLaptop) {
-          // In the Writing Mode the desktop stays mounted (its state and the writing editor live in it)
-          // but is not shown: the writing editor and the 3D keyboard take the view.
+          // Keep the Thesis window projected onto the same 3D display while the camera shows the hands.
           return (
-            <div key="laptop" className="contents" style={writingActive ? { display: "none" } : undefined} data-testid="laptop-desktop-host">
+            <div key="laptop" className="contents" data-testid="laptop-desktop-host">
               <LaptopDesktop
                 apps={laptopTabs}
                 onClose={closeLaptop}
                 hideClock
+                covered={focusedOverlay !== "laptop"}
                 initialState={desktopUiRef.current}
                 onStateChange={handleDesktopState}
                 registerEscape={registerLaptopEscape}
@@ -1572,7 +1592,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             onClose={closePhone}
             callSettings={{ soundEnabled: settings.soundEnabled && settings.voiceVolume > 0,
               subtitlesEnabled: settings.subtitlesEnabled, englishVoiceFallback: settings.englishVoiceFallback, paused: clockPaused }}
-            held={phoneCarried ? { screenSink: callSink, mode: modelAllowed ? "model" : "fallback" } : undefined}
+            held={phoneCarried ? { screenSink: callSink, mode: modelAllowed ? "model" : "fallback", besideLaptop: laptopOpen } : undefined}
             incomingCall={incomingRinging && incomingCaller ? { caller: incomingCaller, onAccept: incoming.answer, onDecline: declineIncoming } : undefined}
           />
         );
@@ -1611,9 +1631,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   };
 
   const stopMouseDown = useCallback((event: React.MouseEvent) => event.stopPropagation(), []);
-  const laptopOpen = isOpen(overlays, "laptop");
   const showDogTask = outdoors && !clockPaused && Boolean(outsideDog?.marker || outsideDog?.result);
-  const hudVisible = !introOpen && status === "playing" && !hideHud && !laptopOpen;
+  const hudVisible = !introOpen && status === "playing" && !hideHud && (!laptopOpen || taskMode);
   const phoneUp = phoneCarried && isOpen(overlays, "phone");
   // Unread on the phone: messages and mail that track unread (the chip's badge).
   const phoneUnread = phoneCarried ? phoneDevice.unread.messages + phoneDevice.unread.mail : 0;
@@ -1654,7 +1673,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const showRoomCare = !showDogTask && roomCare !== null;
   const currentMarkerTarget = showRoomCare ? roomCare === "fridge" ? "fridge" : "bed" : trackedMission?.current?.target ?? null;
   const markerTarget =
-    (taskMode || showRoomCare) && hudVisible && !outdoors && !trackerHidden && inspecting === null && !(phoneCarried && currentMarkerTarget === "phone")
+    (taskMode || showRoomCare) && hudVisible && !outdoors && !laptopOpen && !trackerHidden && inspecting === null && !(phoneCarried && currentMarkerTarget === "phone")
       ? currentMarkerTarget
       : null;
   // The marker moves itself (DOM writes per frame); the layer only keeps the whole-metre distance for the tracker.
@@ -1741,7 +1760,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               data-testid="objective-tracker-slot"
               style={{
                 ...hudScaleStyle(hudScale, "top left"),
-                // Focused overlays own the screen: the room HUD steps aside, then returns.
+                ...(hudWithDesk ? { zIndex: 44, maxWidth: "min(22rem, 22vw)" } : {}),
                 opacity: trackerHidden ? 0 : 1,
                 visibility: trackerHidden ? "hidden" : "visible",
                 transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
@@ -1805,6 +1824,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               className="absolute right-[clamp(1rem,3vw,2.5rem)] top-4 z-10"
               style={{
                 ...hudScaleStyle(hudScale, "top right"),
+                ...(hudWithDesk ? { zIndex: 44 } : {}),
                 opacity: trackerHidden ? 0 : 1,
                 visibility: trackerHidden ? "hidden" : "visible",
                 transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
@@ -1824,7 +1844,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               className={`absolute bottom-4 right-[clamp(1rem,3vw,2.5rem)] z-10 flex flex-col-reverse items-end gap-2 transition-opacity duration-300 ${
                 chipRailCalm ? "opacity-65 hover:opacity-100 focus-within:opacity-100" : "opacity-100"
               }`}
-              style={{ ...hudScaleStyle(hudScale, "bottom right"), ...(callFocused ? { zIndex: 45 } : {}) }}
+              style={{ ...hudScaleStyle(hudScale, "bottom right"), ...(callFocused || hudWithDesk ? { zIndex: 45 } : {}) }}
               data-testid="hud-chip-row"
               onMouseDown={stopMouseDown}
             >
@@ -1844,12 +1864,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                     className={HUD_CHIP_CLASS}
                     style={HUD_CHIP_STYLE}
                     aria-pressed={phoneUp}
-                    aria-keyshortcuts={PHONE_KEY}
+                    aria-keyshortcuts={laptopOpen ? `${PHONE_KEY} Alt+P` : PHONE_KEY}
+                    title={laptopOpen ? "P / Alt+P" : undefined}
                     data-testid="hud-phone-chip"
                     onClick={togglePhone}
                   >
                     <kbd aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER}`}>
-                      {PHONE_KEY}
+                      {writingActive && !incomingRinging ? "Alt+P" : PHONE_KEY}
                     </kbd>
                     <Smartphone className="h-3.5 w-3.5 text-zinc-200" aria-hidden="true" />
                     <span>{text("hud.phone")}</span>
@@ -1884,12 +1905,17 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             </div>
 
             {arrival && (
-              <div className="pointer-events-none absolute left-1/2 z-10 -translate-x-1/2" style={{ top: hudOffset(96, hudScale), ...hudScaleStyle(hudScale, "top center") }} aria-hidden="true">
+              <div
+                className="pointer-events-none absolute right-[clamp(1rem,3vw,2.5rem)] top-1/2 -translate-y-1/2 max-w-[min(21rem,42vw)]"
+                style={{ zIndex: CINE.toast.zIndex, ...hudScaleStyle(hudScale, "center right"), visibility: phoneUp ? "hidden" : "visible" }}
+                data-testid="device-arrival-slot"
+              >
                 <EventArrivalNotice
                   key={arrival.key}
                   title={arrival.title}
                   onDismiss={dismissArrival}
-                  keyHint={phoneCarried && arrival.onPhone ? { key: PHONE_KEY, label: text("hud.phone") } : undefined}
+                  dismissible
+                  keyHint={phoneCarried && arrival.onPhone ? { key: laptopOpen ? "Alt+P" : PHONE_KEY, label: text("hud.phone") } : undefined}
                 />
               </div>
             )}
@@ -1965,6 +1991,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           <RoomPhoneModelLayer
             active={callOpen || phoneUp}
             placement={callOpen ? "call" : "held"}
+            besideLaptop={laptopOpen && !callOpen}
             modelAllowed={modelAllowed}
             ringing={callRinging}
             screenSink={callSink}

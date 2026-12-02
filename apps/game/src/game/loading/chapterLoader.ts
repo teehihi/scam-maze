@@ -266,7 +266,7 @@ export function createChapterLoader(request: ChapterLoadRequest, deps: ChapterLo
         chapter = found as ChapterDefinition;
       }
       // The direct apartment path prepares the actual room separately. The legacy chapter manifest
-      // belongs to the street prologue and must not gate a room-only entry or a saved game.
+      // is for legacy caller compatibility only, not for any playable room entry.
       const roomEntry = request.entryScene === "room" && chapter.gameplayAvailable;
       update({ chapter: summarize(chapter), filesTotal: roomEntry ? 0 : chapter.assets.length });
 

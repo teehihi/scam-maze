@@ -1,3 +1,5 @@
+import { retireBlockedRoadSpans } from "./cityBlockedRoadSpans";
+import { THD_LINK_CAP, THD_LINK_HALF, THD_LINK_ID, THD_LINK_X0, THD_LINK_X1, THD_LINK_Z, THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
 import { retireLttRearFrontage } from "./cityLttRearFrontage";
 // Sinh thành phố từ `cityPlan.ts`: đường, khối, hẻm, lô mặt tiền, POI, vật thể vỉa hè.
 //
@@ -84,6 +86,8 @@ export interface CityStreet {
   points: Array<[number, number]>;
   /** Hẻm nằm trong khối, không phải tuyến của lưới thành phố. */
   insideBlock?: string;
+  /** Deliberate curb closure assigned by the existing-span clearance pass. */
+  pavedTermini?: readonly ("start"|"end")[];
 }
 
 export interface CityPoi {
@@ -255,6 +259,7 @@ export interface City {
   apartmentClearance?: CityApartmentClearance;
   lttSouthSetback?: boolean;
   urbanRoadPlan?: UrbanStreetPlan;
+  retiredRoadSpans?: ReturnType<typeof retireBlockedRoadSpans>["report"];
   walk: CityWalkGrid;
   metrics: CityMetrics;
 }
@@ -442,6 +447,8 @@ export interface CityGenOptions {
   apartmentClearance?: boolean;
   /** Keep the authored D32 showroom frontage free without reseeding the rest of the city. */
   reserveVinfastShowroom?: boolean;
+  thdLink?: boolean;
+  retireBlockedSpans?: boolean;
   /** Use the shared clearance-aware plan for generated parcels in the expanded playable map. */
   urbanStandardization?: boolean;
   /** Retire the one duplicate frontage behind the native Lý Thái Tổ south row. */
@@ -774,7 +781,14 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     addStreet({ id: `st-x-${Math.round(acc.at)}`, name: acc.name, klass: acc.klass ?? (acc.width >= 14 ? "avenue" : "street"), widthM: acc.width, points: [[acc.at, acc.from], [acc.at, acc.to]] });
   }
   for (const acc of pruneTooClose(zAcc)) {
-    addStreet({ id: `st-z-${Math.round(acc.at)}`, name: acc.name, klass: acc.klass ?? (acc.width >= 14 ? "avenue" : "street"), widthM: acc.width, points: [[acc.from, acc.at], [acc.to, acc.at]] });
+    const id = `st-z-${Math.round(acc.at)}`;
+    const retireFalseThroughRoad = strictRoads && realWorldOn && options.thdLink !== false && id === THD_OLD_STREET_ID;
+    const end = retireFalseThroughRoad ? THD_WEST_END_X : acc.to;
+    addStreet({ id, name: acc.name, klass: acc.klass ?? (acc.width >= 14 ? "avenue" : "street"), widthM: acc.width, points: [[acc.from, acc.at], [end, acc.at]] });
+    if (retireFalseThroughRoad) addStreet({
+      id: THD_LINK_ID, name: "Trần Hưng Đạo", klass: "street", widthM: THD_LINK_HALF * 2,
+      points: [[THD_LINK_X0 + THD_LINK_CAP, THD_LINK_Z], [THD_LINK_X1 - THD_LINK_CAP, THD_LINK_Z]],
+    });
   }
   const mergedX = new Map<string, LineAcc>();
   const mergedZ = new Map<string, LineAcc>();
@@ -1307,7 +1321,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   // open orthogonal road ends only to real perpendicular intersections; reject links that cross
   // water or hand-built solids. The same canonical streets then drive asphalt, sidewalks, collision,
   // and the shared traffic graph.
-  const authoringRoads=new Set([D32_EAST_LINK_ID,"st-x-0","st-x-120","st-x-267","st-z-9","st-z-163"]);
+  const authoringRoads=new Set([D32_EAST_LINK_ID,THD_OLD_STREET_ID,THD_LINK_ID,"st-x-0","st-x-120","st-x-267","st-z-9","st-z-163"]);
   const apartmentSite = strictRoads && realWorldOn && options.apartmentClearance
     ? surveyApartmentParcel(streets, [...water, ...protectedSolidRects, ...coreReservations], rectIntersectsStreetAsphalt)?.parcel
     : undefined;
@@ -2365,7 +2379,20 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     }
   }
   phase?.("Raster and final POI placement");
-  const stats = measure(walk, { frame, districts, buildings, streets, pois, blocks, water, anchors }, start);
+  const cleanup = strictRoads && realWorldOn && options.retireBlockedSpans !== false
+    ? retireBlockedRoadSpans(streets,{
+      physicalSolids:[...protectedSolidRects,...buildings.filter(b=>Boolean(b.anchor&&!b.walkable))],
+      authoredBounds:[...REAL_WORLD_RECTS,...authoredLots,...(pocketPark?[pocketPark]:[]),...(apartmentClearance?[apartmentClearance.parcel]:[])],
+      protectedIds:new Set([...authoringRoads,...(core.streetId?[core.streetId]:[])]),
+    }) : undefined;
+  const finalStreets=cleanup?.streets??streets;
+  if(cleanup?.report.length)props=props.flatMap(p=>{
+    if(!p.streetId)return [p];
+    const id=cleanup.remapProp(p.streetId,p.x,p.z);
+    return !id?[]:id===p.streetId?[p]:[{...p,streetId:id}];
+  });
+  phase?.("Existing span clearance");
+  const stats = measure(walk, { frame, districts, buildings, streets:finalStreets, pois, blocks, water, anchors }, start);
   phase?.("Walkability and frontage statistics");
   stats.rejectedOverlap = rejectedOverlap;
   stats.connectionRepairs = connectionRepairs;
@@ -2415,10 +2442,11 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
     anchors,
     apartmentClearance,
     ...(lttSouthSetback ? { lttSouthSetback } : {}),
-    urbanRoadPlan:strictRoads?buildUrbanStreetPlan(streets,topologyOpts):undefined,
+    urbanRoadPlan:strictRoads?buildUrbanStreetPlan(finalStreets,topologyOpts):undefined,
+    ...(cleanup?.report.length?{retiredRoadSpans:cleanup.report}:{}),
     blocks,
     buildings,
-    streets,
+    streets:finalStreets,
     pois,
     // Đồ vỉa hè của thành phố KHÔNG được rơi vào vùng của map chuẩn: ở đó đã có sạp, thùng rác,
     // cột điện, xe dựng của phố Lý Thái Tổ. 540 món đang nằm chồng lên chúng (đếm được) trước khi

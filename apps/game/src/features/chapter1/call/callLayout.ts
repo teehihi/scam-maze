@@ -112,15 +112,15 @@ export const HELD_CENTER_X_RATIO = 0.58;
  * Where the held phone's screen goes (the phone brought up with P, like in GTA): low, right of center,
  * clear of the chip row, so the room stays visible. Narrow viewports keep the call layout's screen.
  */
-export function heldPhoneLayout(viewport: Viewport): CallLayout {
+export function heldPhoneLayout(viewport: Viewport, besideLaptop = false): CallLayout {
   const call = computeCallLayout(viewport);
   if (call.kind === "narrow") return call;
   const W = viewport.width;
   const H = viewport.height;
-  const height = Math.min(HELD_SCREEN_HEIGHT_RATIO * H, HELD_MAX_SCREEN_HEIGHT, H - HELD_BOTTOM_INSET - WIDE_MARGIN);
+  const height = Math.min((besideLaptop ? 0.65 : HELD_SCREEN_HEIGHT_RATIO) * H, HELD_MAX_SCREEN_HEIGHT, H - HELD_BOTTOM_INSET - WIDE_MARGIN);
   const width = height * SCREEN_ASPECT;
   // Where the right hand holds a phone in front of the player: right of center, not at the edge (owner).
-  const left = Math.min(W - WIDE_MARGIN - width, HELD_CENTER_X_RATIO * W - width / 2);
+  const left = Math.min(W - WIDE_MARGIN - width, (besideLaptop ? 0.84 : HELD_CENTER_X_RATIO) * W - width / 2);
   const screen = screenRectOfHeight(height, left, H - HELD_BOTTOM_INSET - height);
   return { ...call, screen, screenCornerRadius: SCREEN_CORNER_RATIO * width };
 }

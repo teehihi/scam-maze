@@ -6,7 +6,7 @@ import { isSuperCubStopDialogue } from "./chapterSuperCubDialogue";
 import { useEffect, useRef, useState } from "react";
 import type { ChapterTimeline } from "../world/chapterTimeline";
 import type { Engine as RoomEngine } from "../../roomv2/game/engine";
-import { attachOutsideWorld, type OutsideWorldHandle, type OutsideWorldHooks } from "./outsideWorld";
+import type { OutsideWorldHandle, OutsideWorldHooks } from "./outsideWorld";
 import type { ActiveStoryNpcDialogue, AmbientStreetBark } from "../../testbus/openworld/simulation/storyNpcs";
 import type { CrowdReactionBark } from "../../testbus/openworld/simulation/humanPresence";
 import type { WeatherPreset } from "../../testbus/openworld/world/AtmosphereSystem";
@@ -131,7 +131,9 @@ export function useOutsideWorld(
       setState((prev) => ({ ...prev, resumeSettled: true }));
     };
     const timer = window.setTimeout(() => {
-      void attachOutsideWorld(engine, {
+      // Keep the executable exterior adapter out of the first-room chunk. Outdoor
+      // Continue separately prewarms this same import while the room prepares.
+      const hooks: OutsideWorldHooks = {
         onSnapshot: (snap, outdoors, dog, canFastForwardRide, map) => {
           setState((prev) => {
             const summonPrompt = transitHostRef.current && snap.prompt === i18n.t("testbus.world.prompt.waitBus", { ns: "worlds" });
@@ -191,11 +193,14 @@ export function useOutsideWorld(
         cubBridge,
         timeline,
         resumePose,
+        roomFirst: !resumePose,
         signal: scope.signal,
         onTransit: (event) => transitRef.current?.(event),
         onStoryReply: (npcId, replyId) => storyReplyRef.current?.(npcId, replyId) ?? undefined,
         onStoryStart: (npcId) => storyStartRef.current?.(npcId) ?? undefined,
-      })
+      };
+      void import("./outsideWorld")
+        .then(({ attachOutsideWorld }) => scope.signal.aborted ? null : attachOutsideWorld(engine, hooks))
         .then((h) => {
           if (!h) { finishMissingWorld(); return; }
           if (scope.signal.aborted) h.dispose();

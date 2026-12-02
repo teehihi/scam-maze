@@ -198,7 +198,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
     ? t("loading:resumeScene.firstFrame")
     : preloadMilestone === "modules"
       ? t("loading:resumeScene.roomFiles")
-      : t("loading:prologueHome.stage.build");
+      : t("loading:resumeScene.room");
   const stageText = showContinueEstimate
     ? (ready ? t("loading:resumeScene.ready")
       : resumeStatus?.phase === "street" ? t("loading:resumeScene.street")

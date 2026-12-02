@@ -21,8 +21,10 @@ export interface ThesisWindowProps extends Omit<ThesisPanelProps, "tone" | "onTa
   onWork: (minutes: number) => boolean | void;
   /** The Writing Mode host (room story layer). Without it the desk offers only the work button. */
   writing?: ThesisWritingHost;
-  /** Chapter 1 plays the two draft sentences once. No repeatable time-skip button. */
+  /** Chapter 1 saves the first two draft sentences automatically once. */
   singleDraft?: boolean;
+  /** Additional work can be done by typing, without adding a time-skip button. */
+  allowWritingAfterDraft?: boolean;
   onCloseLaptop?: () => void;
   /** The deterministic draft state from `selectThesisView`; never computed here. */
   quality: ThesisQuality;
@@ -44,7 +46,7 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
   const nav = useDesktopNav();
   const duration = t as unknown as DurationText;
   const { tasks, progress, timeLeftMinutes, fatigue, rest, sessionMinutes, onTask, onWork, quality, draftDeadlineMinutesLeft, distractions = [] } = props;
-  const { writing, singleDraft = false, onCloseLaptop } = props;
+  const { writing, singleDraft = false, allowWritingAfterDraft = false, onCloseLaptop } = props;
   const [versionSaved, setVersionSaved] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [draftSentence, setDraftSentence] = useState(() => draftSentenceOf(writing?.draft?.key));
@@ -62,6 +64,10 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
 
   const draftTask = tasks.find((task) => task.id === DRAFT_TASK_ID) ?? null;
   const draftOpen = draftTask !== null && !draftTask.done && draftTask.blocked === null;
+  // Latch the mode for this editing session: saving changes the task list immediately,
+  // but the already-mounted draft confirmation must not switch to the free-writing UI.
+  const [draftMode, setDraftMode] = useState(draftOpen);
+  const allowFreeTyping = !singleDraft || allowWritingAfterDraft;
   const timeUp = timeLeftMinutes <= 0;
   const atLimit = progress >= props.freeWorkMaxPercent;
   const tired = fatigue !== undefined && fatigue.level !== "rested" ? fatigue : null;
@@ -71,7 +77,7 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
 
   // Writing Mode runs the two draft sentences while the draft is open, then free sprints.
   const freeSprint = sprintFor(writing?.completedSessions ?? 0);
-  const sprintId = draftOpen ? DRAFT_SPRINT_IDS[draftSentence] : freeSprint.id;
+  const sprintId = draftMode ? DRAFT_SPRINT_IDS[draftSentence] : freeSprint.id;
   const sprintText = t(`laptop.thesisDesk.writing.sprints.${sprintId}`);
   const commitDraft = (): boolean | "continue" => {
     if (draftSentence < DRAFT_SPRINT_IDS.length - 1) {
@@ -86,32 +92,33 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
   const writingView =
     writing?.active === true ? (
       <WritingMode
-        sprintKey={draftOpen ? `draft:${draftSentence}:${sprintText}` : `${freeSprint.id}:${sprintText}`}
+        sprintKey={draftMode ? `draft:${draftSentence}:${sprintText}` : `${freeSprint.id}:${sprintText}`}
         sprintText={sprintText}
-        sprintNumber={draftOpen ? draftSentence + 1 : freeSprint.index + 1}
-        sprintTotal={draftOpen ? DRAFT_SPRINT_IDS.length : SPRINT_IDS.length}
-        sectionLabel={draftOpen ? t("laptop.thesisDesk.draft.section") : t(`laptop.thesisDesk.writing.sections.${SPRINT_SECTION[freeSprint.id]}`)}
+        suspended={writing.suspended}
+        sprintNumber={draftMode ? draftSentence + 1 : freeSprint.index + 1}
+        sprintTotal={draftMode ? DRAFT_SPRINT_IDS.length : SPRINT_IDS.length}
+        sectionLabel={draftMode ? t("laptop.thesisDesk.draft.section") : t(`laptop.thesisDesk.writing.sections.${SPRINT_SECTION[freeSprint.id]}`)}
         draft={writing.draft}
         onDraft={writing.onDraft}
         relaxed={writing.relaxed}
         onRelaxed={writing.onRelaxed}
         commitTime={
-          draftOpen && draftSentence < DRAFT_SPRINT_IDS.length - 1
+          draftMode && draftSentence < DRAFT_SPRINT_IDS.length - 1
             ? t("laptop.thesisDesk.draft.nextSentence")
-            : formatDuration(duration, draftOpen ? (draftTask?.timeCostMinutes ?? 0) : sessionMinutes)
+            : formatDuration(duration, draftMode ? (draftTask?.timeCostMinutes ?? 0) : sessionMinutes)
         }
-        {...(draftOpen && draftSentence < DRAFT_SPRINT_IDS.length - 1 ? {} : { gainPercent: draftOpen ? draftTask?.progressGain : props.sessionPercent })}
-        autoDraft={singleDraft}
+        {...(draftMode && draftSentence < DRAFT_SPRINT_IDS.length - 1 ? {} : { gainPercent: draftMode ? draftTask?.progressGain : props.sessionPercent })}
+        autoDraft={singleDraft && draftMode}
         onCloseLaptop={onCloseLaptop}
         progress={progress}
         timeLeftMinutes={timeLeftMinutes}
         formatTime={(minutes) => formatDuration(duration, minutes)}
-        onCommit={draftOpen ? commitDraft : () => !singleDraft && !workBlocked && onWork(sessionMinutes) === true}
+        onCommit={draftMode ? commitDraft : () => allowFreeTyping && !workBlocked && onWork(sessionMinutes) === true}
         onKey={writing.onKey}
         onExit={() => writing.setActive(false)}
         issue={null}
         incoming={
-          distractions.length === 0
+          singleDraft || distractions.length === 0
             ? null
             : {
                 text: t("laptop.thesisDesk.writing.incoming", { items: distractions.map((item) => `${item.label} (${item.count})`).join(" · ") }),
@@ -133,7 +140,7 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
     >
       <div className="mx-auto max-w-4xl overflow-hidden rounded-xl border border-[#c3cde0] bg-white shadow-[0_1px_3px_rgba(31,41,55,0.18),0_12px_24px_-14px_rgba(31,41,55,0.28)]">
         <header className="border-b border-[#c9d3e6] bg-[#fbfcff] px-4 py-3 sm:px-6">
-          {distractions.length > 0 && (
+          {!singleDraft && distractions.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-[#e7d8a6] bg-[#fff7df] px-3 py-2 text-xs text-[#6b4c13]" data-testid="thesis-distraction-chip" role="status">
               <BellRing className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1">{distractions.map((item) => `${item.label} (${item.count})`).join(" · ")}</span>
@@ -224,15 +231,16 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
                     <button
                       type="button"
                       className="mt-3 inline-flex items-center gap-2 rounded-md bg-[#3a63c2] px-3 py-2 text-sm font-semibold text-white hover:bg-[#3155a8] disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={!draftOpen}
+                      disabled={!draftOpen || writing.active}
                       data-testid="thesis-draft-start"
                       onClick={() => {
                         setRejected(false);
+                        setDraftMode(true);
                         writing.setActive(true);
                       }}
                     >
                       <PenLine className="h-4 w-4" aria-hidden="true" />
-                      {t("laptop.thesisDesk.draft.start")}
+                      {t(writing.active ? "laptop.thesisDesk.writing.eyebrow" : "laptop.thesisDesk.draft.start")}
                     </button>
                   ) : (
                     <button
@@ -264,14 +272,14 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
             {!singleDraft && <p className="text-sm text-[#4b5563]" data-testid="thesis-limit">
               {t("planner.thesis.limit", { percent: props.freeWorkMaxPercent })}
             </p>}
-            {writing && !draftOpen && !singleDraft && (
+            {writing && !draftOpen && allowFreeTyping && (!singleDraft || draftTask?.done) && (
               <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#e3dccd] bg-[#fbf8f1] p-3" data-testid="thesis-writing">
                 <button
                   type="button"
                   className="inline-flex items-center gap-2 rounded-md bg-[#3a63c2] px-3 py-2 text-sm font-semibold text-white hover:bg-[#3155a8] disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={workBlocked}
                   data-testid="thesis-writing-start"
-                  onClick={() => writing.setActive(true)}
+                  onClick={() => { setDraftMode(false); writing.setActive(true); }}
                 >
                   <PenLine className="h-4 w-4" aria-hidden="true" />
                   {t("laptop.thesisDesk.writing.start")}
@@ -285,7 +293,7 @@ export const ThesisWindow: React.FC<ThesisWindowProps> = (props) => {
               {!singleDraft && <button type="button" className={QUIET_BORDERED} disabled={workBlocked} data-testid="thesis-work" onClick={() => onWork(sessionMinutes)}>
                 {t("planner.thesis.work", { time: formatDuration(duration, sessionMinutes) })}
               </button>}
-              {rest !== undefined && (
+              {rest !== undefined && !singleDraft && (
                 <span className="flex flex-wrap gap-2" data-testid="rest-panel">
                   <button type="button" className={QUIET_BORDERED} disabled={timeUp} data-testid="rest-nap" onClick={() => rest.onRest("nap")}>
                     {singleDraft ? t("laptop.thesisDesk.nap") : t("planner.thesis.nap", { time: formatDuration(duration, rest.napMinutes) })}

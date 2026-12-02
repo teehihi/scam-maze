@@ -14,7 +14,8 @@ export const i18n = i18next.createInstance();
 export function initI18n(locale: GameLocale): typeof i18n {
   if (!i18n.isInitialized) {
     void i18n.use(initReactI18next).init({
-      resources,
+      // ResourceStore replaces namespace entries when routes add their dictionaries.
+      resources: { en: { ...resources.en }, vi: { ...resources.vi } },
       lng: locale,
       fallbackLng: DEFAULT_LOCALE,
       supportedLngs: [...SUPPORTED_LOCALES],

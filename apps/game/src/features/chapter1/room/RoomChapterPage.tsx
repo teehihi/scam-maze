@@ -1,10 +1,10 @@
 /**
- * RoomChapterPage: the Chapter 1 page for saved games and `?skip-prologue` (task 12.4).
+ * RoomChapterPage: the main Chapter 1 page for New Game and Continue.
  * See .kiro/specs/chapter-01-double-deception/design.md, "Flow", and Requirements 1.1, 1.2, 1.3,
  * 1.5, 1.6, 17.6 and 17.7.
  *
  * It embeds `RoomV2Page` (no standby: the room starts at once) with a stable `RoomStoryBridge`
- * and mounts the same `RoomChapterLayer` that the prologue mounts after the walk home. The layer
+ * and mounts a `RoomChapterLayer` for this single session. The layer
  * owns the store, the HUD, the overlays and the checkpoint saver; a session restored by the
  * loader (`session.restored`) is replayed by the layer's store. This page adds the host pause menu
  * (Escape, settings, return to menu), which it skips while a chapter overlay is open.
@@ -102,11 +102,13 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     ? session.restored.pose : undefined;
   const outsidePose = savedPose?.placement.space === "saigon" ? savedPose : undefined;
   // An outdoor checkpoint keeps its existing fast path under the curtain.
-  // For indoor entry let the initial room/intro finish before constructing the exterior.
-  const roomStarted = !entryCurtain && engineReady && introFinished && !!roomUI?.started;
+  // An indoor entry retains its first-room gate. Prepare the street asynchronously after
+  // the room is visible, independent of when the player dismisses Alex’s monologue.
+  const roomPresented = !entryCurtain && engineReady && !!roomUI?.started;
+  const roomStarted = roomPresented && introFinished;
   const outside = useOutsideWorld(
     roomEngine,
-    Boolean(outsidePose) || roomStarted,
+    Boolean(outsidePose) || roomPresented,
     storyContext,
     (event) => bridge.transit(event),
     (npcId, replyId) => bridge.storyReply(npcId, replyId),
@@ -282,7 +284,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
           <LoadingScreen
             eyebrow={tLoading(session.origin === "saved-game" ? "continueEyebrow" : "newGameEyebrow")}
             chapterTitle={tLoading(session.origin === "saved-game" ? "continueTitle" : "newGameTitle")}
-            loadingStage={tLoading(engineReady && restoringStreet ? "prologueStreet.world" : "prologueHome.stage.build")}
+            loadingStage={tLoading(engineReady && restoringStreet ? "resumeScene.street" : "resumeScene.room")}
             progress={null}
             error={entryError}
             onCancel={entryError ? undefined : returnToMenu}

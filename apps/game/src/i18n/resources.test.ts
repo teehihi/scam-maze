@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from "./locales";
 import { NAMESPACES, resources } from "./resources";
+import { PREVIEW_WORLD_AREAS, type PreviewWorldArea } from "./previewWorldLocales";
 
 // These checks walk every dictionary at run time, so they also cover text added by later tasks.
 
@@ -40,8 +41,16 @@ function variablesByBaseKey(texts: Map<string, string>): Map<string, string[]> {
   return new Map([...result].map(([key, set]) => [key, [...set].sort()]));
 }
 
+/** Area files of the composed namespaces, for example `./locales/en/chapter1/hud.ts`. */
+const areaModules = import.meta.glob<{ default: Dictionary }>("./locales/*/{chapter1,worlds}/*.ts", { eager: true });
+
 function dictionary(locale: (typeof SUPPORTED_LOCALES)[number], ns: (typeof NAMESPACES)[number]): Dictionary {
-  return resources[locale][ns] as Dictionary;
+  const eager = resources[locale][ns] as Dictionary;
+  if (ns !== "worlds") return eager;
+  // Apply all dictionary validation to preview locales as well, even though the entry does not load them.
+  return Object.assign({}, eager, ...PREVIEW_WORLD_AREAS.map(
+    (area) => areaModules[`./locales/${locale}/worlds/${area}.ts`]?.default,
+  ));
 }
 
 describe("resources", () => {
@@ -100,9 +109,6 @@ describe("resources", () => {
   });
 });
 
-/** Area files of the composed namespaces, for example `./locales/en/chapter1/hud.ts`. */
-const areaModules = import.meta.glob<{ default: Dictionary }>("./locales/*/{chapter1,worlds}/*.ts", { eager: true });
-
 describe("composed namespaces", () => {
   const composed = ["chapter1", "worlds"] as const;
 
@@ -126,9 +132,11 @@ describe("composed namespaces", () => {
         expect(collisions).toEqual([]);
       });
 
-      it("contains exactly the top-level keys of its area files", () => {
-        const fromAreas = areas.flatMap((area) => area.keys).sort();
-        expect(Object.keys(dictionary(locale, ns)).sort()).toEqual(fromAreas);
+      it("bundles exactly the top-level keys not reserved for lazy routes", () => {
+        const fromAreas = areas.flatMap((area) => area.keys)
+          .filter((key) => ns !== "worlds" || !PREVIEW_WORLD_AREAS.includes(key as PreviewWorldArea))
+          .sort();
+        expect(Object.keys(resources[locale][ns]).sort()).toEqual(fromAreas);
       });
     },
   );

@@ -55,6 +55,7 @@ export interface RoomPhoneModelLayerProps {
   onContextChange?: (lost: boolean) => void;
   /** `call` (default) or `held`: the phone brought up with P (see `PhoneModel3D`). */
   placement?: "call" | "held";
+  besideLaptop?: boolean;
 }
 
 /** Requests the next frame only while the phone moves (ring, entry slide). */
@@ -102,6 +103,7 @@ const PhoneCanvas: React.FC<Omit<RoomPhoneModelLayerProps, "modelAllowed">> = ({
   onModelError,
   onContextChange,
   placement = "call",
+  besideLaptop = false,
 }) => {
   const reducedMotion = useReducedMotion();
   // The moment the current call (or the held phone) opened: a new value each time it changes.
@@ -140,7 +142,7 @@ const PhoneCanvas: React.FC<Omit<RoomPhoneModelLayerProps, "modelAllowed">> = ({
         <FrameDriver active={active} ringing={ringing} reducedMotion={reducedMotion} openedAt={openedAt} />
         <PhoneModelBoundary onError={handleError}>
           <Suspense fallback={null}>
-            <PhoneModel3D live={active} ringing={ringing} reducedMotion={reducedMotion} openedAt={openedAt} screenSink={screenSink} placement={placement} />
+            <PhoneModel3D live={active} ringing={ringing} reducedMotion={reducedMotion} openedAt={openedAt} screenSink={screenSink} placement={placement} besideLaptop={besideLaptop} />
           </Suspense>
         </PhoneModelBoundary>
       </Canvas>

@@ -102,6 +102,34 @@ describe("Sông Xanh progressive staging", () => {
     expect(showDetail).toHaveBeenCalledOnce();
   });
 
+  it("starts a fast approach before the ordinary radius, then pauses again outside its cap", () => {
+    const {stream,frame,build,buildStep,showDetail}=staged();
+    expect(stream.update(-48,150,.1)).toBe(false); // 148m from the west edge.
+    expect(stream.pending).toBe(false);
+    expect(stream.update(-46,150,.1)).toBe(false); // 20m/s inbound, but no detail yet.
+    expect(stream.pending).toBe(true);
+    frame();
+    expect(buildStep).toHaveBeenCalledOnce();
+    expect(build).not.toHaveBeenCalled();
+    expect(showDetail).not.toHaveBeenCalled();
+    stream.update(-60,150,.1);
+    expect(stream.pending).toBe(false);
+    frame();
+    expect(buildStep).toHaveBeenCalledOnce();
+  });
+
+  it("does not treat a map teleport or a stale time step as an approaching vehicle", () => {
+    const {stream,build}=staged();
+    stream.update(-220,150,.1);
+    stream.update(-45,150,.1);
+    expect(stream.pending).toBe(false);
+    stream.update(-43,150,.8);
+    expect(stream.pending).toBe(false);
+    stream.update(-15,150,.1);
+    expect(stream.pending).toBe(true); // Ordinary radius still starts normal progressive work.
+    expect(build).not.toHaveBeenCalled();
+  });
+
   it("pauses an abandoned approach and completes the same pending work before validating a saved spawn", () => {
     const {stream,frame,build,buildStep,showDetail,queue}=staged();
     stream.update(10,150);

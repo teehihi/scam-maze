@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { Matrix4, Vector3 } from "three";
+import { fitShadeTreeWidth } from "../testbus/openworld/world/foliageAndProps";
 import { buildCityMesh } from "./cityMesh";
-import type { City, CityStreet } from "./cityGen";
+import type { City, CityBuilding, CityProp, CityStreet } from "./cityGen";
 import { buildCitySurface, type SurfacePoint } from "./citySurface";
 import { buildCityStreetscape } from "./cityStreetscape";
-import { allowedGeneratedProp, boundsAt, makeClearanceIndex, makeRoadMouthIndex, planCrossingLandings } from "./cityRoadFurnitureClearance";
+import { allowedGeneratedProp, boundsAt, fitGeneratedPropModel, generatedPropFootprint, makeClearanceIndex, makeRoadMouthIndex, overlaps, planCrossingLandings, planGeneratedProps } from "./cityRoadFurnitureClearance";
 
 const avenue:CityStreet={id:"AV",name:"Avenue",widthM:21.2,klass:"avenue",points:[[0,0],[150,0]]};
 const crossing={a:{x:65,z:-12.2},b:{x:65,z:12.2},halfWidth:1.55};
@@ -100,5 +102,81 @@ describe("local street planning index",()=>{
     expect(cuts).toHaveLength(2);
     expect(cuts.some(([start,end])=>start<28&&end>28)).toBe(true);
     expect(cuts.some(([start,end])=>start<89&&end>89)).toBe(true);
+  });
+});
+
+
+describe("final generated furniture placement",()=>{
+  const city=synthetic();
+  const streetProp=(kind:CityProp["kind"],x:number,z:number,rot=0):CityProp=>({kind,x,z,rot,streetId:"AV"});
+  const pavement=buildCitySurface(city,{authoredBounds:[]});
+
+  it("faces bin openings toward the walk from both curbs, preserves courtyard orientation, and parks bikes parallel",()=>{
+    const north=streetProp("bin",22,-11.2,Math.PI/4);
+    const south=streetProp("bin",24,11.2,Math.PI/4);
+    const bike=streetProp("moto",28,11.5,Math.PI/4);
+    const courtyard={kind:"bin" as const,x:30,z:28,rot:.36};
+    const fitted=planGeneratedProps({...city,props:[north,south,bike,courtyard]},pavement);
+    expect(fitted).toHaveLength(4);
+    expect(Math.cos(fitted[0].rot)).toBeCloseTo(-1);
+    expect(Math.cos(fitted[1].rot)).toBeCloseTo(1);
+    expect(Math.abs(Math.sin(fitted[2].rot))).toBeCloseTo(1);
+    expect(fitted[3]).toBe(courtyard);
+    expect(north.rot).toBe(Math.PI/4);
+  });
+
+  it("checks ground footprints, authored land, duplicates, canopy clearance and both sides' lamp heads",()=>{
+    const tall:CityBuilding={...boundsAt(90,15.3,1),kind:"house",id:"test-tall",district:"test",
+      facing:"n",on:"street",heightM:11,floors:3};
+    const props=[
+      streetProp("lamp",50,11.7),streetProp("lamp",51,-11.7),
+      streetProp("bin",40,11.3),streetProp("bin",40.42,11.3),
+      streetProp("tree",90,11.7),
+      streetProp("stall",36,12.4),
+      streetProp("bin",45,11.0),
+      streetProp("bin",80,12.3),
+    ];
+    const protectedSite=boundsAt(36.88,13.2,.15);
+    const nearWall=boundsAt(80.34,12.3,.08);
+    const land=planCrossingLandings([{a:{x:45,z:-12.2},b:{x:45,z:12.2},halfWidth:1.55}],pavement);
+    const fitted=planGeneratedProps({...city,buildings:[tall],props},pavement,
+      {protectedSolids:[protectedSite,nearWall],crossings:land});
+    expect(fitted.map(p=>p.x)).toEqual([50,51,40,90]);
+    expect(fitted[3].treeCrown).toEqual({halfWidthX:expect.closeTo(3.808,3),halfWidthZ:2.5});
+    for(const lamp of fitted.slice(0,2)){
+      expect(Math.sign(Math.cos(lamp.rot))).toBe(-Math.sign(lamp.z));
+      expect(pavement.onSurface(lamp.x+2.1*Math.sin(lamp.rot),lamp.z+2.1*Math.cos(lamp.rot))).toBe(true);
+    }
+    // Shaded facade rejects the canopy, not just the trunk.
+    expect(overlaps(generatedPropFootprint(props[4]),tall)).toBe(false);
+  });
+
+  it("narrows the actual tilted branch about its planted trunk, without changing height",()=>{
+    const treeX=20,treeZ=-8;
+    const branch=new Matrix4().makeRotationY(Math.PI/4).setPosition(treeX+2,4,treeZ-3);
+    const tip=new Vector3(1,2,3);
+    const before=tip.clone().applyMatrix4(branch);
+    fitShadeTreeWidth(branch,treeX,treeZ,{x:.5,z:.8});
+    const after=tip.clone().applyMatrix4(branch);
+    expect(after.x).toBeCloseTo(treeX+(before.x-treeX)*.5);
+    expect(after.y).toBeCloseTo(before.y);
+    expect(after.z).toBeCloseTo(treeZ+(before.z-treeZ)*.8);
+  });
+
+  it("does not use an orphan lamp when the actual carriageway was clipped",()=>{
+    const lamp=streetProp("lamp",52,11.5);
+    const clipped=buildCitySurface(city,{authoredBounds:[],protectedSolids:[{x0:51,x1:52.8,z0:8.4,z1:10.5}]});
+    expect(allowedGeneratedProp(lamp,clipped)).toBe(true);
+    expect(planGeneratedProps({...city,props:[lamp]},clipped)).toEqual([]);
+  });
+
+  it("resizes the loaded model without violating the oriented envelope or allowing non-finite GLBs",()=>{
+    const stall=streetProp("stall",36,12.4,Math.PI/2);
+    const bounds=generatedPropFootprint(stall);
+    expect(bounds.x1-bounds.x0).toBeCloseTo(1.5);
+    expect(bounds.z1-bounds.z0).toBeCloseTo(1.8);
+    expect(fitGeneratedPropModel(stall,{x:3,z:2})).toBeCloseTo(.6);
+    expect(fitGeneratedPropModel(stall,{x:.7,z:.4})).toBe(1);
+    expect(fitGeneratedPropModel(stall,{x:NaN,z:2})).toBeNull();
   });
 });

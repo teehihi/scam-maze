@@ -42,9 +42,16 @@ export const enResources = {
   worlds: enWorlds,
 } satisfies Record<Namespace, object>;
 
-export type EnResources = typeof enResources;
+// The typed keys include the route-scoped dictionaries without adding their text to startup.
+type PreviewWorldResources = typeof import("./locales/en/worlds/hue").default
+  & typeof import("./locales/en/worlds/ueh").default
+  & typeof import("./locales/en/worlds/mientay").default
+  & typeof import("./locales/en/worlds/testmove").default;
+export type EnResources = Omit<typeof enResources, "worlds"> & {
+  worlds: typeof enWorlds & PreviewWorldResources;
+};
 
-export const viResources: { [N in Namespace]: LocaleShape<EnResources[N]> } = {
+export const viResources: { [N in Namespace]: LocaleShape<(typeof enResources)[N]> } = {
   common: viCommon,
   menu: viMenu,
   settings: viSettings,
@@ -55,7 +62,7 @@ export const viResources: { [N in Namespace]: LocaleShape<EnResources[N]> } = {
   worlds: viWorlds,
 };
 
-/** All dictionaries, bundled with the app. No backend loads translations at runtime. */
+/** Startup dictionaries. Preview-map strings are bundled separately with their routes. */
 export const resources = {
   en: enResources,
   vi: viResources,

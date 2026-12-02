@@ -28,7 +28,7 @@ export function useIncomingCall(options: {
   scenario: ScenarioDefinition;
   /** False while the phone cannot ring (the intro, a story call in progress). Ringing waits. */
   enabled: boolean;
-  /** A waiting call won't interrupt a device app; an already ringing call stays answerable. */
+  /** Whether a waiting call may start on this surface; a ringing call keeps its original timeout. */
   allowStart?: boolean;
   delayMs?: number;
   timeoutMs?: number;
@@ -51,12 +51,13 @@ export function useIncomingCall(options: {
       const id = window.setTimeout(() => setPhase("ringing"), delayMs);
       return () => window.clearTimeout(id);
     }
-    if (phase === "ringing") {
-      const id = window.setTimeout(() => setPhase("missed"), timeoutMs);
-      return () => window.clearTimeout(id);
-    }
     return undefined;
-  }, [callerId, enabled, allowStart, phase, delayMs, timeoutMs]);
+  }, [callerId, enabled, allowStart, phase, delayMs]);
+  useEffect(() => {
+    if (callerId === null || !enabled || phase !== "ringing") return undefined;
+    const id = window.setTimeout(() => setPhase("missed"), timeoutMs);
+    return () => window.clearTimeout(id);
+  }, [callerId, enabled, phase, timeoutMs]);
 
   const answer = useCallback(() => setPhase((current) => (current === "ringing" ? "answered" : current)), []);
   // While ringing is not allowed (a story call, the intro) the phone does not ring; it resumes after.

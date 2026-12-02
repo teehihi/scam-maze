@@ -12,8 +12,24 @@ const playerFiles = [
   "assets/3d/optimized/call-phone.optimized.glb",
   "assets/3d/optimized/street-props.optimized.glb",
 ];
-const cacheable = /\.(glb|webp|jpg|jpeg|png)$/i;
-const MAX_CACHE_BYTES = 100 * 1024 * 1024;
+// Reserve separate ceilings: adding the menu must not evict the models used by a
+// street checkpoint. This is an allowlist only; no install-time network requests.
+const frontDoorFiles = [
+  "assets/3d/optimized/MenuBG.optimized.glb",
+  "assets/3d/textures/sky.webp",
+  "assets/audio/button_hover.mp3",
+  "assets/audio/menu_music.mp3",
+  "assets/audio/menu_ambient.mp3",
+  "audio/ringtone.ogg",
+  "audio/ringtone.mp3",
+  "assets/ui/loading_bg.webp",
+  "assets/branding/scammaze-logo.webp",
+];
+const cacheable = /\.(glb|webp|jpg|jpeg|png|mp3)$/i;
+const MAX_STREET_BYTES = 100 * 1024 * 1024;
+const MAX_FRONT_DOOR_BYTES = 48 * 1024 * 1024;
+
+const isPreviewOnly = (file: string) => file.startsWith("assets/saigon/buildings/");
 
 async function listAssets(publicDir: string, folder: string): Promise<string[]> {
   const entries = await readdir(join(publicDir, folder), { withFileTypes: true });
@@ -23,6 +39,28 @@ async function listAssets(publicDir: string, folder: string): Promise<string[]> 
     return entry.isFile() && cacheable.test(file) ? [file] : [];
   }));
   return files.flat();
+}
+
+/** All paths refer to shipped public assets. Decoded geometry and GPU objects are never persisted. */
+export async function buildGameAssetRevisions(publicDir: string) {
+  const entries: Record<string, string> = {};
+  async function addWithinBudget(files: string[], limit: number) {
+    let bytes = 0;
+    for (const file of [...new Set(files)]) {
+      if (isPreviewOnly(file)) continue;
+      const resource = file.split("/").map(encodeURIComponent).join("/");
+      if (Object.hasOwn(entries, resource)) continue;
+      const data = await readFile(join(publicDir, file));
+      if (bytes + data.length > limit) continue;
+      entries[resource] = createHash("sha256").update(data).digest("hex").slice(0, 24);
+      bytes += data.length;
+    }
+    return bytes;
+  }
+  const cityFiles = (await Promise.all(storyFolders.map(folder => listAssets(publicDir, folder)))).flat().sort();
+  const streetBytes = await addWithinBudget([...playerFiles, ...cityFiles], MAX_STREET_BYTES);
+  const frontDoorBytes = await addWithinBudget(frontDoorFiles, MAX_FRONT_DOOR_BYTES);
+  return { entries, streetBytes, frontDoorBytes };
 }
 
 export function gameAssetCache(): Plugin {
@@ -36,17 +74,7 @@ export function gameAssetCache(): Plugin {
       workerPath = resolve(config.root, "scripts/game-asset-worker.js");
     },
     async generateBundle() {
-      const entries: Record<string, string> = {};
-      let bytes = 0;
-      const files = [...playerFiles, ...(await Promise.all(storyFolders.map((folder) => listAssets(publicDir, folder)))).flat()];
-      for (const file of [...new Set(files)].sort()) {
-        const data = await readFile(join(publicDir, file));
-        // Keep cache growth bounded even if more models are added to the game.
-        if (bytes + data.length > MAX_CACHE_BYTES) continue;
-        const resource = file.split("/").map(encodeURIComponent).join("/");
-        entries[resource] = createHash("sha256").update(data).digest("hex").slice(0, 24);
-        bytes += data.length;
-      }
+      const { entries } = await buildGameAssetRevisions(publicDir);
       const worker = await readFile(workerPath, "utf8");
       this.emitFile({
         type: "asset",

@@ -16,6 +16,7 @@ const launchBrowser=()=>chromium.launch({
   executablePath:process.env.CHROME_PATH, channel:options.channel, headless:!options.headed,args,
 });
 const routeUrl=new URL("/saigon?perf=1&perfTrace=1",options.base);
+if(options.quality && options.quality!=="auto")routeUrl.searchParams.set("quality",options.quality);
 if(options.renderAttribution)routeUrl.searchParams.set("perfAttribution","1");
 const route=routeUrl.href;
 const phasedUrl=new URL(route);
@@ -78,7 +79,9 @@ const sample=(page,includeBoundary=false)=>page.evaluate(includeBoundary=>{
     performance:perf ?? null, position:state?.feet ?? null,
     weather:state?.weather ?? null,timeOfDay:state?.timeOfDay ?? null,
     webglRenderer:ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : null,
-    selectedSoftwarePath:data?.software ?? null, canvasCount:document.querySelectorAll("canvas").length,
+    selectedSoftwarePath:data?.software ?? null, softwareRenderer:engine?.isSoftwareRenderer??null,
+    renderBudget:engine?.cityRenderBudget??null, drawingBuffer:gl?{width:gl.drawingBufferWidth,height:gl.drawingBufferHeight}:null,
+    canvasCount:document.querySelectorAll("canvas").length,
     residence:data?.getResidenceStreamStats?.() ?? null,
     population:traffic ? {trafficVehiclesInSimulation:traffic.vehicleCount,vehiclesInJunctions:traffic.activeInJunctions,
       cityPedestrians:data.cityPedestrians ?? null,cityWalkers:data.cityWalkers ?? null,cityGathering:data.cityGathering ?? null} : null,
@@ -382,7 +385,7 @@ async function runPhasedScenario(iteration,scenario) {
     else await page.goto(phasedRoute,{waitUntil:"domcontentloaded",timeout:options.timeout});
     await ready(page);
     const observedReadyMs=Date.now()-readyStarted, initial=await sample(page,true);
-    const renderer=rendererKind(initial.webglRenderer,options.software||initial.selectedSoftwarePath===true);
+    const renderer=rendererKind(initial.webglRenderer,options.software||(initial.softwareRenderer??initial.selectedSoftwarePath)===true);
     if(options.requireHardware&&renderer!=="hardware-indicated") throw Error(`Hardware acceleration not verified: ${initial.webglRenderer ?? "none reported"}`);
     if(options.renderAttribution&&!initial.performance?.renderAttribution)throw Error("Render attribution not available on this revision");
     const result=phase==="loading" ? {...startupResult(initial),status:"ok"} : await runPhase(page,observer,scenario);
@@ -542,7 +545,7 @@ async function runLegacyScenarios(iteration) {
           await ready(page); hasWarmCache=true;
           const readyMs=Date.now()-readyStarted;
           const initial=await sample(page);
-          const renderer=rendererKind(initial.webglRenderer,options.software||initial.selectedSoftwarePath===true);
+          const renderer=rendererKind(initial.webglRenderer,options.software||(initial.softwareRenderer??initial.selectedSoftwarePath)===true);
           if(options.requireHardware&&renderer!=="hardware-indicated")throw Error(`Hardware acceleration not verified: ${initial.webglRenderer ?? "none reported"}`);
           if(options.renderAttribution&&!initial.performance?.renderAttribution)throw Error("Render attribution not available on this revision");
           const detail=await execute(page,scenario);

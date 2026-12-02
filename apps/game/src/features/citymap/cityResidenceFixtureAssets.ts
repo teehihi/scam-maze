@@ -42,7 +42,20 @@ const CABIN_PARTS = ["Object_4", "Object_6", "Object_7", "Object_8", "Object_9",
   "Object_29", "Object_30", "Object_36", "Object_37", "Object_38", "Object_40", ...CABIN_PAIRS];
 const LANDING_PARTS = ["Object_17", "Object_18", "Object_22", "Object_23", "Object_25", "Object_26", "Object_27", ...LANDING_PAIRS];
 
-type LiftSkin = { updateDoor(open: number): void; isReady():boolean };
+type LiftSkin = { updateDoor(open: number): void; isReady():boolean; isSettled(boarding?:boolean):boolean };
+export const LIFT_APPEARANCE_TIMEOUT_MS = 6000;
+
+/** Once an accessible cabin opens with a fallback, a late request may not replace it. */
+export function createLiftAppearanceChoice() {
+  let choice:"pending"|"native"|"fallback"="pending";
+  let deadline=Infinity;
+  return {
+    beginBoarding(now:number) { deadline=Math.min(deadline,now+LIFT_APPEARANCE_TIMEOUT_MS); },
+    installNative() { if(choice!=="pending")return false; choice="native"; return true; },
+    useFallback() { if(choice==="pending")choice="fallback"; },
+    state(now:number) { if(choice==="pending"&&now>=deadline)choice="fallback"; return choice; },
+  };
+}
 type AddLiftControls = (kit:T.Group)=>void|(()=>void);
 
 /** Install the actual cab or landing asset with the original node matrices and door morph targets. */
@@ -128,18 +141,41 @@ export function createResidenceFixtureAssets(root: T.Object3D, stage?: StageCity
     /** One cached native kit, installed on distinct cabin and level parents. */
     elevator(parent:T.Group, fallback:T.Object3D, landing:boolean, shouldPrioritize:()=>boolean, controls:AddLiftControls):LiftSkin {
       let value=0, drive:((amount:number)=>void)|undefined;
-      if(!disposed)void load("lift",shouldPrioritize).then(template=>{
-        if(!template||disposed||!root.parent||!parent.parent)return;
+      const choice=createLiftAppearanceChoice();
+      const fail=()=>{ choice.useFallback(); fallback.visible=true; };
+      if(disposed) fail();
+      else void load("lift",shouldPrioritize).then(template=>{
+        if(disposed||!root.parent||!parent.parent||choice.state(performance.now())!=="pending")return;
+        if(!template){fail();return;}
         const asset=splitResidenceLift(template.scene,landing);
-        if(!asset)return;
-        place(parent,asset.kit,landing?"residence-authored-elevator-landing":"residence-authored-elevator-cabin");
-        const release=controls(asset.kit);
-        if(release)extras.add(release);
-        drive=asset.updateDoor;
-        drive(value);
-        fallback.visible=false;
-      });
-      return { updateDoor(open:number){value=open;drive?.(open);},isReady:()=>Boolean(drive) };
+        if(!asset){fail();return;}
+        try {
+          place(parent,asset.kit,landing?"residence-authored-elevator-landing":"residence-authored-elevator-cabin");
+          const release=controls(asset.kit);
+          if(release)extras.add(release);
+          drive=asset.updateDoor;
+          drive(value);
+          choice.installNative();
+          fallback.visible=false;
+        } catch(error) {
+          drive=undefined;
+          mounted.delete(asset.kit);
+          asset.kit.removeFromParent();
+          console.warn("[residence] Could not install authored elevator cabin",error);
+          fail();
+        }
+      }).catch(fail);
+      return {
+        updateDoor(open:number){value=open;drive?.(open);},
+        isReady:()=>Boolean(drive),
+        isSettled(boarding=false){
+          const now=performance.now();
+          if(boarding)choice.beginBoarding(now);
+          const state=choice.state(now);
+          if(state==="fallback")fallback.visible=true;
+          return state!=="pending";
+        },
+      };
     },
     dispose() {
       disposed=true;

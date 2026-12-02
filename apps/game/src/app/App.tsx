@@ -1,12 +1,8 @@
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
-import { useTranslation } from "react-i18next";
 import { MainMenuOverlay } from "../features/menu/MainMenuOverlay";
 import { MenuStartupLoading } from "../features/loading/MenuStartupLoading";
 import { ChapterLoadingFlow } from "../features/loading/ChapterLoadingFlow";
 import { ChapterPlaceholder } from "../features/chapter/ChapterPlaceholder";
-import { shouldPlayPrologue } from "../features/prologue/prologueGate";
-import type { PrologueBuildProgress } from "../features/prologue/ProloguePage";
-import type { LoadingHold } from "../features/loading/ChapterLoadingFlow";
 import type { RoomEntryStatus } from "../features/chapter1/room/RoomChapterPage";
 import type { ContinueAvailability } from "../features/menu/MainMenuOverlay";
 import { DEFAULT_CHAPTER_ID, getChapter } from "../game/chapters/chapterRegistry";
@@ -18,24 +14,35 @@ import { checkBasicWebGLSupport } from "../game/loading/deviceCapabilities";
 import { createLocalStorageSaveSource } from "../game/saves/saveGame";
 import type { GameSettings } from "@scammaze/shared-types";
 import { applyLocale, i18n } from "../i18n";
+import { loadPreviewWorldLocales } from "../i18n/previewWorldLocales";
 import { loadSettings, saveSettings } from "./settingsStorage";
 
 // The menu scene preloads its 3D street and sky. Keep those requests out of direct game-world routes.
 const GameCanvas = lazy(() => import("../game/core/GameCanvas").then(module => ({ default: module.GameCanvas })));
 
 // Standalone playgrounds and map previews must not ride along with the menu or Chapter 1.
-const TestMovePage = lazy(() => import("../features/testmove").then((module) => ({ default: module.TestMovePage })));
-const UEHPage = lazy(() => import("../features/ueh").then((module) => ({ default: module.UEHPage })));
-const HuePage = lazy(() => import("../features/hue").then((module) => ({ default: module.HuePage })));
+const TestMovePage = lazy(async () => {
+  const [, module] = await Promise.all([loadPreviewWorldLocales("testmove"), import("../features/testmove")]);
+  return { default: module.TestMovePage };
+});
+const UEHPage = lazy(async () => {
+  const [, module] = await Promise.all([loadPreviewWorldLocales("ueh"), import("../features/ueh")]);
+  return { default: module.UEHPage };
+});
+const HuePage = lazy(async () => {
+  const [, module] = await Promise.all([loadPreviewWorldLocales("hue"), import("../features/hue")]);
+  return { default: module.HuePage };
+});
 
 // The Mekong world is large (its own procedural builders plus the ambient-occlusion pass), so it
 // is only downloaded when someone opens /mientay; the menu does not pay for it.
-const MientayPage = lazy(() => import("../features/mientay").then((module) => ({ default: module.MientayPage })));
+const MientayPage = lazy(async () => {
+  const [, module] = await Promise.all([loadPreviewWorldLocales("mientay"), import("../features/mientay")]);
+  return { default: module.MientayPage };
+});
 
 // The two prototype worlds below are standalone engines that are not part of the story chapters
 // yet. They are only downloaded when someone opens /khupho or /roomv2.
-// The new-game prologue (neighborhood, then the apartment) is also its own chunk.
-const ProloguePage = lazy(() => import("../features/prologue").then((module) => ({ default: module.ProloguePage })));
 const KhuphoPage = lazy(() => import("../features/khupho").then((module) => ({ default: module.KhuphoPage })));
 // Bản đồ Sài Gòn sinh tự động (`cityGen`) — chunk riêng, chỉ tải khi mở /saigon.
 const CityPage = lazy(() => import("../features/citymap/CityPage").then((module) => ({ default: module.CityPage })));
@@ -46,7 +53,7 @@ const SaigonEnginePage = lazy(() =>
 );
 const TestBusPage = lazy(() => import("../features/testbus").then((module) => ({ default: module.TestBusPage })));
 const RoomV2Page = lazy(() => import("../features/roomv2").then((module) => ({ default: module.RoomV2Page })));
-// The rebuilt Chapter 1 page (saved games and ?skip-prologue) is the room plus the chapter layer.
+// Chapter 1 starts in Alex’s room for both New Game and Continue.
 const RoomChapterPage = lazy(() =>
   import("../features/chapter1/room/RoomChapterPage").then((module) => ({ default: module.RoomChapterPage })),
 );
@@ -63,7 +70,6 @@ function getBrowserStorage(): Storage | undefined {
 type Screen =
   | { kind: "menu" }
   | { kind: "chapter-loading"; request: ChapterLoadRequest }
-  | { kind: "prologue"; session: ChapterSession }
   | { kind: "chapter"; session: ChapterSession };
 
 const saveSource = createLocalStorageSaveSource();
@@ -179,7 +185,7 @@ export const App: React.FC = () => {
   }, [startChapterLoading]);
 
   // The new game opens in the room that was built in the background on the menu, with no loading
-  // screen. Only when the new game goes straight to the apartment (no prologue).
+  // screen.
   const enterNewGameDirect = useCallback(() => {
     const chapter = getChapter(DEFAULT_CHAPTER_ID);
     if (!chapter) {
@@ -190,8 +196,7 @@ export const App: React.FC = () => {
   }, [startNewGameLoading]);
 
   const directNewGameAllowed =
-    !!getChapter(DEFAULT_CHAPTER_ID)?.gameplayAvailable &&
-    !shouldPlayPrologue({ origin: "new-game" }, typeof window === "undefined" ? "" : window.location.search);
+    !!getChapter(DEFAULT_CHAPTER_ID)?.gameplayAvailable;
   const instantNewGame = useInstantNewGame({
     enabled: route === "menu" && screen.kind === "menu" && !showLoading && directNewGameAllowed,
     available: route === "menu" && screen.kind === "menu" && directNewGameAllowed,
@@ -220,39 +225,15 @@ export const App: React.FC = () => {
     setStagedResume(null);
     setScreen((prev) => {
       if (prev.kind !== "chapter-loading") return prev;
-      // A new game starts with the prologue; saved games and `?skip-prologue` go to the chapter.
-      return getChapter(session.chapterId)?.gameplayAvailable && shouldPlayPrologue(session, window.location.search)
-        ? { kind: "prologue", session }
-        : { kind: "chapter", session };
+      return { kind: "chapter", session };
     });
   }, []);
 
-  // A new game's prologue is built behind the chapter loading screen, which stays up until the
-  // neighborhood is ready and drawing steady frames. One loading screen, then the street.
-  const prologueRequested =
-    screen.kind === "chapter-loading" &&
-    screen.request.kind === "new-game" &&
-    !!getChapter(screen.request.chapterId)?.gameplayAvailable &&
-    shouldPlayPrologue({ origin: "new-game" }, typeof window === "undefined" ? "" : window.location.search);
-  const prologueMounted = prologueRequested || screen.kind === "prologue";
-  const [prologueBuild, setPrologueBuild] = useState<PrologueBuildProgress | null>(null);
-  useEffect(() => {
-    if (!prologueMounted) setPrologueBuild(null);
-  }, [prologueMounted]);
   const roomPreloadRequest = useMemo(() => ({
     quality: settings.graphicsQuality === "high" ? "high" as const : "low" as const,
     language: settings.language,
     translate: translateRoomText,
   }), [settings.graphicsQuality, settings.language]);
-  const { t: tLoading } = useTranslation("loading");
-  const loadingHold: LoadingHold | null = prologueRequested
-    ? {
-        progress: prologueBuild?.fraction ?? 0,
-        stage: tLoading(`prologueStreet.${prologueBuild?.step ?? "world"}`),
-        done: prologueBuild?.done ?? false,
-      }
-    : null;
-
   const handleReturnToMenu = useCallback(() => {
     setStagedResume(null);
     setResumeEntryStatus(undefined);
@@ -261,7 +242,7 @@ export const App: React.FC = () => {
   }, []);
 
   // Keep the same live room mounted through the original curtain for New Game and Continue.
-  const roomUnderCurtain = screen.kind === "chapter-loading" && !prologueRequested;
+  const roomUnderCurtain = screen.kind === "chapter-loading";
   const roomSession = screen.kind === "chapter" ? screen.session : roomUnderCurtain ? stagedResume : null;
   const audioContextRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
@@ -277,9 +258,8 @@ export const App: React.FC = () => {
   const ambientFadedInRef = useRef<boolean>(false);
   // Menu music is faded out on chapter screens; the street ambient keeps playing.
   const onMenuScreen = screen.kind === "menu";
-  // The prologue and the chapter room play their own sound (the street recording, muffled indoors),
-  // so the menu's copy fades out.
-  const inPrologue = screen.kind === "prologue" || screen.kind === "chapter";
+  // The chapter room owns its sound; the menu’s copy fades out.
+  const inChapter = screen.kind === "chapter";
   const onMenuScreenRef = useRef(onMenuScreen);
   onMenuScreenRef.current = onMenuScreen;
 
@@ -373,9 +353,11 @@ export const App: React.FC = () => {
     }
   }, [settings.soundEnabled, handleUpdateSettings, startMusicSource, startAmbientSource]);
 
-  // Initialize Web Audio Context and pre-decode both audio tracks into memory
+  // Menu-only audio owns one setup per visit to the app shell. Mute changes gain, not resources.
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || route !== "menu") return;
+    const initialAudio = audioSettingsRef.current;
+    const controller = new AbortController();
 
     const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtxClass) return;
@@ -384,7 +366,7 @@ export const App: React.FC = () => {
 
     // Master Gain
     const masterGain = ctx.createGain();
-    const initialMasterGain = settings.soundEnabled && route === "menu" ? 1.0 : 0;
+    const initialMasterGain = initialAudio.soundEnabled ? 1.0 : 0;
     masterGain.gain.setValueAtTime(initialMasterGain, ctx.currentTime);
     masterGain.connect(ctx.destination);
 
@@ -400,7 +382,7 @@ export const App: React.FC = () => {
 
     // SFX Gain (for button hover and UI interaction, prominent punch)
     const sfxGain = ctx.createGain();
-    const initialSfxGain = settings.soundEnabled ? Math.max(0, settings.sfxVolume * 1.5) : 0;
+    const initialSfxGain = initialAudio.soundEnabled ? Math.max(0, initialAudio.sfxVolume * 1.5) : 0;
     sfxGain.gain.setValueAtTime(initialSfxGain, ctx.currentTime);
     sfxGain.connect(masterGain);
 
@@ -413,7 +395,7 @@ export const App: React.FC = () => {
     let mounted = true;
 
     // Load & decode Button Hover SFX
-    fetch("/assets/audio/button_hover.mp3")
+    fetch("/assets/audio/button_hover.mp3", { signal: controller.signal })
       .then((res) => res.arrayBuffer())
       .then((data) => ctx.decodeAudioData(data))
       .then((decodedBuffer) => {
@@ -421,48 +403,48 @@ export const App: React.FC = () => {
         hoverBufferRef.current = decodedBuffer;
       })
       .catch((err) => {
-        console.warn("Failed to decode hover SFX:", err);
+        if (mounted) console.warn("Failed to decode hover SFX:", err);
       });
 
     // Load & decode BGM (menu_music.mp3 - chill theme)
-    fetch("/assets/audio/menu_music.mp3")
+    fetch("/assets/audio/menu_music.mp3", { signal: controller.signal })
       .then((res) => res.arrayBuffer())
       .then((data) => ctx.decodeAudioData(data))
       .then((decodedBuffer) => {
         if (!mounted) return;
         musicBufferRef.current = decodedBuffer;
-        if (route === "menu" && settings.soundEnabled) {
+        if (mounted && audioSettingsRef.current.soundEnabled) {
           startMusicSource();
         }
       })
       .catch((err) => {
-        console.warn("Failed to decode BGM audio:", err);
+        if (mounted) console.warn("Failed to decode BGM audio:", err);
       });
 
     // Load & decode Street Ambient (menu_ambient.mp3 - District 4 Saigon street chatter)
-    fetch("/assets/audio/menu_ambient.mp3")
+    fetch("/assets/audio/menu_ambient.mp3", { signal: controller.signal })
       .then((res) => res.arrayBuffer())
       .then((data) => ctx.decodeAudioData(data))
       .then((decodedBuffer) => {
         if (!mounted) return;
         ambientBufferRef.current = decodedBuffer;
-        if (route === "menu" && settings.soundEnabled) {
+        if (mounted && audioSettingsRef.current.soundEnabled) {
           startAmbientSource();
         }
       })
       .catch((err) => {
-        console.warn("Failed to decode street ambient audio:", err);
+        if (mounted) console.warn("Failed to decode street ambient audio:", err);
       });
 
     const unlockOnGesture = () => {
       if (ctx.state === "suspended") {
         ctx.resume().then(() => {
-          if (route === "menu" && settings.soundEnabled) {
+          if (mounted && audioSettingsRef.current.soundEnabled) {
             startMusicSource();
             startAmbientSource();
           }
         }).catch(() => {});
-      } else if (route === "menu" && settings.soundEnabled) {
+      } else if (mounted && audioSettingsRef.current.soundEnabled) {
         startMusicSource();
         startAmbientSource();
       }
@@ -475,6 +457,7 @@ export const App: React.FC = () => {
 
     return () => {
       mounted = false;
+      controller.abort();
       window.removeEventListener("pointerdown", unlockOnGesture);
       window.removeEventListener("click", unlockOnGesture);
       window.removeEventListener("keydown", unlockOnGesture);
@@ -499,7 +482,7 @@ export const App: React.FC = () => {
       musicFadedInRef.current = false;
       ambientFadedInRef.current = false;
     };
-  }, [route, settings.soundEnabled, startMusicSource, startAmbientSource]);
+  }, [route, startMusicSource, startAmbientSource]);
 
   // Ambient fade-in when scene becomes ready and loading finishes
   useEffect(() => {
@@ -508,7 +491,7 @@ export const App: React.FC = () => {
     if (!ambientGain || !ctx) return;
 
     if (sceneReady && !showLoading && route === "menu") {
-      const targetAmbient = settings.soundEnabled && !inPrologue ? Math.max(0, Math.min(1, settings.sfxVolume * 0.25)) : 0;
+      const targetAmbient = settings.soundEnabled && !inChapter ? Math.max(0, Math.min(1, settings.sfxVolume * 0.25)) : 0;
       if (!ambientFadedInRef.current) {
         ambientGain.gain.cancelScheduledValues(ctx.currentTime);
         if (targetAmbient === 0) {
@@ -527,7 +510,7 @@ export const App: React.FC = () => {
         ambientGain.gain.setTargetAtTime(targetAmbient, ctx.currentTime, 0.06);
       }
     }
-  }, [sceneReady, showLoading, route, inPrologue, settings.soundEnabled, settings.sfxVolume]);
+  }, [sceneReady, showLoading, route, inChapter, settings.soundEnabled, settings.sfxVolume]);
 
   // Reactive volume, route & mute synchronization with click-free 60ms transitions
   useEffect(() => {
@@ -658,15 +641,16 @@ export const App: React.FC = () => {
   // Route: / -> Original Main Menu Scene & Overlay
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#13111f]">
-      {/* 3D WebGL Canvas Layer */}
-      <Suspense fallback={null}>
+      {/* Keep the menu for Cancel during loading, not for the whole gameplay session.
+          A paused render loop still retains its WebGL context and resident GPU assets. */}
+      {(screen.kind === "menu" || screen.kind === "chapter-loading") && <Suspense fallback={null}>
         <GameCanvas
           settings={settings}
           onSceneReady={handleSceneReady}
           onSceneError={handleSceneError}
           paused={screen.kind !== "menu"}
         />
-      </Suspense>
+      </Suspense>}
 
       {/* HTML / React Menu Overlay */}
       {screen.kind === "menu" && (
@@ -681,28 +665,9 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Same element for both screens, so the world built during loading is kept when it is revealed. */}
-      {prologueMounted && (
-        <div key="prologue" className="absolute inset-0 z-40">
-          <Suspense fallback={<div className="h-full w-full bg-[#0d1117]" aria-busy="true" />}>
-            <ProloguePage
-              settings={settings}
-              onUpdateSettings={handleUpdateSettings}
-              onHoverSound={playHoverSound}
-              onBackToMenu={handleReturnToMenu}
-              revealed={screen.kind === "prologue"}
-              onBuildProgress={setPrologueBuild}
-              session={screen.kind === "prologue" ? screen.session : undefined}
-              saveSource={saveSource}
-            />
-          </Suspense>
-        </div>
-      )}
-
       {screen.kind === "chapter-loading" && (
         <ChapterLoadingFlow
-          hold={loadingHold}
-          prepareRoom={prologueRequested ? undefined : roomPreloadRequest}
+          prepareRoom={roomPreloadRequest}
           request={screen.request}
           onStageResume={roomUnderCurtain ? stageResume : undefined}
           resumeStatus={resumeEntryStatus}
@@ -711,7 +676,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Saved games and ?skip-prologue: the apartment with the chapter layer. Chapters without gameplay keep the placeholder. */}
+      {/* The playable chapter adopts the room prepared by the curtain. */}
       {roomSession &&
         (getChapter(roomSession.chapterId)?.gameplayAvailable ? (
           <div key="chapter" className="absolute inset-0 z-40">

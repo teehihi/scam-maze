@@ -1,12 +1,11 @@
 # Chapter 1: The Urgent Call
 
-> **Status: `DEPRECATED` (parked).** This document describes the **earlier street version** of
+> **Status: `DEPRECATED` (removed).** This document describes the **earlier street version** of
 > Chapter 1 (the player on the street, the shopkeeper Sam, a single bank-security call). That version
 > was replaced on 2026-11-16 (PR #49) by the room version, "The Urgent Call" with the narrative
 > subtitle "The False Victory": a double-deception story in the player's room (Room v2), with a
 > laptop, phone records, deductions, a third caller, five decisions and four endings. The street code
-> is parked in `apps/game/src/legacy/urgent-call-street/` and is not maintained, tested or reachable
-> from the game.
+> has been removed from the game repository. The former implementation is available in Git history.
 >
 > **For the current chapter** see [OVERVIEW.md section 4.2.3](../architecture/OVERVIEW.md#423-chapter-1-flow-and-room-v2-host-implemented)
 > and the spec `.kiro/specs/chapter-01-double-deception/` (requirements, design, tasks). The
@@ -15,8 +14,7 @@
 > the pull request history).
 >
 > What follows is kept as a record of the street version. Its file paths (for example
-> `features/chapter1/useCallTriggers.ts` and `features/chapter1/world/propLayout.ts`) now live under
-> `apps/game/src/legacy/urgent-call-street/`. The scenario id, title and subtitle at the end of
+> `features/chapter1/useCallTriggers.ts` and `features/chapter1/world/propLayout.ts`) refer to the retired source in Git history. The scenario id, title and subtitle at the end of
 > section 1 are still `chapter-1`, "The Urgent Call" and "The notification arrives before breakfast.".
 >
 > **Spec of the street version:** `.kiro/specs/chapter-01-the-urgent-call/`.

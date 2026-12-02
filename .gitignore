@@ -31,3 +31,6 @@ image-search/
 
 # Restricted third-party models for localhost previews, never part of production builds.
 apps/game/.private-assets/
+
+# Generated Vitest run artifacts.
+apps/game/.vitest/

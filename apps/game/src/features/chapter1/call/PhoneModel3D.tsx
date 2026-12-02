@@ -82,6 +82,7 @@ export interface PhoneModel3DProps {
   screenSink: PhoneScreenSink;
   /** `call` (default): the call framing with the room dimmed. `held`: the phone brought up with P, low on the right, no dimming. */
   placement?: "call" | "held";
+  besideLaptop?: boolean;
 }
 
 /** Screen anchor corners in anchor-local space (the anchor sits on the screen center). */
@@ -92,7 +93,7 @@ const SCREEN_CORNERS: ReadonlyArray<readonly [number, number]> = [
   [-SCREEN_WIDTH_M / 2, -SCREEN_HEIGHT_M / 2],
 ];
 
-export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMotion, openedAt, screenSink, placement = "call" }) => {
+export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMotion, openedAt, screenSink, placement = "call", besideLaptop = false }) => {
   const { scene } = useCallPhoneGLTF();
   const size = useThree((state) => state.size);
   const gl = useThree((state) => state.gl);
@@ -152,8 +153,8 @@ export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMoti
   const animateEntryRef = useRef(true);
 
   // Latest props for the frame callback without re-subscribing it.
-  const propsRef = useRef({ live, ringing, reducedMotion, openedAt, screenSink, placement });
-  propsRef.current = { live, ringing, reducedMotion, openedAt, screenSink, placement };
+  const propsRef = useRef({ live, ringing, reducedMotion, openedAt, screenSink, placement, besideLaptop });
+  propsRef.current = { live, ringing, reducedMotion, openedAt, screenSink, placement, besideLaptop };
   useEffect(() => {
     return () => {
       screenSink.publish(null);
@@ -173,7 +174,7 @@ export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMoti
     } else {
       screenSink.publish(null);
     }
-  }, [live, placement, invalidate, screenSink]);
+  }, [live, placement, besideLaptop, invalidate, screenSink]);
 
   // Default priority (0): R3F keeps rendering. Mounted after the player, so this runs after the
   // player runtime has moved the camera in the same frame.
@@ -194,7 +195,7 @@ export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMoti
     if (viewport.width <= 0 || viewport.height <= 0) return;
     const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : DEFAULT_FOV_DEG;
 
-    const layout = props.placement === "held" ? heldPhoneLayout(viewport) : computeCallLayout(viewport);
+    const layout = props.placement === "held" ? heldPhoneLayout(viewport, props.besideLaptop) : computeCallLayout(viewport);
     // The held phone leaves the room as it is; only a call dims it.
     dimming.visible = props.placement !== "held";
     const motion = {

@@ -7,6 +7,7 @@ import { buildSaigonLayout } from "./cityLayoutData";
 import { buildQ10PocketPark } from "./cityPocketPark";
 import { REAL_WORLD_RECTS, REAL_WORLD_TOWERS } from "./realWorldFootprint";
 import { D32_EAST_LINK_ID } from "./roadSpec";
+import { THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
 
 function polygonArea(points: SurfacePoint[]) {
   const [x, z] = points[0];
@@ -89,6 +90,17 @@ describe("map planning respects actual rendered street surfaces and authored par
     expect(city.streets.find(s => s.id === D32_EAST_LINK_ID)).toEqual(bare.streets.find(s => s.id === D32_EAST_LINK_ID));
     const unresolved = city.urbanRoadPlan!.ends.filter(end => end.kind === "unresolved");
     expect(unresolved.length).toBeGreaterThan(0);
-    expect(city.urbanRoadPlan!.ends.some(end => end.kind === "planned-terminus")).toBe(false);
+    // The contested parcel adds no terminals. This integrated map does have
+    // explicit caps from the surveyed Trần Hưng Đạo and blocked-span fixes.
+    const capped = city.urbanRoadPlan!.ends.filter(end => end.kind === "planned-terminus");
+    expect(capped.length).toBeGreaterThan(0);
+    for (const end of capped) {
+      const street = city.streets.find(s => s.id === end.streetId)!;
+      expect(street.id).not.toBe(D32_EAST_LINK_ID);
+      if (street.id === THD_OLD_STREET_ID) {
+        expect(end.end).toBe("end");
+        expect(end.at[0]).toBeCloseTo(THD_WEST_END_X);
+      } else expect(street.pavedTermini).toContain(end.end);
+    }
   }, 30000);
 });
