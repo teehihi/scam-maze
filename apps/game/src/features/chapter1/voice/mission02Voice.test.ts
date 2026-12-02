@@ -55,9 +55,10 @@ describe("Mission 02 recorded voice map", () => {
     }
   });
 
-  it("plays Cô Ba's Vietnamese interview recording without inventing an English clip", () => {
+  it("plays Cô Ba's interview recording in both supported locales", () => {
     expect(hasMission02Voice("m02.coba.interview.transfer_check")).toBe(true);
-    expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "en")).toBeNull();
+    expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "en")).toBe("/audio/mission02/en/lines/coba.interview.transfer_check.0.mp3");
+    expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "vi")).toBe("/audio/mission02/vi/lines/coba.interview.transfer_check.0.mp3");
   });
 
   it("does not use English for Vietnamese unless the fallback setting is on", () => {

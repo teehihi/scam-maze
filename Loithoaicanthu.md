@@ -253,39 +253,39 @@
 
 ### Cô Ba
 
-- Alex, is that you? The market office entrance is on this side. - Dialogue - **Missing**
-- Are you here for the 11:30 interview? Come to the main entrance, not the alley. - Dialogue - **Missing**
-- Past the money changers, the wide door with the green sign. Not the narrow alley on the left. - Dialogue - **Missing**
-- Good. I will be at the entrance with the shop ledger. - Dialogue - **Missing**
-- A pen and your questions. I have the shop records from the last three months. - Dialogue - **Missing**
-- Take your notes out when you are ready. I have the shop records here. - Dialogue - **Missing**
-- Sit here where the light is better. Ask what you need for the chapter. - Dialogue - **Missing**
-- We check the amount in our own bank app, match the sender name, and wait for the balance to update. A screenshot is not payment. - Dialogue - **Missing**
-- First we pause the handover. Then we check our account, confirm the amount, and only release the goods after the credit appears. - Dialogue - **Missing**
-- We do not argue over it. We stop the sale, ask the customer to check with their bank, and call our own bank if the transfer is still unclear. - Dialogue - **Missing**
+- Alex, is that you? The market office entrance is on this side. - Dialogue - **Recorded**
+- Are you here for the 11:30 interview? Come to the main entrance, not the alley. - Dialogue - **Recorded**
+- Past the money changers, the wide door with the green sign. Not the narrow alley on the left. - Dialogue - **Recorded**
+- Good. I will be at the entrance with the shop ledger. - Dialogue - **Recorded**
+- A pen and your questions. I have the shop records from the last three months. - Dialogue - **Recorded**
+- Take your notes out when you are ready. I have the shop records here. - Dialogue - **Recorded**
+- Sit here where the light is better. Ask what you need for the chapter. - Dialogue - **Recorded**
+- We check the amount in our own bank app, match the sender name, and wait for the balance to update. A screenshot is not payment. - Dialogue - **Recorded**
+- First we pause the handover. Then we check our account, confirm the amount, and only release the goods after the credit appears. - Dialogue - **Recorded**
+- We do not argue over it. We stop the sale, ask the customer to check with their bank, and call our own bank if the transfer is still unclear. - Dialogue - **Recorded**
 - We can still finish now that you are here. If you need another day, call before you come. - Dialogue - **Missing**
 - I had to open the stall. Message me first, and I'll tell you if I can make time later. - Dialogue - **Missing**
 - I had to open the stall. Message me first, and I'll tell you if I can make time later. - Dialogue - **Missing**
 - Okay, I'll check when I have a moment. - Dialogue - **Missing**
-- You made it back. We can do the interview now, before the market closes. - Dialogue - **Missing**
-- You came back. Sit down — we can still do the interview today. - Dialogue - **Missing**
-- Of course. Let us keep it focused: how do you check a transfer before handing over goods? - Dialogue - **Missing**
-- Yes, the main entrance. Do not come through the alley; the market staff will redirect you. - Dialogue - **Missing**
-- All right. Call before you come next time so I can keep a slot open. - Dialogue - **Missing**
-- Take your notes out when you are ready. I have the shop records here. - Dialogue - **Missing**
-- Sit here where the light is better. Ask what you need for the chapter. - Dialogue - **Missing**
-- We check the amount in our own bank app, match the sender name, and wait for the balance to update. A screenshot is not payment. - Dialogue - **Missing**
-- First we pause the handover. Then we check our account, confirm the amount, and only release the goods after the credit appears. - Dialogue - **Missing**
-- We do not argue over it. We stop the sale, ask the customer to check with their bank, and call our own bank if the transfer is still unclear. - Dialogue - **Missing**
+- You made it back. We can do the interview now, before the market closes. - Dialogue - **Recorded**
+- You came back. Sit down — we can still do the interview today. - Dialogue - **Recorded**
+- Of course. Let us keep it focused: how do you check a transfer before handing over goods? - Dialogue - **Recorded**
+- Yes, the main entrance. Do not come through the alley; the market staff will redirect you. - Dialogue - **Recorded**
+- All right. Call before you come next time so I can keep a slot open. - Dialogue - **Recorded**
+- Take your notes out when you are ready. I have the shop records here. - Dialogue - **Recorded**
+- Sit here where the light is better. Ask what you need for the chapter. - Dialogue - **Recorded**
+- We check the amount in our own bank app, match the sender name, and wait for the balance to update. A screenshot is not payment. - Dialogue - **Recorded**
+- First we pause the handover. Then we check our account, confirm the amount, and only release the goods after the credit appears. - Dialogue - **Recorded**
+- We do not argue over it. We stop the sale, ask the customer to check with their bank, and call our own bank if the transfer is still unclear. - Dialogue - **Recorded**
 - We can still finish now that you are here. If you need another day, call before you come. - Dialogue - **Missing**
-- Thank you, Alex. Send me the chapter when it is finished. - Dialogue - **Missing**
-- That is everything I use at the stall. Put it in the chapter before you hand it in. - Dialogue - **Missing**
-- Go on, you still have a chapter to finish. Call me if you need me to check a line. - Dialogue - **Missing**
-- The balance, not the screenshot. And never release goods on a promise. - Dialogue - **Missing**
-- Careful on the road. The market gets crowded at this hour. - Dialogue - **Missing**
-- We had to cancel today's interview. I can't fit in another one before the market closes. - Dialogue - **Missing**
-- We had to cancel today's interview. I can't fit in another one before the market closes. - Dialogue - **Missing**
-- Thank you for understanding. - Dialogue - **Missing**
+- Thank you, Alex. Send me the chapter when it is finished. - Dialogue - **Recorded**
+- That is everything I use at the stall. Put it in the chapter before you hand it in. - Dialogue - **Recorded**
+- Go on, you still have a chapter to finish. Call me if you need me to check a line. - Dialogue - **Recorded**
+- The balance, not the screenshot. And never release goods on a promise. - Dialogue - **Recorded**
+- Careful on the road. The market gets crowded at this hour. - Dialogue - **Recorded**
+- We had to cancel today's interview. I can't fit in another one before the market closes. - Dialogue - **Recorded**
+- We had to cancel today's interview. I can't fit in another one before the market closes. - Dialogue - **Recorded**
+- Thank you for understanding. - Dialogue - **Recorded**
 - Yes, I am expecting you at the market office. Come to the main entrance on the market side, not the alley. Call me if the traffic holds you up. - Dialogue - **Recorded**
 
 ### UEH Training Office
