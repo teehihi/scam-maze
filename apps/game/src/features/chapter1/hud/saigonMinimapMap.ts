@@ -1,7 +1,9 @@
+import { PETROLIMEX_LOT } from "../../citymap/cityAuthoredSiteBounds";
+import type { ArtPlace } from "./saigonMapPalette";
 import { BINH_TAY } from "../../testbus/openworld/world/binhTaySite";
 import type { City, CityRect } from "../../citymap/cityGen";
 import { CITY_SURFACE_CELL_METERS, type CitySurface, type SurfacePoint } from "../../citymap/citySurface";
-import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, residenceDriveFootprints } from "../../citymap/cityResidenceAmenitiesPlan";
+import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, residenceDriveFootprints, residenceGateApron } from "../../citymap/cityResidenceAmenitiesPlan";
 import { RESIDENCE_TOWERS, TOWER_HALF } from "../../citymap/cityResidencePlan";
 import { VINFAST_BUILDING } from "../../citymap/vinfastShowroomSite";
 import { coreWorldBuildingFootprints } from "../../citymap/coreWorldFootprints";
@@ -32,7 +34,15 @@ export type AreaKey="residence"|"market"|"landmark"|"showroom"|"boarding";
 export type MapAreaLabel={key:AreaKey;x:number;z:number};
 const areaLabel=(key:AreaKey,r:CityRect):MapAreaLabel=>({key,x:(r.x0+r.x1)/2,z:(r.z0+r.z1)/2});
 
+export interface MapArtworkPlace {
+  key:ArtPlace;
+  marker:NavPoint;
+  point:NavPoint;
+}
+const centerPoint=(r:CityRect)=>({x:(r.x0+r.x1)/2,z:(r.z0+r.z1)/2});
+
 export interface SaigonMinimapMap {
+  readonly artworkPlaces?: readonly MapArtworkPlace[];
   readonly areaLabels?: readonly MapAreaLabel[];
   readonly graph?: NavGraph;
   readonly findRenderedStreet?: (p:NavPoint)=>string|undefined;
@@ -56,6 +66,10 @@ export function createSaigonMinimapMap(
     areaLabel("market",BINH_TAY),
     {key:"boarding",x:22,z:-16.8}, // Phòng 6.07 in the boarding-house frontage
     {key:"landmark",x:26,z:-356},
+  ] : [];
+  const artworkPlaces:MapArtworkPlace[]=city ? [
+    {key:"market",marker:centerPoint(BINH_TAY),point:{x:-8,z:BINH_TAY.entry}},
+    {key:"fuel",marker:centerPoint(PETROLIMEX_LOT),point:{x:centerPoint(PETROLIMEX_LOT).x,z:-79}},
   ] : [];
   const tiles = new Map<string, Record<Layer, Polygon[]>>();
   const get = (key: string) => {
@@ -85,6 +99,9 @@ export function createSaigonMinimapMap(
       const {parcel}=city.apartmentClearance;
       add(parcel,"park");
       areaLabels.push(areaLabel("residence",parcel));
+      const gate=residenceGateApron(parcel);
+      artworkPlaces.push({key:"residence",marker:centerPoint(parcel),
+        point:{x:centerPoint(gate).x,z:gate.z0-4}});
       for (const drive of residenceDriveFootprints(parcel)) add(drive,"road");
       for (const tower of RESIDENCE_TOWERS) add(towerRect(tower),"building");
       for (const pool of [RESIDENCE_POOL.main,RESIDENCE_POOL.kids]) add(pool,"water",pool.points);
@@ -121,7 +138,7 @@ export function createSaigonMinimapMap(
   let lastKey = "";
   let lastView: Neighborhood;
   return {
-    graph,areaLabels,findRenderedStreet,
+    graph,areaLabels,artworkPlaces,findRenderedStreet,
     frame: city?.frame,
     neighborhood(x,z,radiusM) {
       const ax=cell(x-radiusM),az=cell(z-radiusM),bx=cell(x+radiusM),bz=cell(z+radiusM);

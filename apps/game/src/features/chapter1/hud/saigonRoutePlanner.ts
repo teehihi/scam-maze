@@ -1,5 +1,4 @@
 import type { SaigonRoadGraph } from "../../testbus/openworld/traffic/roadGraph";
-import { PETROLIMEX_LOT } from "../../citymap/cityAuthoredSiteBounds";
 import type { RoadEdge } from "../../testbus/openworld/traffic/types";
 
 export type NavPoint = { x: number; z: number };
@@ -11,8 +10,6 @@ export const NAV_PLACES = [
   { key: "long", point: BUI_THI_XUAN },
   { key: "landmark", point: { x: 26, z: -311 } },
   { key: "vinfast", point: { x: 153, z: -74.7 } },
-  { key: "fuel", point: { x: (PETROLIMEX_LOT.x0+PETROLIMEX_LOT.x1)/2, z: -79 },
-    marker: { x: (PETROLIMEX_LOT.x0+PETROLIMEX_LOT.x1)/2, z: (PETROLIMEX_LOT.z0+PETROLIMEX_LOT.z1)/2 } },
 ] as const;
 
 const distance = (a: NavPoint,b: NavPoint) => Math.hypot(a.x-b.x,a.z-b.z);
