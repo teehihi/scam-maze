@@ -23,8 +23,6 @@ export default {
     clear: "Xóa ghim",
     long: "Bùi Thị Xuân · gần chú Long",
     landmark: "Landmark 81",
-    market: "Chợ Bình Tây",
-    residence: "Chung cư Sông Xanh",
     fuel: "Cây xăng Pechonimex",
     vinfast: "VinFast",
     routeTo: "Dẫn đường đến {{place}}",

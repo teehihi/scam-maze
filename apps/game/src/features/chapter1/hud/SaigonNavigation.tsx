@@ -4,13 +4,12 @@ import { useTranslation } from "react-i18next";
 import { BRAND, CINE } from "../theme";
 import type { CSSProperties, Dispatch, PointerEvent, SetStateAction } from "react";
 import type { SaigonRadarData } from "./SaigonMinimap";
-import { MAP_INK, MAP_POI_ART, roofInk, type ArtPlace } from "./saigonMapPalette";
+import fuelIcon from "./assets/saigon-fuel-pump.webp";
 import "./saigonNavigation.css";
 import { MINIMAP_LAYERS } from "./saigonMinimapMap";
 import { findSaigonRoute, mapStreetName, mapStreetLabels, NAV_PLACES, type NavPoint, type SaigonRoute } from "./saigonRoutePlanner";
 
-type PlaceKey=(typeof NAV_PLACES)[number]["key"]|ArtPlace;
-const hasArt=(key:string):key is ArtPlace=>Object.hasOwn(MAP_POI_ART,key);
+type PlaceKey=(typeof NAV_PLACES)[number]["key"];
 
 export function useSaigonNavigation(radar: SaigonRadarData | null, enabled: boolean,
   controlled?: readonly [boolean,Dispatch<SetStateAction<boolean>>]) {
@@ -62,18 +61,18 @@ export function useSaigonNavigation(radar: SaigonRadarData | null, enabled: bool
   return {open:open&&enabled,close:()=>setOpen(false),destination,select,clear,route};
 }
 
-
+const colors={park:"#29403e",water:"#243a52",island:"#3b5049",sidewalk:"#383647",road:"#504e60",building:"#2f2c3d"};
 const theme={
   "--map-bg":BRAND.graphite,"--map-panel":CINE.color.panelRgb,
   "--map-border":CINE.color.borderStrong,"--map-text":CINE.color.text,
   "--map-muted":CINE.color.textMuted,"--map-accent":CINE.color.accentText,
-  "--map-selected":CINE.color.selectedBg,"--map-ground":MAP_INK.ground,
+  "--map-selected":CINE.color.selectedBg,
 } as CSSProperties;
 const marker=(n:number)=>n.toFixed(1);
 const MAX_ZOOM=8;
 const LABEL_ZOOM=3.5;
 const PLAYER_ZOOM=4;
-const PLACE_ICONS={long:Wrench,landmark:Building2,vinfast:Building2,fuel:MapPin,residence:MapPin,market:MapPin,quest:MapPin};
+const PLACE_ICONS={long:Wrench,landmark:Building2,vinfast:Building2,fuel:MapPin,quest:MapPin};
 
 export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnType<typeof useSaigonNavigation>}) {
   const {t,i18n}=useTranslation("chapter1");
@@ -89,16 +88,8 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
   const drag=useRef<{id:number;x:number;y:number;anchor:NavPoint;scale:number;moved:boolean}|null>(null);
   const layers=useMemo(()=>{
     const view=radar.map?.neighborhood(cx,cz,Math.max(width,height)*.55);
-    return MINIMAP_LAYERS.flatMap(layer=>{
-      const paths=new Map<string,string>();
-      for(const poly of view?.[layer]??[]) {
-        if(poly.length<3)continue;
-        const fill=layer==="building"?roofInk(poly[0][0],poly[0][1]):MAP_INK[layer];
-        const path="M"+poly.map(([x,z])=>marker(x)+","+marker(z)).join("L")+"Z";
-        paths.set(fill,(paths.get(fill)??"")+path);
-      }
-      return [...paths].map(([fill,d])=>({layer,fill,d}));
-    });
+    return MINIMAP_LAYERS.map(layer=>({layer,d:[...(view?.[layer]??[])].map(poly=>
+      poly.length>2?"M"+poly.map(([x,z])=>marker(x)+","+marker(z)).join("L")+"Z":"").join("")}));
   },[radar.map,cx,cz,width,height]);
   useEffect(()=>{
     closeRef.current?.focus();
@@ -140,8 +131,7 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     [graph,graph?.edges.size,zoom,x0,z0,w,h,scale]);
   const pin=nav.route?.destination??nav.destination?.point;
   const places:readonly {key:PlaceKey|"quest";point:NavPoint;marker?:NavPoint;label:string}[]=[
-    ...NAV_PLACES.map(place=>({...place,label:t(`map.${place.key}`)})),
-    ...(radar.map?.artworkPlaces??[]).map(place=>({...place,label:t(`map.${place.key}`)})),
+    ...NAV_PLACES.filter(place=>place.key!=="fuel"||radar.map?.frame).map(place=>({...place,label:t(`map.${place.key}`)})),
     ...(radar.questPin ? [{key:"quest" as const,point:radar.questPin,label:radar.questPin.label}] : []),
   ];
   const placeLabel=nav.destination?.labelKey?t(`map.${nav.destination.labelKey}`):nav.destination?.label??t("map.waypoint");
@@ -181,21 +171,16 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     <svg ref={mapRef} aria-label={t("map.canvas")}
       viewBox={[x0,z0,w,h].join(" ")} className="saigon-map__canvas"
       onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={()=>{drag.current=null;}}>
-      {layers.map(({layer,fill,d})=><path key={layer+fill} d={d} fill={fill}
-        stroke={layer==="building"?MAP_INK.roofEdge:undefined} strokeWidth={.48} strokeLinejoin="round" />)}
-      {nav.route && <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
-        <polyline points={nav.route.points.map(a=>a.x+","+a.z).join(" ")}
-          stroke={MAP_INK.routeOutline} strokeWidth="7" vectorEffect="non-scaling-stroke" />
-        <polyline points={nav.route.points.map(a=>a.x+","+a.z).join(" ")}
-          stroke={MAP_INK.route} strokeWidth="4" vectorEffect="non-scaling-stroke" />
-      </g>}
-      {labels.length>0 && <g data-testid="street-labels" className="saigon-map__street-labels" fontSize={11.5*scale}>
+      {layers.map(({layer,d})=><path key={layer} d={d} fill={colors[layer]} />)}
+      {nav.route && <polyline points={nav.route.points.map(a=>a.x+","+a.z).join(" ")} fill="none" stroke={BRAND.lavender}
+        strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+      {labels.length>0 && <g data-testid="street-labels" className="saigon-map__street-labels" fontSize={12*scale}>
         {labels.map(({name,x,z,angle})=><text key={name} x={x} y={z} transform={`rotate(${angle} ${x} ${z})`}
-          textAnchor="middle" dominantBaseline="central" strokeWidth={2.6*scale}>{name}</text>)}
+          textAnchor="middle" dominantBaseline="central" strokeWidth={3.5*scale}>{name}</text>)}
       </g>}
       <g className="saigon-map__area-labels" fontSize={13*scale}>
         {radar.map?.areaLabels?.filter(q=>q.x>x0+w*.06&&q.x<x0+w*.94&&q.z>z0+h*.05&&q.z<z0+h*.95).map(q=>
-          <text key={q.key} x={q.x} y={q.z+((q.key==="market"||q.key==="residence")&&zoom>=2?13*scale:0)} textAnchor="middle" dominantBaseline="central" strokeWidth={5*scale}>
+          <text key={q.key} x={q.x} y={q.z} textAnchor="middle" dominantBaseline="central" strokeWidth={5*scale}>
             {t(`map.area.${q.key}`)}
           </text>)}
       </g>
@@ -207,24 +192,20 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
           onPointerDown={e=>e.stopPropagation()} onPointerUp={e=>e.stopPropagation()}
           onClick={e=>{e.stopPropagation();choosePlace(place);}}
           onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.stopPropagation();e.preventDefault();choosePlace(place);}}}>
-          <title>{label}</title>
-          {hasArt(key)? <>
-            <rect x={-20} y={-39} width={40} height={42} fill="transparent"/>
-            <image className="saigon-map__poi-art" href={MAP_POI_ART[key]} x={-20} y={-37} width={40} height={40} aria-hidden="true"/>
-          </>:<>
-            <circle r="14" fill="transparent"/><circle className="saigon-map__poi-badge" r="10"/>
-            <Icon x={-6} y={-6} size={12} strokeWidth={1.8} aria-hidden="true"/>
-          </>}
+          <title>{label}</title><circle r="15" fill="transparent"/>
+          <circle className="saigon-map__poi-badge" r="11" />
+          {key==="fuel" ? <image href={fuelIcon} x={-8.5} y={-8.5} width={17} height={17} aria-hidden="true"/>
+            : <Icon x={-6} y={-6} size={12} strokeWidth={1.8} aria-hidden="true" />}
         </g>;
       })}
       {pin && <g transform={`translate(${pin.x},${pin.z}) scale(${scale})`}>
-        <path d="M0 0C-2-4-7-8-7-13a7 7 0 0 1 14 0C7-8 2-4 0 0Z" fill={BRAND.lavender} stroke={MAP_INK.route} strokeWidth="1.5"/>
+        <path d="M0 0C-2-4-7-8-7-13a7 7 0 0 1 14 0C7-8 2-4 0 0Z" fill={BRAND.lavender} stroke={BRAND.graphite} strokeWidth="1.5"/>
         <circle cy="-13" r="2.1" fill={BRAND.graphite} />
       </g>}
       <g transform={`translate(${p.x},${p.z}) rotate(${radar.headingDeg}) scale(${scale})`} pointerEvents="none">
-        <circle r="18" fill={MAP_INK.player} opacity=".35"/>
-        <circle r="12" fill="#17334c" stroke="#e4f4ff" strokeWidth="1.4" />
-        <path d="M0,-8 L5.6,5 L0,2.8 L-5.6,5 Z" fill="#bcecff" />
+        <circle r="17" fill={BRAND.lavender} opacity=".15"/>
+        <circle r="12" fill={BRAND.graphite} stroke={BRAND.lavender} strokeWidth="1.25" />
+        <path d="M0,-8 L5.6,5 L0,2.8 L-5.6,5 Z" fill={BRAND.ivory} />
       </g>
     </svg>
     <div className="saigon-map__actions">

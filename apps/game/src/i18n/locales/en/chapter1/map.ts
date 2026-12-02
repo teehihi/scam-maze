@@ -23,8 +23,6 @@ export default {
     clear: "Remove pin",
     long: "Bùi Thị Xuân · near Uncle Long",
     landmark: "Landmark 81",
-    market: "Bình Tây Market",
-    residence: "Sông Xanh Residences",
     fuel: "Pechonimex Fuel Station",
     vinfast: "VinFast",
     routeTo: "Route to {{place}}",

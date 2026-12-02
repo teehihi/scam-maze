@@ -5,7 +5,6 @@ import React, { useEffect, useRef } from "react";
 import type { StoryNpcRadarBlip } from "../../testbus/openworld/simulation/storyNpcs";
 import type { SaigonRoute } from "./saigonRoutePlanner";
 import { SAIGON_ROADS } from "./saigonRoads";
-import { MAP_INK, MAP_POI_ART, type ArtPlace } from "./saigonMapPalette";
 import type { MinimapLayer, SaigonMinimapMap } from "./saigonMinimapMap";
 
 export interface SaigonRadarData {
@@ -42,21 +41,21 @@ const LANDMARKS = [
 ] as const;
 
 const COLORS = {
-  bg: MAP_INK.ground,
-  avenue: MAP_INK.road,
-  boulevard: MAP_INK.road,
-  alley: MAP_INK.sidewalk,
+  bg: "#13121e",
+  avenue: "#3d3c52",
+  boulevard: "#343348",
+  alley: "#4c465c",
   centerline: "rgba(243, 239, 228, 0.14)",
   grid: "rgba(185, 165, 245, 0.06)",
 };
 
 const MAP_LAYERS = [
-  ["park", MAP_INK.park],
-  ["water", MAP_INK.water],
-  ["island", MAP_INK.island],
-  ["sidewalk", MAP_INK.sidewalk],
-  ["road", MAP_INK.road],
-  ["building", MAP_INK.building],
+  ["park", "#20392e"],
+  ["water", "#183c55"],
+  ["island", "#426049"],
+  ["sidewalk", "#45475c"],
+  ["road", "#62667e"],
+  ["building", "#2d344b"],
 ] as const satisfies readonly (readonly [MinimapLayer, string])[];
 
 function lerpAngleRad(from: number, to: number, alpha: number): number {
@@ -80,12 +79,6 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
     const cv = canvasRef.current;
     const ctx = cv?.getContext?.("2d");
     if (!cv || !ctx) return;
-    const art=new Map<ArtPlace,HTMLImageElement>();
-    for(const [key,src] of Object.entries(MAP_POI_ART)) {
-      const icon=new Image();
-      icon.src=src;
-      art.set(key as ArtPlace,icon);
-    }
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = Math.round(size * dpr);
@@ -156,7 +149,7 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
           ctx.fillStyle = color;
           ctx.fill(path);
           if (layer === "building") {
-            ctx.strokeStyle = MAP_INK.roofEdge;
+            ctx.strokeStyle = "#171b2a";
             ctx.lineWidth = .6 / scale;
             ctx.stroke(path);
           }
@@ -204,8 +197,8 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
         ctx.transform(rx*scale,-fx*scale,rz*scale,-fz*scale,
           r-(smoothX*rx+smoothZ*rz)*scale,r+(smoothX*fx+smoothZ*fz)*scale);
         ctx.lineCap="round"; ctx.lineJoin="round";
-        ctx.strokeStyle=MAP_INK.routeOutline; ctx.lineWidth=5.4/scale; ctx.stroke(routePath);
-        ctx.strokeStyle=MAP_INK.route; ctx.lineWidth=2.9/scale; ctx.stroke(routePath);
+        ctx.strokeStyle="#1d2740"; ctx.lineWidth=5.4/scale; ctx.stroke(routePath);
+        ctx.strokeStyle="#71e2ff"; ctx.lineWidth=2.9/scale; ctx.stroke(routePath);
         ctx.restore();
         const {x,z}=cur.navigation.destination;
         const [px,py]=toScreen(x,z);
@@ -232,16 +225,6 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
       ctx.arc(r, r, r * 0.56, -Math.PI * 0.72, -Math.PI * 0.28);
       ctx.closePath();
       ctx.fill();
-
-      // The three illustrated stickers stay upright while radar geometry rotates.
-      for(const poi of cur.map?.artworkPlaces??[]) {
-        const icon=art.get(poi.key);
-        if(!icon?.complete||!icon.naturalWidth)continue;
-        const [x,y]=toScreen(poi.marker.x,poi.marker.z);
-        const d=Math.hypot(x-r,y-r);
-        if(d<18||d>r-13)continue;
-        ctx.drawImage(icon,x-11,y-18,22,22);
-      }
 
       // Clamped landmark markers (home 6.07, Bitexco, Landmark 81)
       const edgeR = r - 11;
