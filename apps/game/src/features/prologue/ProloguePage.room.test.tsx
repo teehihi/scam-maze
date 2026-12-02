@@ -13,6 +13,8 @@ const harness = vi.hoisted(() => ({
   layer: null as null | { bridge: unknown; session: ChapterSession; engineReady?: boolean; modelAllowed?: boolean },
   layerMounts: 0,
   streetMuted: [] as boolean[],
+  streetVolume: [] as number[],
+  roomSfxVolume: [] as number[],
   enterHome: (() => undefined) as () => void,
   /** ctivate calls of the room engine stub. */
   activate: [] as unknown[],
@@ -31,6 +33,7 @@ vi.mock("../khupho/KhuphoStoryWorld", () => ({
       props.onReady({
         audio: { setMuted: (m: boolean) => void harness.streetMuted.push(m), setDuck: () => undefined },
         begin: () => undefined,
+        setVolume: (v: number) => void harness.streetVolume.push(v),
         suspend: () => undefined,
         resume: () => undefined,
         setInputBlocked: (b: boolean) => void harness.blocked.push(b),
@@ -66,7 +69,7 @@ vi.mock("../roomv2", () => ({
     React.useEffect(() => {
       const ready = () =>
         props.onReady?.({
-          audio: { setMuted: () => undefined },
+          audio: { setMuted: () => undefined, setSfxVolume: (v: number) => void harness.roomSfxVolume.push(v) },
           activate: (options?: unknown) => void harness.activate.push(options),
           deactivate: () => undefined,
           setCursorMode: () => undefined,
@@ -93,6 +96,24 @@ import { ProloguePage } from "./ProloguePage";
 const SESSION: ChapterSession = { chapterId: "chapter-1", chapterNumber: 1, sceneId: "street", origin: "new-game" };
 
 describe("ProloguePage chapter layer", () => {
+  it("applies the effects volume independently to the loaded street and room", async () => {
+    harness.streetVolume=[];
+    harness.roomSfxVolume=[];
+    render(
+      <ProloguePage
+        settings={{...DEFAULT_SETTINGS,sfxVolume:.37}}
+        onUpdateSettings={() => undefined}
+        onBackToMenu={() => undefined}
+        revealed
+        session={SESSION}
+      />,
+    );
+    await waitFor(() => expect(harness.streetVolume).toContain(.37*.8));
+    fireEvent.click(await screen.findByRole("button", {name:"Stub begin walk"}));
+    act(() => harness.enterHome());
+    await waitFor(() => expect(harness.roomSfxVolume).toContain(.37));
+  });
+
   it("mounts the chapter layer in the room stage with the engine's bridge", async () => {
     harness.activate = [];
     harness.layerMounts = 0;
