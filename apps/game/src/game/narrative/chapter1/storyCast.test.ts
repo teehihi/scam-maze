@@ -121,7 +121,8 @@ describe("Chapter 1 canonical 5-mission Story NPC system", () => {
         seenBadges.add(turn.missionBadge);
         continue;
       }
-      expect(turn.replies.length).toBeGreaterThanOrEqual(3);
+      expect(turn.replies.length).toBeGreaterThanOrEqual(1);
+      expect(turn.replies.map((reply) => reply.label.vi).join(" ")).not.toMatch(/sẽ có mặt|dời lại|cửa chính phải không/);
       expect(turn.openingVoiceId).toMatch(/^m02\.coba\./);
       for (const reply of turn.replies) {
         expect(reply.voiceId, reply.id).toMatch(/^m02\.coba\./);
@@ -138,6 +139,15 @@ describe("Chapter 1 canonical 5-mission Story NPC system", () => {
       "M02 · MISSED APPOINTMENT",
       "M02 · RESCHEDULED INTERVIEW",
     ]);
+  });
+
+  it("only asks Alex to start when the rescheduled interviewee is already in front of him", () => {
+    const turn = resolveStoryNpcDialogue("interviewee_q5", {
+      elapsedMinutes: 1200, thesisProgress: 65, fatigue: 25, money: 100_000,
+      flags: { interviewRescheduled: true, interviewArrived: true },
+    });
+    expect(turn.replies.map((reply) => reply.id)).toEqual(["coba_start_rescheduled"]);
+    expect(turn.replies[0].label.vi).toContain("bắt đầu luôn");
   });
 
   it("keeps the interview unfinished from every dialogue branch without a reducer action", () => {

@@ -1,3 +1,4 @@
+import { selectMissionHouseSlots } from "./cityBuildingAssetPlan";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
@@ -37,7 +38,7 @@ const makeCanvasContext = () => ({
 
 describe("Trần Hưng Đạo surveyed connector",()=>{
   const native=new THREE.Scene(), districtScene=new THREE.Scene();
-  let street:ReturnType<typeof buildStreet>, original:ReturnType<typeof buildStreet>;
+  let street:ReturnType<typeof buildStreet>, original:ReturnType<typeof buildStreet>, decorated:ReturnType<typeof buildStreet>;
   let district:ReturnType<typeof buildSaigonDistricts>, city:ReturnType<typeof buildSaigonLayout>;
   let surface:ReturnType<typeof buildCitySurface>;
   const hits=(r:CityRect,x:number,z:number)=>r.x0<x&&x<r.x1&&r.z0<z&&z<r.z1;
@@ -48,12 +49,30 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
     vi.spyOn(HTMLCanvasElement.prototype,"getContext").mockImplementation(((kind:string)=>kind==="2d"?makeCanvasContext():null) as typeof HTMLCanvasElement.prototype.getContext);
     original=buildStreet(new THREE.Scene(),true,undefined,undefined,undefined,{lttSouthSetback:true});
     street=buildStreet(native,true,undefined,undefined,undefined,{lttSouthSetback:true,thdLink:true});
+    decorated=buildStreet(new THREE.Scene(),true,undefined,undefined,undefined,{lttSouthSetback:true,thdLink:true,missionHouses:true});
     district=buildSaigonDistricts(districtScene,new WorldStreamer(),true,noop,undefined,undefined,{horizon:false,cityExpansion:true});
     city=buildSaigonLayout([...street.layoutSolids,...district.solids].filter(width));
     surface=buildCitySurface(city,{protectedSolids:[...street.solids,...district.solids].filter(width),coreAttached:true});
   },35000);
 
-  afterAll(()=>{original?.dispose();street?.dispose();district?.dispose();vi.restoreAllMocks();});
+  afterAll(()=>{original?.dispose();street?.dispose();decorated?.dispose();district?.dispose();vi.restoreAllMocks();});
+
+  it("reserves no new physical space for the mission frontages",()=>{
+    expect(decorated.solids).toEqual(street.solids);
+    expect(decorated.layoutSolids).toEqual(street.layoutSolids);
+    expect(decorated.nativeMissionLots.map(({slot})=>[slot.building.id,slot.width,slot.depth,slot.maxHeight])).toHaveLength(1);
+    const slot = decorated.nativeMissionLots[0].slot;
+    expect(slot.building.z1).toBeLessThan(-95);
+    expect(slot.building.x0).toBeGreaterThan(5);
+    expect(slot.depth / 12.8).toBeGreaterThan(.63);
+    expect(slot.maxHeight / 16.25).toBeGreaterThan(.63);
+    const generated = selectMissionHouseSlots(city.buildings,surface,[...street.solids,...district.solids]);
+    expect(generated.map(({asset,building})=>[asset,building.street])).toEqual([
+      ["modern-villa","Đường 3/2 · nối dài về phía đông"],
+      ["modern-villa","Đường 3/2 · nối dài về phía đông"],
+      ["saigon-limestone-office","Calmette"],
+    ]);
+  });
 
   it("removes only anonymous east-side shells from the new mouth; west and Chapter 1 stay identical",()=>{
     const solids=street.solids.filter(width);

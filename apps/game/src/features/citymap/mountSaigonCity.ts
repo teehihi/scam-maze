@@ -142,10 +142,12 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     else task();
   };
 
+  let stopBuildingAssets: (() => void) | undefined;
   function dispose() {
     if (cancelled) return;
     cancelled = true;
     ambientQueue?.dispose();
+    stopBuildingAssets?.();
     assetReveal.dispose();
     geometryWarmup.dispose();
     petrolimex?.dispose();
@@ -225,6 +227,8 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           },
           reserveVinfastShowroom: true,
           stageAsset: assetReveal.stage,
+          missionHouses: true,
+          nativeMissionLots: engine.street.nativeMissionLots,
           onParkPropMounted: (footprint) => { if (!cancelled) engine.citySolids.push(footprint); },
         })
       : {
@@ -246,6 +250,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           lightSpecs: [],
           update() {},
         };
+    if ("disposeBuildingAssets" in layer) stopBuildingAssets = layer.disposeBuildingAssets;
     layer.update(
       options.resumePosition?.x ?? engine.camera.position.x,
       options.resumePosition?.z ?? engine.camera.position.z,

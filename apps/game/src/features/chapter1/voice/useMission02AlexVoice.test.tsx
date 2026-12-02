@@ -135,9 +135,10 @@ describe("Mission 02 Alex lines in the voice queue", () => {
     listen();
     await endLine(fake);
     expect(heard).toEqual(["m02RouteChecked", "m02Confirmed", "m02DriverOffer"]);
-    // The two recorded lines were played from their files; the placeholder loaded nothing.
+    // Each recorded cue loads once, in the same order as the narrative moments.
     expect(fake.loads.filter((url) => url.includes("alex_m02_"))).toEqual([
       "/audio/mission02/en/alex_m02_route_checked_en.mp3",
+      "/audio/mission02/en/alex_m02_confirmed_en.mp3",
       "/audio/mission02/en/alex_m02_driver_offer_en.mp3",
     ]);
   });
@@ -163,7 +164,8 @@ describe("Mission 02 Alex lines in the voice queue", () => {
     view.rerender({ callOpen: false });
     await flush();
     expect(view.result.current.current).toBe("m02Rescheduled");
-    await endCaption();
+    expect(fake.starts).toEqual(["/audio/mission02/en/alex_m02_rescheduled_en.mp3"]);
+    await endLine(fake);
     expect(view.result.current.current).toBeNull();
   });
 

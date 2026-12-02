@@ -54,22 +54,19 @@ export const MISSION02_VOICE_PLACEHOLDERS: Readonly<Record<string, string>> = {
   "m02.driver.driver_ask_plate.alex": "alex.driver.ask_plate.0",
   "m02.driver.driver_wait_bus.alex": "alex.driver.wait_bus.0",
   // --- Cô Ba at the market office, before the interview ----------------------------------------
-  "m02.coba.waiting.where.alex": "alex.coba.waiting.where.0",
-  "m02.coba.waiting.slot.alex": "alex.coba.waiting.slot.0",
+  "m02.coba.waiting.notes.alex": "alex.coba.waiting.notes.0",
+  "m02.coba.waiting.leave.alex": "alex.coba.waiting.leave.0",
   "m02.coba.waiting.ledger.alex": "alex.coba.waiting.ledger.0",
   // --- The interview (street reply and phone transcript share the recording) ----------------
   "m02.coba.interview.transfer_check.alex": "alex.coba.interview.transfer_check.0",
   "m02.coba.interview.process.alex": "alex.coba.interview.process.0",
   "m02.coba.interview.exception.alex": "alex.coba.interview.exception.0",
-  "m02.coba.interview.invite_reschedule.alex": "alex.coba.interview.invite_reschedule.0",
   // --- Late arrival ----------------------------------------------------------------------------
   "m02.coba.late.reschedule.alex": "alex.coba.late.reschedule.0",
   "m02.coba.late.thanks.alex": "alex.coba.late.thanks.0",
   "m02.coba.late.leave.alex": "alex.coba.late.leave.0",
   // --- The rescheduled interview -------------------------------------------------------------
   "m02.coba.rescheduled.start.alex": "alex.coba.rescheduled.start.0",
-  "m02.coba.rescheduled.confirm.alex": "alex.coba.rescheduled.confirm.0",
-  "m02.coba.rescheduled.leave.alex": "alex.coba.rescheduled.leave.0",
   // --- After the interview -------------------------------------------------------------------
   "m02.coba.after.thanks.alex": "alex.coba.after.thanks.0",
   "m02.coba.after.recap.alex": "alex.coba.after.recap.0",

@@ -1,3 +1,4 @@
+import { planNativeMarketHouse, type CityBuildingAssetSlot } from "../../../citymap/cityBuildingAssetPlan";
 import { atThdMouth, THD_LINK_HALF, THD_LINK_WALK, THD_LINK_Z } from "../world/tranHungDaoLink";
 import { planWestSkyline } from "../world/binhTaySite";
 import { LTT_SOUTH_FRONTAGE, lttSouthCurbX, lttSouthWalkBackX, lttSouthWalkX } from "./lttSouthFrontage";
@@ -222,10 +223,11 @@ export function buildStreet(
   manager?: T.LoadingManager,
   onAssetLoaded?: (obj: T.Object3D) => void,
   trafficMgr?: SaigonTrafficManager,
-  opts: { lttSouthSetback?: boolean; thdLink?: boolean } = {},
+  opts: { lttSouthSetback?: boolean; thdLink?: boolean; missionHouses?: boolean } = {},
 ) {
   const environment = new T.Group(); scene.add(environment);
   const solids: Solid[] = [];
+  const nativeMissionLots: { slot: CityBuildingAssetSlot; legacy: readonly [T.Group,T.Group] }[] = [];
   const layoutFootprints = new Map<Solid, Solid>();
   const setbacks = opts.lttSouthSetback === true;
   const thd = opts.thdLink === true;
@@ -464,6 +466,18 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     const yaw = side * X_ANGLE;
     const face = (distance: number) => x + inward * distance;
     const back = 6.6 + rng() * 2.40;
+    const footprint=rect(x + side * back * 0.5, z, back, w);
+    const parent = g;
+    const slot = opts.missionHouses && parent.parent && nativeMissionLots.length < 1 && sign !== 0 && sign !== 1 && sign !== 4
+      ? planNativeMarketHouse(z, side, footprint, height) : undefined;
+    if (slot) {
+      const near = new T.Group(), far = new T.Group();
+      near.name = `${slot.building.id}:near-original`;
+      far.name = `${slot.building.id}:far-original`;
+      near.userData.shell = far;
+      g = near;
+      nativeMissionLots.push({ slot, legacy: [near, far] });
+    }
     box(g, [x + side * back / 2, height / 2 + 0.15, z], [back, height, w], facade);
     box(g, [face(0.065), 0.46, z], [0.20, 0.58, w + 0.02], floorColor);
     box(g, [face(0.039), 1.632, z], [0.10, 2.54, w - 0.33], balconyShadow);
@@ -535,7 +549,10 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     plane(far,[face(.02),1.61,z],[w-.17,2.89],shopfronts[sign%2],yaw);
     plane(far,[face(.024),3.23,z],[w-.12,.64],business,yaw);
     for(let n=0;n<floors;n++)plane(far,[face(.025),4.95+n*2.84,z],[w-.08,2.62],periodFacade,yaw);
-    const footprint=rect(x + side * back * 0.5, z, back, w);
+    if (slot) {
+      batch(g); batch(far);
+      (parent.userData.missionFallbacks ??= []).push({ near: g, far });
+    }
     solids.push(footprint);
     if(setback)layoutFootprints.set(footprint,rect(originalX + side * back * 0.5, z, back, w));
   }
@@ -623,7 +640,10 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
       rod(far,[xx,.16,zz],[xx,4.68,zz],.14,bark,.07,5);
       for(let i=0;i<3;i++){const card=plane(far,[xx,4.88,zz],[5.7,3.7],leaves,i*Math.PI/3);card.castShadow=false;}
     }
-    batch(far);far.visible=false;batch(block);freezeStaticMatrices(block);freezeStaticMatrices(far);
+    batch(far);far.visible=false;batch(block);
+    const fallbacks = block.userData.missionFallbacks as { near: T.Group; far: T.Group }[] | undefined;
+    if (fallbacks) for (const own of fallbacks) { block.add(own.near); far.add(own.far); }
+    freezeStaticMatrices(block);freezeStaticMatrices(far);
   }
 
   const dressing = new T.Group(); environment.add(dressing);
@@ -887,6 +907,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     solids,
     // Bake the seed against the original authored footprints so the setback cannot reseed other parcels.
     layoutSolids: layoutFootprints.size ? solids.map(s=>layoutFootprints.get(s)??s) : solids,
+    nativeMissionLots,
     blocks,
     environment,
     setWind(strength: number) {
