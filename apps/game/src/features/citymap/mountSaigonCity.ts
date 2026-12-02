@@ -1,6 +1,9 @@
 import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
-import { mountCityDeadEndCaps, planCityDeadEndCaps } from "./cityDeadEndHoarding";
-import { RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
+import { mountCityDeadEndCaps, mountVinfastCurbHoarding, planCityDeadEndCaps, planVinfastCurbHoarding } from "./cityDeadEndHoarding";
+import { createCityDisplayCars } from "./cityDisplayCars";
+import { displayCarFootprint, GARAGE_DISPLAY_CARS, SHOWROOM_DISPLAY_CARS } from "./cityDisplayCarPlan";
+import { VINFAST_FLOOR_Y, VINFAST_X } from "./vinfastShowroomSite";
+import { RESIDENCE_GARAGE, RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
 import { createCityAssetReveal, createCityGeometryWarmup } from "./cityAssetReveal";
 import { createCityAmbientQueue } from "./cityAmbientQueue";
 import { mountCityRiderHelmets } from "./cityRiderHelmets";
@@ -97,6 +100,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   const previousBounds = engine.cityBounds;
   const previousSolids = engine.citySolids;
   const previousStructure = engine.cityStructure;
+  const previousDisplaySeatAt = engine.cityDisplaySeatAt;
   const previousCityPedestrianGround=engine.cityPedestrianGround;
   let residence: ReturnType<typeof mountCityResidence> | undefined;
   let cancelResidenceBuild: (()=>void) | undefined;
@@ -105,6 +109,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let residenceMaxBuildSliceMs = 0;
   let residenceSkyline: ReturnType<typeof mountResidenceSkyline> | undefined;
   let residenceDetail: THREE.Group | undefined;
+  let garageDisplay: THREE.Object3D | undefined;
   const legacySkyline = engine.scene.getObjectByName("hcmc-skyline-horizon");
   const skylineParent = legacySkyline?.parent;
   let restoreDaySky: (() => void) | undefined;
@@ -133,6 +138,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     } : geometryWarmup.upload,
     programs: object => engine.warmStreamedPrograms(object),
   });
+  const displayCars = createCityDisplayCars(assetReveal.stage);
+  engine.cityDisplaySeatAt = displayCars.seatAt;
+  let unregisterDisplayCars: ((spot: typeof SHOWROOM_DISPLAY_CARS[number]) => () => void) | undefined;
   let trafficStaticsReady = false;
   const updateTrafficStatics = () => engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
     id: `saigon-city-solid:${index}`, x0: solid.x0, x1: solid.x1, z0: solid.z0, z1: solid.z1,
@@ -148,6 +156,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     cancelled = true;
     ambientQueue?.dispose();
     stopBuildingAssets?.();
+    displayCars.dispose();
     assetReveal.dispose();
     geometryWarmup.dispose();
     petrolimex?.dispose();
@@ -174,6 +183,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     engine.cityBounds = previousBounds;
     engine.citySolids = previousSolids;
     engine.cityStructure = previousStructure;
+    engine.cityDisplaySeatAt = previousDisplaySeatAt;
     engine.cityPedestrianGround=previousCityPedestrianGround;
     if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
     restoreDaySky?.();
@@ -228,6 +238,11 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           reserveVinfastShowroom: true,
           stageAsset: assetReveal.stage,
           missionHouses: true,
+          onRescueHouseMounted: ({x0,x1,z0,z1}) => {
+            if (cancelled) return;
+            engine.citySolids.push({x0,x1,z0,z1});
+            if (trafficStaticsReady) updateTrafficStatics();
+          },
           nativeMissionLots: engine.street.nativeMissionLots,
           onParkPropMounted: (footprint) => { if (!cancelled) engine.citySolids.push(footprint); },
         })
@@ -298,12 +313,18 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         traffic:engine.traffic,trafficParent:engine.outdoorRoot,player:()=>engine.feet,solids:()=>engine.citySolids,onSurface:layer.surface.onSurface,
       });
       if (layer.vinfastSiteReady) {
+        unregisterDisplayCars = spot => registerLotSolid(displayCarFootprint(spot));
         vinfast = mountVinfastShowroom(root, engine.scene, software, registerLotSolid, assetReveal.stage);
         if (!ambientQueue) vinfastStaff = mountVinfastStaff(root, layer.surface, software);
       }
       showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid, assetReveal.stage);
       mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
-      mountCityDeadEndCaps(root,planCityDeadEndCaps(city,layer.surface,mapSolidRects),software,registerLotSolid);
+      const deadEndCaps=planCityDeadEndCaps(city,layer.surface,mapSolidRects);
+      mountCityDeadEndCaps(root,deadEndCaps,software,registerLotSolid);
+      if (showroom && !deadEndCaps.some(cap=>cap.id==="long-q9-highlands-spur")) {
+        const curbFence=planVinfastCurbHoarding(city,layer.surface,engine.traffic.graph.edges.values());
+        if(curbFence) { mountVinfastCurbHoarding(root,curbFence,software); registerLotSolid(curbFence); }
+      }
       if (city.apartmentClearance) {
         mountApartmentClearance(root, city.apartmentClearance, software, registerLotSolid, false);
         const parcel = city.apartmentClearance.parcel;
@@ -324,6 +345,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           residenceMaxBuildSliceMs=Math.max(residenceMaxBuildSliceMs,elapsed);
           if(!next.done)return false;
           residence=next.value;
+          garageDisplay=detail.getObjectByName("residence-basement-b1");
           cancelResidenceBuild=undefined;
           for(const solid of pendingResidenceSolids)registerLotSolid(solid);
           pendingResidenceSolids.length=0;
@@ -642,6 +664,16 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         showroom?.update(x, z);
         riderHelmets?.update(dt);
         vinfast?.update(x, z, nightFactor);
+        if (vinfast && Math.hypot(x - VINFAST_X, z + 53.7) < 80) {
+          for (const spot of SHOWROOM_DISPLAY_CARS) displayCars.place(vinfast.display, spot, .011, VINFAST_FLOOR_Y + .011,
+            () => unregisterDisplayCars?.(spot));
+        }
+        // Request the files on the ramp approach, not at boot or while passing the tower above B1.
+        const { box, ramp, y } = RESIDENCE_GARAGE;
+        if (garageDisplay && engine.camera.position.y < 4.3 && x > box.x0 - 12 && x < box.x1 + 12
+          && z > box.z0 - 4 && z < ramp.z1 + 24) {
+          for (const spot of GARAGE_DISPLAY_CARS) displayCars.place(garageDisplay, spot, y + .012, y + .012);
+        }
         vinfastStaff?.update(dt, timeOfDay, x, z);
         assetReveal.refreshPriority();
         wildlife?.update(dt, x, z, Math.min(.2, rawFrameSeconds));

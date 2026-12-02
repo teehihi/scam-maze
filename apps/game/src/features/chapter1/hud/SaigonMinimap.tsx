@@ -3,6 +3,8 @@
 // indoor "No Signal" disc the moment the player steps out of Room 6.07 onto Hẻm 462/14.
 import React, { useEffect, useRef } from "react";
 import type { StoryNpcRadarBlip } from "../../testbus/openworld/simulation/storyNpcs";
+import type { SaigonRoute } from "./saigonRoutePlanner";
+import { MAP_INK } from "./saigonMapPalette";
 import { SAIGON_ROADS } from "./saigonRoads";
 import type { MinimapLayer, SaigonMinimapMap } from "./saigonMinimapMap";
 
@@ -18,6 +20,7 @@ export interface SaigonRadarData {
   district?: string | null;
   /** Immutable street surface and building data for the current world mount. */
   map?: SaigonMinimapMap;
+  navigation?: SaigonRoute | null;
 }
 
 export interface SaigonMinimapProps {
@@ -39,21 +42,21 @@ const LANDMARKS = [
 ] as const;
 
 const COLORS = {
-  bg: "#13121e",
-  avenue: "#3d3c52",
-  boulevard: "#343348",
-  alley: "#4c465c",
+  bg: MAP_INK.ground,
+  avenue: MAP_INK.road,
+  boulevard: MAP_INK.road,
+  alley: MAP_INK.sidewalk,
   centerline: "rgba(243, 239, 228, 0.14)",
   grid: "rgba(185, 165, 245, 0.06)",
 };
 
 const MAP_LAYERS = [
-  ["park", "#20392e"],
-  ["water", "#183c55"],
-  ["island", "#426049"],
-  ["sidewalk", "#45475c"],
-  ["road", "#62667e"],
-  ["building", "#2d344b"],
+  ["park", MAP_INK.park],
+  ["water", MAP_INK.water],
+  ["island", MAP_INK.island],
+  ["sidewalk", MAP_INK.sidewalk],
+  ["road", MAP_INK.road],
+  ["building", MAP_INK.building],
 ] as const satisfies readonly (readonly [MinimapLayer, string])[];
 
 function lerpAngleRad(from: number, to: number, alpha: number): number {
@@ -90,6 +93,8 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
     let raf = 0;
     let previousMap: ReturnType<SaigonMinimapMap["neighborhood"]> | undefined;
     const mapPaths = new Map<MinimapLayer, Path2D>();
+    let routeRef: SaigonRoute|null = null;
+    let routePath: Path2D | undefined;
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
@@ -145,7 +150,7 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
           ctx.fillStyle = color;
           ctx.fill(path);
           if (layer === "building") {
-            ctx.strokeStyle = "#171b2a";
+            ctx.strokeStyle = MAP_INK.roofEdge;
             ctx.lineWidth = .6 / scale;
             ctx.stroke(path);
           }
@@ -179,6 +184,27 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
           }
         }
 
+      }
+
+      if (cur.navigation?.points.length) {
+        if (routeRef!==cur.navigation || !routePath) {
+          routeRef=cur.navigation;
+          routePath=new Path2D();
+          const [start,...rest]=routeRef.points;
+          routePath.moveTo(start.x,start.z);
+          for (const p of rest) routePath.lineTo(p.x,p.z);
+        }
+        ctx.save();
+        ctx.transform(rx*scale,-fx*scale,rz*scale,-fz*scale,
+          r-(smoothX*rx+smoothZ*rz)*scale,r+(smoothX*fx+smoothZ*fz)*scale);
+        ctx.lineCap="round"; ctx.lineJoin="round";
+        ctx.strokeStyle="#1d2740"; ctx.lineWidth=5.4/scale; ctx.stroke(routePath);
+        ctx.strokeStyle="#71e2ff"; ctx.lineWidth=2.9/scale; ctx.stroke(routePath);
+        ctx.restore();
+        const {x,z}=cur.navigation.destination;
+        const [px,py]=toScreen(x,z);
+        ctx.beginPath(); ctx.arc(px,py,3.4,0,Math.PI*2);
+        ctx.fillStyle="#eefbff"; ctx.fill();
       }
 
       // Keep the former range rings faint and above the mapped surfaces.
@@ -363,8 +389,8 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
       data-quest-pin={radar.questPin?.label}
       data-testid="minimap-saigon-live"
       data-dog-chase={radar.dogThreat ? "true" : undefined}
-      className="pointer-events-none relative shrink-0 rounded-full border-2 border-[#f3efe4]/75 bg-[#13121e] shadow-[0_0_0_3px_rgba(0,0,0,0.4),0_6px_22px_rgba(0,0,0,0.65)]"
-      style={{ width: size, height: size }}
+      className="pointer-events-none relative shrink-0 rounded-full border-2 border-[#f3efe4]/75 shadow-[0_0_0_3px_rgba(0,0,0,0.4),0_6px_22px_rgba(0,0,0,0.65)]"
+      style={{ width: size, height: size, backgroundColor: MAP_INK.ground }}
     >
       <canvas ref={canvasRef} aria-hidden="true" style={{ width: size, height: size }} className="rounded-full" />
     </div>

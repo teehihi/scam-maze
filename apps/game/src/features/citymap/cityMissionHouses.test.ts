@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildSaigonLayout } from "./cityLayoutData";
 import { buildCitySurface } from "./citySurface";
 import { buildCityMesh } from "./cityMesh";
-import { selectMissionHouseSlots, type CityBuildingAssetSlot } from "./cityBuildingAssetPlan";
+import { planLongQ9Backfill, selectMissionHouseSlots, type CityBuildingAssetSlot } from "./cityBuildingAssetPlan";
 import { fitCityBuildingAsset, mountCityBuildingAssets } from "./cityBuildingAssets";
 
 function geometryFor(stem: string) {
@@ -56,6 +56,22 @@ describe("mission house replacement", () => {
     expect(next.stats).toEqual(old.stats);
     const ids = new Set([...next.boxes,...next.prisms,...next.gables,...next.details].map(p=>p.buildingAssetFallback).filter(Boolean));
     expect(ids).toEqual(new Set(slots.map(s=>s.building.id)));
+  });
+
+  it("never materializes the new rescue house underneath the player",async()=>{
+    const s=planLongQ9Backfill({onSurface:()=>false},[])!;
+    const root = new THREE.Group();
+    const onAdded=vi.fn();
+    let publish: (()=>void) | undefined;
+    const read = async (url: string) => geometryFor(s.asset+(url.endsWith("-lod.glb")?"-lod":""));
+    const run=mountCityBuildingAssets(root,[s],new Map(),(_model,done)=>{publish=done;},read,onAdded);
+    run.update(90,-55);
+    await vi.waitFor(()=>expect(publish).toBeTypeOf("function"));
+    publish!();
+    expect(onAdded).not.toHaveBeenCalled();
+    run.update(90,-68);
+    expect(run.state()[0].state).toBe("mounted");
+    expect(onAdded).toHaveBeenCalledExactlyOnceWith(s.building);
   });
 
   it("keeps originals visible until the GLB pair is prepared, then switches both near and far fallback groups", async () => {

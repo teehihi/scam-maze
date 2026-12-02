@@ -326,8 +326,8 @@ Direction: respectful and eager, a student meeting an interviewee.
 
 | Dialogue ID | EN | VI | File (EN and VI) | Status |
 |---|---|---|---|---|
-| `m02.coba.waiting.where.alex` | Where exactly is the main entrance? | Cửa chính nằm chính xác ở đâu ạ? | `alex.coba.waiting.where.0.mp3` | Existing ID, not recorded |
-| `m02.coba.waiting.slot.alex` | I will be there at 11:30. | 11:30 cháu sẽ có mặt ạ. | `alex.coba.waiting.slot.0.mp3` | Existing ID, not recorded |
+| `m02.coba.waiting.notes.alex` | What can I prepare while I wait? | Trong lúc chờ cháu chuẩn bị gì được cô? | `alex.coba.waiting.notes.0.mp3` | Not recorded |
+| `m02.coba.waiting.leave.alex` | I'll let you get back to your customers. | Dạ, cháu để cô bán hàng tiếp nha. | `alex.coba.waiting.leave.0.mp3` | Not recorded |
 | `m02.coba.waiting.ledger.alex` | Should I bring anything to the interview? | Cháu có cần mang gì tới buổi phỏng vấn không cô? | `alex.coba.waiting.ledger.0.mp3` | Existing ID, not recorded |
 
 ### 5.5 The interview at Chợ Lớn

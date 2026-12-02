@@ -1,0 +1,26 @@
+.saigon-map {position:absolute;inset:0;z-index:100;isolation:isolate;overflow:hidden;color:var(--map-text);background:var(--map-bg);font-family:var(--font-menu,inherit)}
+.saigon-map__canvas {display:block;width:100%;height:100%;touch-action:none;cursor:grab;background:radial-gradient(ellipse at center,var(--map-ground-light),var(--map-ground) 78%)}
+.saigon-map__canvas:active {cursor:grabbing}
+.saigon-map__street-labels {fill:#383238;stroke:#f1e6d4;paint-order:stroke;stroke-linejoin:round;font-weight:600;pointer-events:none}
+.saigon-map__actions {position:absolute;top:clamp(14px,3vw,34px);right:clamp(14px,3vw,34px);display:flex;gap:8px}
+.saigon-map__icon-button,.saigon-map__zoom {
+  color:var(--map-text);background:rgba(var(--map-panel),.91);border:1px solid var(--map-border);box-shadow:0 8px 28px #0d0b1769
+}
+.saigon-map__icon-button {display:grid;place-items:center;width:42px;height:42px;border-radius:8px;cursor:pointer}
+.saigon-map__icon-button:hover {background:var(--map-selected);color:var(--map-accent)}
+.saigon-map :is(button,input,[role=button]):focus-visible {outline:2px solid var(--map-accent);outline-offset:3px}
+.saigon-map__zoom {
+  position:absolute;top:50%;left:clamp(14px,2.5vw,32px);transform:translateY(-50%);display:grid;
+  gap:10px;justify-items:center;padding:10px 8px;border-radius:8px;color:var(--map-accent);
+}
+.saigon-map__zoom input {writing-mode:vertical-lr;direction:rtl;width:18px;height:clamp(78px,18vh,150px);min-width:18px;margin:0;appearance:auto;accent-color:var(--map-accent);cursor:ns-resize}
+.saigon-map__poi {cursor:pointer;color:var(--map-text)}
+.saigon-map__poi-badge {fill:#211d30;stroke:#b9a5f5;stroke-width:1.1}
+.saigon-map__poi:hover .saigon-map__poi-badge,.saigon-map__poi:focus-visible .saigon-map__poi-badge {fill:#514171}
+.saigon-map__hint,.saigon-map__route-status {position:absolute;left:clamp(12px,2vw,26px);bottom:clamp(12px,2vw,24px);color:var(--map-muted);background:rgba(var(--map-panel),.84);padding:4px 7px;border-radius:4px;font-size:11px;pointer-events:none}
+@media(max-width:520px) {.saigon-map__hint {display:none}}
+
+.saigon-map__area-labels {fill:#fff6de;stroke:#4e4138;paint-order:stroke;stroke-linejoin:round;letter-spacing:.04em;font-weight:750;pointer-events:none}
+
+.saigon-map__route-status {bottom:calc(clamp(12px,2vw,24px) + 27px);max-width:calc(100% - 48px)}
+@media(max-width:520px) {.saigon-map__route-status {bottom:clamp(12px,2vw,24px)}}

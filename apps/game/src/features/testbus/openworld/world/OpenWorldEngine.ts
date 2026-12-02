@@ -306,6 +306,8 @@ export class OpenWorldEngine {
     benchAt?(x: number, y: number, z: number): BenchSeat | null;
   } | null = null;
 
+  public cityDisplaySeatAt?: (x: number, y: number, z: number) => BenchSeat | null;
+
   private audio: AudioEngine;
   private bumpVx = 0;
   private bumpVz = 0;
@@ -1604,6 +1606,11 @@ export class OpenWorldEngine {
       this.standFromBench();
       return;
     }
+    const displaySeat = this.cityDisplaySeatAt?.(this.feet.x, this.feet.y, this.feet.z);
+    if (displaySeat) {
+      this.sitOnBench(displaySeat);
+      return;
+    }
     if (this.cityStructure?.interact(this.feet,this.yaw,this.pitch)) return;
     if (this.feet.y < 1.2) {
       const targetNpc = this.storyNpcs.nearestInteractable(this.feet);
@@ -1704,7 +1711,13 @@ export class OpenWorldEngine {
       return;
     }
     if (this.benchSeat) {
-      this.currentPrompt = tr("prompt.standUpBench");
+      this.currentPrompt = tr(this.benchSeat.vehicleName ? "prompt.leaveDisplayCar" : "prompt.standUpBench");
+      return;
+    }
+    const displaySeat = !this.storyNpcs.getActiveDialogue()
+      ? this.cityDisplaySeatAt?.(this.feet.x, this.feet.y, this.feet.z) : null;
+    if (displaySeat?.vehicleName) {
+      this.currentPrompt = tr("prompt.enterDisplayCar", { name: displaySeat.vehicleName });
       return;
     }
     const structurePrompt = !this.storyNpcs.getActiveDialogue()
@@ -1891,7 +1904,9 @@ export class OpenWorldEngine {
     this.benchSeat = null;
     this.benchLook = undefined;
     const out = benchStandPosition(seat);
-    this.feet.set(out.x, seat.pose ? this.getFloorHeight(out.x, out.z, CURB_HEIGHT) : CURB_HEIGHT, out.z);
+    // Pass the current level for B1; CURB_HEIGHT would return the surface above the garage.
+    const floor = seat.pose ? this.getFloorHeight(out.x, out.z, seat.vehicleName ? this.feet.y : CURB_HEIGHT) : CURB_HEIGHT;
+    this.feet.set(out.x, floor, out.z);
   }
 
   /** True while the player sits on an outdoor bench. */
@@ -2308,7 +2323,7 @@ export class OpenWorldEngine {
       (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0);
 
     this.busWalked = 0;
-    if (!viewMode && !this.onBus) this.cityStructure?.step(dt,this.feet);
+    if (!viewMode && !this.onBus && !this.benchSeat?.vehicleName) this.cityStructure?.step(dt,this.feet);
     // Walking into the open front door at the stop steps straight up onto the bus.
     if (!viewMode && !this.onBus && !this.activeModal && (forward !== 0 || strafe !== 0)) this.tryWalkOnBus(forward, strafe, dt);
     if (viewMode) {
@@ -2316,8 +2331,8 @@ export class OpenWorldEngine {
     } else if (this.onBus) {
       this.stepOnBus(dt, forward, strafe);
     } else if (this.benchSeat) {
-      // Seated on a bench: any walking key gets the player up (the same press does not also walk); looking around stays free.
-      if (forward !== 0 || strafe !== 0) this.standFromBench();
+      // Stay in a parked exhibit until E; benches still allow standing via movement.
+      if (!this.benchSeat.vehicleName && (forward !== 0 || strafe !== 0)) this.standFromBench();
       else this.feet.set(this.benchSeat.x, seatedFeetY(this.benchSeat, this.eyeHeight), this.benchSeat.z);
     } else if (!this.onBus && !this.activeModal && (forward !== 0 || strafe !== 0)) {
       const sprinting = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
@@ -3060,6 +3075,8 @@ export class OpenWorldEngine {
       moveTo: (wp: LandmarkWaypoint) => this.moveToWaypoint(wp),
       setPos: (x: number, y: number, z: number, yaw?: number, pitch?: number) => {
         this.onBus = false;
+        this.benchSeat = null;
+        this.benchLook = undefined;
         this.feet.set(x, y, z);
         if (yaw !== undefined) this.yaw = yaw;
         if (pitch !== undefined) this.pitch = pitch;

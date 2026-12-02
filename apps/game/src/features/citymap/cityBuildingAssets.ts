@@ -86,6 +86,7 @@ export function mountCityBuildingAssets(
   legacy: ReadonlyMap<string, THREE.Group | readonly THREE.Group[]>,
   stage: StageCityAsset,
   load?: (url: string) => Promise<THREE.Object3D>,
+  onAdded?: (bounds: CityBuildingAssetSlot["building"]) => void,
 ) {
   const loader = load ? undefined : new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const read = load ?? ((url: string) => loader!.loadAsync(url).then(gltf => gltf.scene));
@@ -95,7 +96,7 @@ export function mountCityBuildingAssets(
   templates.name = "saigon-building-shared-templates";
   templates.visible = false;
   let disposed = false, preparing = false;
-  const entries: Instance[] = slots.map(slot => ({ slot, object: null, far: true, shadow: false, rejected: !legacy.has(slot.building.id) }));
+  const entries: Instance[] = slots.map(slot => ({ slot, object: null, far: true, shadow: false, rejected: !slot.addition && !legacy.has(slot.building.id) }));
   let cx = Infinity, cz = Infinity;
   let pairRequests = 0, stageCount = 0, instances = 0;
   const distance = (e: Instance) => {
@@ -131,11 +132,13 @@ export function mountCityBuildingAssets(
   }
 
   function attach(e: Instance, pair: PreparedPair, meters: number) {
+    if (e.slot.addition && meters < 1) return; // never materialize a solid on top of the player
     const group = placePair(pair.detail.clone(true), pair.lod.clone(true), pair.fit, e.slot);
     if (!group) { e.rejected = true; return; }
     e.object = group;
     setPresentation(e, meters);
     root.add(group.group);
+    if (e.slot.addition) onAdded?.(e.slot.building);
     showLegacy(e.slot.building.id, false);
     instances++;
   }

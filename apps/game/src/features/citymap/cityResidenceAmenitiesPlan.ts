@@ -1,3 +1,4 @@
+import { displayCarFootprint, GARAGE_DISPLAY_CARS } from "./cityDisplayCarPlan";
 import type { CityRect } from "./cityGen";
 import { RESIDENCE_PUBLIC_SETBACK } from "./cityApartmentClearance";
 import { growPoolOutline, poolBankSolidStrips, poolEntryBank, sculptPool } from "./cityResidencePoolShape";
@@ -94,7 +95,7 @@ export const RESIDENCE_GARAGE_FIXTURES = [
 ];
 export const RESIDENCE_GARAGE_CARS = [[143.4,86.5],[143.4,94.9],[143.4,110.5],
   [164.35,89.1],[164.35,104.5],[164.35,115.1]] as const;
-const parkedCars=RESIDENCE_GARAGE_CARS.map(([x,z])=>r(x-2.04,x+2.04,z-.90,z+.90));
+const parkedCars=[...RESIDENCE_GARAGE_CARS.map(([x,z])=>r(x-2.04,x+2.04,z-.90,z+.90)), ...GARAGE_DISPLAY_CARS.map(displayCarFootprint)];
 const RAMP_WALLS=[r(145.60,146.00,118.15,137.6),r(154.00,154.40,118.15,137.6)];
 export const RESIDENCE_POOL_SOLIDS = [
   ...poolBankSolidStrips(growPoolOutline(RESIDENCE_POOL.main,.24)),

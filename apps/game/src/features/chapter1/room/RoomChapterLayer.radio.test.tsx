@@ -7,6 +7,8 @@ import type { SaveGameSource } from "../../../game/saves/saveGame";
 import { applyLocale } from "../../../i18n";
 import type { RoomStoryCommands } from "../../roomv2/game/outside";
 import { radioStationFromStorage } from "../../roomv2/game/radioTracks";
+import { createSaigonMinimapMap } from "../hud/saigonMinimapMap";
+import type { SaigonRadarData } from "../hud/SaigonMinimap";
 import { RoomChapterLayer } from "./RoomChapterLayer";
 import { RoomStoryBridge } from "./roomStoryBridge";
 
@@ -16,7 +18,7 @@ const press = (key: string, code = key) => fireEvent.keyDown(window, { key, code
 const picker = () => screen.queryByTestId("chapter-radio-picker");
 const title = () => screen.getByTestId("chapter-radio-station");
 
-function setup() {
+function setup(origin: ChapterSession["origin"] = "new-game") {
   const bridge = new RoomStoryBridge();
   const play = vi.fn();
   const chase = vi.fn();
@@ -25,10 +27,10 @@ function setup() {
     setBackgroundMusicStation: play, setChaseMusic: chase,
   } satisfies RoomStoryCommands;
   let store!: ChapterStore;
-  const chapter = (outsideDog?: React.ComponentProps<typeof RoomChapterLayer>["outsideDog"]) => <RoomChapterLayer session={SESSION} settings={DEFAULT_SETTINGS} bridge={bridge}
-    outdoors={!!outsideDog} outsideDog={outsideDog} engineReady modelAllowed={false} saveSource={saveSource} onStoreReady={(ready) => { store = ready; }} />;
+  const chapter = (outsideDog?: React.ComponentProps<typeof RoomChapterLayer>["outsideDog"], outsideRadar?: SaigonRadarData) => <RoomChapterLayer session={{...SESSION, origin}} settings={DEFAULT_SETTINGS} bridge={bridge}
+    outdoors={!!outsideDog || !!outsideRadar} outsideRadar={outsideRadar} outsideDog={outsideDog} engineReady modelAllowed={false} saveSource={saveSource} onStoreReady={(ready) => { store = ready; }} />;
   const view = render(chapter());
-  return { play, chase, chapter, view, get store() { return store; } };
+  return { play, chase, chapter, view, bridge, get store() { return store; } };
 }
 
 function start() {
@@ -45,12 +47,16 @@ afterEach(() => applyLocale("en"));
 
 it("opens only in gameplay, previews on arrows, commits with Enter and remembers the choice", () => {
   const rig = setup();
-  press("m", "KeyM");
+  press("r", "KeyR");
   expect(picker()).toBeNull();
   expect(screen.queryByTestId("chapter-radio-backdrop")).toBeNull();
   start();
   expect(rig.play).toHaveBeenLastCalledWith("trickOrTrust");
-  press("m", "KeyM");
+  expect(screen.getByTestId("hud-radio-chip").getAttribute("aria-keyshortcuts")).toBe("R");
+  expect(screen.getByTestId("hud-radio-chip").querySelector("kbd")?.textContent).toBe("R");
+  expect(press("m", "KeyM")).toBe(true);
+  expect(picker()).toBeNull();
+  press("r", "KeyR");
   expect(title().textContent).toContain("Trick or Trust");
   expect(screen.queryByText("Performed by")).toBeNull();
   expect(screen.queryByText("Not listed")).toBeNull();
@@ -70,13 +76,29 @@ it("opens only in gameplay, previews on arrows, commits with Enter and remembers
   expect(next.play).toHaveBeenLastCalledWith("welcomeToScammaze");
 });
 
+it("leaves R available to the room's bed and fridge inspect actions", () => {
+  const rig = setup();
+  start();
+  press("r", "KeyR");
+  expect(picker()).not.toBeNull();
+  for (const prop of ["bed", "fridge"] as const) {
+    act(() => rig.bridge.onProp(prop, "inspect-ready"));
+    expect(picker()).toBeNull();
+    expect(press("r", "KeyR")).toBe(true);
+    expect(picker()).toBeNull();
+    act(() => rig.bridge.onProp(prop, "inspect-end"));
+    press("r", "KeyR");
+    expect(picker()).not.toBeNull();
+  }
+});
+
 it("cancels to the confirmed track and lets non-radio movement keys reach the game", () => {
   const rig = setup();
   start();
   const game = vi.fn();
   window.addEventListener("keydown", game);
   try {
-    press("m", "KeyM");
+    press("r", "KeyR");
     press("ArrowLeft");
     expect(rig.play).toHaveBeenLastCalledWith("nuocHoa");
     fireEvent.click(screen.getByRole("button", { name: "Radio off" }));
@@ -116,7 +138,7 @@ it("renders Vietnamese controls and lets a player preview and confirm by clickin
 it("restores the confirmed soundtrack if an incoming call interrupts a preview", () => {
   const rig = setup();
   start();
-  press("m", "KeyM");
+  press("r", "KeyR");
   press("ArrowRight");
   act(() => { rig.store.dispatch({ type: "RING_CALL", callId: "call.alex", reason: "first-interaction" }); });
   expect(picker()).toBeNull();
@@ -127,7 +149,7 @@ it("restores the confirmed soundtrack if an incoming call interrupts a preview",
 it.each(["escaped", "bitten"] as const)("uses the cue only during pursuit and stops after %s", (outcome) => {
   const rig = setup();
   start();
-  press("m", "KeyM");
+  press("r", "KeyR");
   press("ArrowRight");
   const marker = { x: 2, z: 3 };
   rig.view.rerender(rig.chapter({ headStart: true, canProvoke: false, marker, result: null }));
@@ -146,7 +168,7 @@ it("uses the four real covers and falls back from saved demo stations without lo
   expect(radioStationFromStorage()).toBe("trickOrTrust");
   const rig = setup();
   start();
-  press("m", "KeyM");
+  press("r", "KeyR");
   const seen = new Set<string>();
   for (let i = 0; i < 4; i++) {
     for (const cover of picker()!.querySelectorAll("img")) seen.add(cover.getAttribute("src") ?? "");
@@ -159,4 +181,22 @@ it("uses the four real covers and falls back from saved demo stations without lo
   press("Enter");
   expect(rig.play).toHaveBeenLastCalledWith("off");
   expect(radioStationFromStorage()).toBe("off");
+});
+
+it.each(["new-game", "saved-game"] as const)("opens the non-debug street map in Chapter 1 after %s", (origin) => {
+  const rig=setup(origin);
+  start();
+  press("m","KeyM");
+  expect(screen.queryByRole("dialog",{name:"Saigon map"})).toBeNull();
+  const radar={position:{x:-3,z:-70},headingDeg:0,map:createSaigonMinimapMap(undefined,null,[])};
+  rig.view.rerender(rig.chapter(undefined,radar));
+  press("m","KeyM");
+  const map=screen.getByRole("dialog",{name:"Saigon map"});
+  expect(map.textContent).not.toMatch(/checkpoint|teleport/i);
+  press("r","KeyR");
+  expect(picker()).toBeNull();
+  press("Escape");
+  expect(screen.queryByRole("dialog",{name:"Saigon map"})).toBeNull();
+  press("r","KeyR");
+  expect(picker()).not.toBeNull();
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M } from "../../citymap/roadSpec";
 import { buildCitySurface } from "../../citymap/citySurface";
 import type { City, CityRect, CityStreet } from "../../citymap/cityGen";
 import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS } from "../../citymap/cityResidenceAmenitiesPlan";
@@ -46,6 +47,18 @@ describe("Saigon minimap", () => {
     expect(map.neighborhood(800,800,15).building.size).toBe(1);
   });
 
+  it("joins the surveyed 3/2 asphalt without drawing over the blocked side mouth",()=>{
+    const z=D32_EAST_CENTER_Z,x=D32_EAST_ROAD_END_X,half=D32_EAST_WIDTH_M/2;
+    const link:CityStreet={id:D32_EAST_LINK_ID,name:"Đường 3/2",klass:"street",widthM:half*2,points:[[x,z],[x+30,z]]};
+    const surface=buildCitySurface({...base,streets:[link]},{coreAttached:true});
+    const map=createSaigonMinimapMap(base,surface,[]);
+    const view=map.neighborhood(x,z,20);
+    for(const dx of [-2.1,-1,.1,1.9,3]) for(const dz of [-half+.15,0,half-.15]) {
+      expect([...view.road].some(poly=>inside(poly,x+dx,z+dz)),`asphalt at ${x+dx},${z+dz}`).toBe(true);
+    }
+    expect([...view.road].some(poly=>inside(poly,120,-66))).toBe(false);
+  });
+
   it("uses the authored road fallback even before the procedural city is mounted", () => {
     const view=createSaigonMinimapMap(undefined,null,[]).neighborhood(-6,30,22);
     expect([...view.road].some(poly=>inside(poly,-6,30))).toBe(true);
@@ -55,6 +68,7 @@ describe("Saigon minimap", () => {
     const parcel = rect(128.95,260.54,15.1708,153.6852);
     const map=createSaigonMinimapMap({...base,apartmentClearance:{parcel} as City["apartmentClearance"]},null,[]);
     const view=map.neighborhood(196,79,90);
+    expect(map.areaLabels?.find(({key})=>key==="residence")).toEqual({key:"residence",x:(parcel.x0+parcel.x1)/2,z:(parcel.z0+parcel.z1)/2});
     for (const {x,z} of RESIDENCE_TOWERS) {
       expect([...view.building].some(poly=>inside(poly,x,z))).toBe(true);
     }

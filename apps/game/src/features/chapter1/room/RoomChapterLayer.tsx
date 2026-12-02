@@ -61,6 +61,7 @@ import { EvidenceNotice } from "../hud/EvidenceNotice";
 import { ObjectiveToast, type ObjectiveChangeKind } from "../hud/ObjectiveToast";
 import { ObjectiveTracker } from "../hud/ObjectiveTracker";
 import { ChapterStatusCluster, ChapterTaskButton, ChapterTopBar } from "../hud/ChapterStatusHud";
+import { SaigonNavigation, useSaigonNavigation } from "../hud/SaigonNavigation";
 import type { SaigonRadarData } from "../hud/SaigonMinimap";
 import type { DogEncounterHud } from "./saigonDog/dogEncounter";
 import { TaskListPanel } from "../hud/TaskListPanel";
@@ -577,11 +578,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const sfxVolume = settings.soundEnabled && !clockPaused ? settings.sfxVolume : 0;
   const musicReady = engineReady && status === "playing";
   const chasingDog = musicReady && outdoors && Boolean(outsideDog?.marker && !outsideDog.headStart);
-  const canOpenRadio = musicReady && !chasingDog && !introOpen && !hideHud && !clockPaused && !blocking &&
+  const mapToggle=useState(false);
+  const canUseStreetOverlay = musicReady && !chasingDog && !introOpen && !hideHud && !clockPaused && !blocking && inspecting === null &&
     overlays.length === 0;
   const playRadioStation = useCallback((station: RadioStation) => {
     bridge.commands?.setBackgroundMusicStation?.(station);
   }, [bridge]);
+  const canOpenRadio=canUseStreetOverlay&&!mapToggle[0];
   const radio = useRadioPicker(musicReady, canOpenRadio, playRadioStation);
   useEffect(() => {
     if (!engineReady) return;
@@ -1067,6 +1070,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     if (roomCare !== null || !cobaAnchor || outsideRadar.dogThreat || trackedMission?.id !== "m02.the-ride" || currentStep?.id !== "arrive") return outsideRadar;
     return { ...outsideRadar, questPin: { x: cobaAnchor.x, z: cobaAnchor.z, label: "Cô Ba" } };
   }, [cobaAnchor, currentStep?.id, outdoors, outsideRadar, roomCare, trackedMission?.id]);
+  const nav=useSaigonNavigation(visibleRadar,Boolean(visibleRadar)&&canUseStreetOverlay&&radio.selection===null,mapToggle);
+  const radarWithRoute=useMemo(()=>visibleRadar?{...visibleRadar,navigation:nav.route}:null,[visibleRadar,nav.route]);
   const laptopTaskAppId = taskMode && currentStep?.target === "laptop" && currentStep.app ? (currentStep.app === "browser" ? BROWSER_APP_ID : currentStep.app === "thesis" ? "thesis" : `device-${currentStep.app}`) : null;
   const seenEventsRef = useRef<Set<string> | null>(null);
   if (seenEventsRef.current === null) seenEventsRef.current = new Set(pendingEvents.map((event) => event.id));
@@ -1724,7 +1729,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         </div>
         {/* Outside the HUD: Alex's captions also show over the intro, when the HUD is hidden. */}
         <Mission01VoiceCaption cue={alexVoice.current} subtitlesEnabled={settings.subtitlesEnabled} getPositionMs={alexVoice.positionMs} />
-        {canOpenRadio && radio.selection !== null && (
+        {nav.open && visibleRadar && <SaigonNavigation radar={visibleRadar} nav={nav} />}
+        {canOpenRadio && !nav.open && radio.selection !== null && (
           <RadioPicker station={radio.selection} saved={radio.saved} muted={backgroundMusicVolume === 0}
             onSelect={radio.select} onConfirm={radio.commit} onCancel={radio.cancel} />
         )}
@@ -1747,7 +1753,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               <ChapterStatusCluster
                 resources={resources}
                 fatigueLevel={currentFatigue}
-                outsideRadar={visibleRadar}
+                outsideRadar={radarWithRoute}
                 compact={hudWithDesk}
                 mapCorner={<ChapterTaskButton unseen={tasksUnseen || pendingEvents.length > 0} onOpen={toggleTasks} onHoverSound={onHoverSound} />}
               />

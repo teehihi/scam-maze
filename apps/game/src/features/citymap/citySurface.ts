@@ -1,3 +1,4 @@
+import { PASTEUR_CORNER_WALK } from "./cityLttRearFrontage";
 import { THD_LINK_ID, THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
 import { LTT_SOUTH_FRONTAGE } from "../testbus/openworld/simulation/lttSouthFrontage";
 import { LTT_TAIL_ASPHALT_END_Z } from "./cityLttSouthSeam";
@@ -114,7 +115,7 @@ const strip = (s: Segment, lo: number, hi: number): Polygon =>
     at(s, s.length + CITY_STREET_SURFACE_CAP_M, hi), at(s, -CITY_STREET_SURFACE_CAP_M, hi)];
 
 export function buildCitySurface(
-  city: Pick<City, "streets" | "water" | "core" | "apartmentClearance" | "urbanRoadPlan" | "lttSouthSetback">,
+  city: Pick<City, "streets" | "water" | "core" | "apartmentClearance" | "urbanRoadPlan" | "lttSouthSetback"> & Partial<Pick<City,"buildings">>,
   options: {
     protectedSolids?: readonly CityRect[];
     authoredBounds?: readonly CityRect[];
@@ -254,6 +255,11 @@ export function buildCitySurface(
       reserve(cap);
       cover(cap,"sidewalk",cuts);
     }
+  }
+  if (city.lttSouthSetback && options.coreAttached && city.buildings?.length && !options.authoredBounds) {
+    const pad=PASTEUR_CORNER_WALK;
+    const actualSolids=city.buildings.filter(b=>!b.walkable&&b.x0<pad.x1&&b.x1>pad.x0&&b.z0<pad.z1&&b.z1>pad.z0).map(rectPoly);
+    cover(rectPoly(pad),"sidewalk",[...authored,...blockers,...water,...actualSolids]);
   }
   for (const corner of options.cornerPads ?? []) {
     cover(rectPoly(corner), "sidewalk", [...authored, ...blockers, ...water, ...(driveApron ? [driveApron] : [])]);
