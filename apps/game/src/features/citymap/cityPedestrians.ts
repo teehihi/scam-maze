@@ -15,7 +15,7 @@ import { CityAmbientBehavior, type CityAmbientOptions, type CityLocalSocialSite 
 import { boundsAt, makeClearanceIndex } from "./cityRoadFurnitureClearance";
 import type { CityTrafficExtension } from "./cityTraffic";
 import { inRealWorld } from "./realWorldFootprint";
-import { humanoPreviewMode, CityHumanoPreview, type HumanoTemplate } from "./cityHumanoPreview";
+import { humanoGameplayEnabled, humanoPreviewMode, CityHumanoPreview, type HumanoTemplate } from "./cityHumanoPreview";
 import { CityEgyptianGameplay, configuredEgyptianGameplayFiles, makeEgyptianGameplaySlots, type EgyptianGameplayTemplate } from "./cityEgyptianGameplay";
 import { allowEgyptianPreview, CityEgyptianPreview, EGYPTIAN_PREVIEW_FILE } from "./cityEgyptianPreview";
 
@@ -479,7 +479,8 @@ export class CityPedestrianPopulation {
     }
     parent.add(this.root);
     if (this.npcVisualsEnabled && typeof location !== "undefined") {
-      const mode = humanoPreviewMode(import.meta.env.DEV, location.hostname, location.search);
+      const mode = humanoGameplayEnabled(import.meta.env.DEV, location.hostname)
+        ? "gameplay" : humanoPreviewMode(import.meta.env.DEV, location.hostname, location.search);
       if (mode) this.humanoPreview = new CityHumanoPreview(this.plan.spawns, new GLTFLoader(), mode);
     }
     if (this.npcVisualsEnabled && typeof location !== "undefined"
@@ -489,7 +490,9 @@ export class CityPedestrianPopulation {
     if (this.npcVisualsEnabled) {
       const files = configuredEgyptianGameplayFiles(import.meta.env.DEV, typeof location === "undefined" ? "" : location.hostname);
       if (files.length && !this.egyptianPreview) {
-        this.egyptianGameplay = new CityEgyptianGameplay(new GLTFLoader(), makeEgyptianGameplaySlots(this.plan.spawns, files));
+        this.egyptianGameplay = new CityEgyptianGameplay(new GLTFLoader(), makeEgyptianGameplaySlots(
+          this.plan.spawns.filter(spawn => !this.humanoPreview?.hasSlot(spawn.id)), files,
+        ));
       }
       void this.loadResidentTemplates();
     }

@@ -3,12 +3,20 @@ import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
 import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
 
-const FILES = ["humano-shopping-woman.glb", "humano-shopping-man.glb", "humano-arab-man.glb"] as const;
-const WALK_FILES = ["humano-walk-w5.glb", "humano-walk-w3.glb"] as const;
-const TALK = "humano-talk-st3.glb";
-const LISTEN = "humano-listen-sl3.glb";
+import { HUMANO_STATIC_FILES as FILES, HUMANO_WALK_FILES as WALK_FILES,
+  HUMANO_TALK_FILE as TALK, HUMANO_LISTEN_FILE as LISTEN } from "./cityHumanoAssets";
+
+declare const __HUMANO_GAMEPLAY__: boolean;
+
+export function humanoGameplayEnabled(
+  dev: boolean, host: string,
+  configured = typeof __HUMANO_GAMEPLAY__ !== "undefined" && __HUMANO_GAMEPLAY__,
+): boolean {
+  return configured && (!dev || ["localhost", "127.0.0.1", "[::1]"].includes(host));
+}
 
 type PreviewMode = "static" | "motion";
+type CrowdMode = PreviewMode | "gameplay";
 type Role = "static" | "walk" | "talk" | "listen";
 type PreviewSpawn = { id: string; activity: string; partnerId?: string; x?: number; z?: number };
 type Slot = { file: string; role: Role };
@@ -50,6 +58,12 @@ export function humanoMotionSlots(spawns: readonly PreviewSpawn[]): Map<string, 
   return slots;
 }
 
+export function humanoGameplaySlots(spawns: readonly PreviewSpawn[]): Map<string, Slot> {
+  const slots = humanoMotionSlots(spawns);
+  for (const [id, file] of humanoStaticSlots(spawns)) slots.set(id, { file, role: "static" });
+  return slots;
+}
+
 export function canUseHumanoRole(role: Role, moving: boolean, running: boolean): boolean {
   return !running && (role === "walk" || !moving);
 }
@@ -77,7 +91,7 @@ export function resolveHumanoTemplate(scene: Object3D, animations: readonly Anim
   return role === "walk" ? { scene, idle, walk: clip } : { scene, idle, talk: clip };
 }
 
-/** Isolated localhost preview. Existing nearby visual slots and frame work budget are reused. */
+/** Reuses existing nearby visual slots and frame budget, including in an asset-equipped release. */
 export class CityHumanoPreview {
   private readonly slots: Map<string, Slot>;
   private readonly loader: GLTFLoader;
@@ -86,12 +100,14 @@ export class CityHumanoPreview {
   private readonly cancels = new Set<() => void>();
   private disposed = false;
 
-  constructor(spawns: readonly PreviewSpawn[], loader: GLTFLoader, mode: PreviewMode = "static") {
+  constructor(spawns: readonly PreviewSpawn[], loader: GLTFLoader, mode: CrowdMode = "static") {
     this.loader = loader;
-    this.slots = mode === "motion" ? humanoMotionSlots(spawns) : new Map(
+    this.slots = mode === "gameplay" ? humanoGameplaySlots(spawns) : mode === "motion" ? humanoMotionSlots(spawns) : new Map(
       [...humanoStaticSlots(spawns)].map(([id, file]) => [id, { file, role: "static" }]),
     );
   }
+
+  hasSlot(id: string): boolean { return this.slots.has(id); }
 
   /** Pending, missing, or ineligible assets never displace the shipped appearance. */
   forResident(id: string, moving: boolean, running: boolean): HumanoTemplate | null {
@@ -99,7 +115,7 @@ export class CityHumanoPreview {
     if (!slot || this.disposed || !canUseHumanoRole(slot.role, moving, running)) return null;
     const { file, role } = slot;
     if (this.templates.has(file)) return this.templates.get(file) ?? null;
-    if (!this.pending.has(file)) {
+    if (!this.pending.size) {
       this.pending.add(file);
       const cancel = browserFrameWork.enqueue("ambient", () => {
         this.cancels.delete(cancel);

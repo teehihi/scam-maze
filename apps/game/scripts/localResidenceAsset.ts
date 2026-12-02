@@ -1,22 +1,16 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
+import { HUMANO_GAMEPLAY_FILES } from "../src/features/citymap/cityHumanoAssets.ts";
 import { EGYPTIAN_GAMEPLAY_FILES } from "../src/features/citymap/cityEgyptianAssets.ts";
 
 export const RESIDENCE_ASSET_ROOT = "assets/saigon/residences/";
 const PRIVATE_ASSETS = new Map<string, string>([
-  ...EGYPTIAN_GAMEPLAY_FILES.map(file => [file, file] as const),
+  ...[...EGYPTIAN_GAMEPLAY_FILES, ...HUMANO_GAMEPLAY_FILES].map(file => [file, file] as const),
   ["sx-b40-local.glb", "sx-b40-local.glb"],
   ["suite-sony-oled.private.glb", "suite-sony-oled.glb"],
   ["suite-loft-table.private.glb", "suite-loft-table.glb"],
-  ["humano-shopping-woman.glb", "humano-shopping-woman.glb"],
-  ["humano-shopping-man.glb", "humano-shopping-man.glb"],
-  ["humano-arab-man.glb", "humano-arab-man.glb"],
   ["egyptian-pedestrian-rigged.glb", "egyptian-pedestrian-rigged.glb"],
-  ["humano-walk-w5.glb", "humano-walk-w5.glb"],
-  ["humano-walk-w3.glb", "humano-walk-w3.glb"],
-  ["humano-talk-st3.glb", "humano-talk-st3.glb"],
-  ["humano-listen-sl3.glb", "humano-listen-sl3.glb"],
 ]);
 
 export function localResidenceAsset(): Plugin {

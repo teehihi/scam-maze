@@ -1,6 +1,6 @@
 import { AnimationClip, Group, NumberKeyframeTrack, SkinnedMesh } from "three";
 import { describe, expect, it } from "vitest";
-import { allowHumanoPreview, canUseHumanoRole, humanoMotionSlots, humanoPreviewMode, humanoStaticSlots, resolveHumanoTemplate } from "./cityHumanoPreview";
+import { allowHumanoPreview, canUseHumanoRole, humanoGameplayEnabled, humanoGameplaySlots, humanoMotionSlots, humanoPreviewMode, humanoStaticSlots, resolveHumanoTemplate } from "./cityHumanoPreview";
 
 describe("private Humano model previews", () => {
   it("stays off by default, in production, and on remote hosts", () => {
@@ -62,5 +62,30 @@ describe("Humano motion slots", () => {
     expect(talk?.walk).toBeUndefined();
     expect(talk?.talk).toBe(moving);
     expect(talk?.idle?.tracks[0].values[0]).toBe(2);
+  });
+});
+
+describe("asset-equipped main game", () => {
+  it("loads release models on production without a debug query, and only on loopback in dev", () => {
+    expect(humanoGameplayEnabled(false, "play.example", true)).toBe(true);
+    expect(humanoGameplayEnabled(false, "play.example", false)).toBe(false);
+    expect(humanoGameplayEnabled(true, "play.example", true)).toBe(false);
+    expect(humanoGameplayEnabled(true, "localhost", true)).toBe(true);
+  });
+
+  it("assigns every Humano model once, only to appropriate existing slots", () => {
+    const spawns = [
+      ...["a", "b", "c"].map(id => ({ id, activity: "vendor" })),
+      { id: "walk-0", activity: "walking" },
+      { id: "walk-1", activity: "walking" },
+      { id: "talk-0", activity: "talking", partnerId: "talk-1" },
+      { id: "talk-1", activity: "talking", partnerId: "talk-0" },
+      { id: "stock", activity: "walking" },
+    ];
+    const slots = humanoGameplaySlots(spawns);
+    expect(slots.size).toBe(7);
+    expect(new Set([...slots.values()].map(slot => slot.file)).size).toBe(7);
+    expect([...slots].filter(([, slot]) => slot.role === "static").map(([id]) => id)).toEqual(["a", "b", "c"]);
+    expect(slots.has("stock")).toBe(false);
   });
 });

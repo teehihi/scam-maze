@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import { gameAssetCache } from "./scripts/gameAssetCache.ts";
 import { localResidenceAsset } from "./scripts/localResidenceAsset.ts";
-import { egyptianNpcBuild } from "./scripts/egyptianNpcBuild.ts";
+import { npcAssetBuild } from "./scripts/npcAssetBuild.ts";
 
 /** Hosts a development preview may be served under. See `server.allowedHosts` above. */
 function allowedHosts(): { allowedHosts?: string[] } {
@@ -16,7 +16,7 @@ function allowedHosts(): { allowedHosts?: string[] } {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), gameAssetCache(), localResidenceAsset(),
-    egyptianNpcBuild(import.meta.dirname, process.env.SCAMMAZE_PRIVATE_NPC_BUILD === "1")],
+    npcAssetBuild(import.meta.dirname, process.env.SCAMMAZE_NPC_ASSET_DIR, process.env.SCAMMAZE_PRIVATE_NPC_BUILD === "1")],
   resolve: {
     alias: {
       "@scammaze/shared-types": path.resolve(import.meta.dirname, "../../packages/shared-types/src"),

@@ -24,18 +24,27 @@ Each has one textured material, original UVs and textures resized to at most
 1024 pixels. The shorter gait reduces clipping through long fabric. No cloth
 simulation or device performance claim.
 
-## Private release
+## Main game build with the NPC release pack
 
-1. Put the three approved derivatives in `apps/game/.private-assets/`.
-2. `pnpm dev:game` discovers them at startup and uses them only on loopback. Play
-   ordinarily (New Game → street, or `/saigon`); no debug flag is needed.
-3. An intentionally **private** production build can be prepared using
-   `SCAMMAZE_PRIVATE_NPC_BUILD=1 pnpm build:game`. The build fails if any of the
-   three files is missing. Keep the built output private until the original
-   asset's redistribution license is established. A normal build publishes
-   none of these files and makes no requests for them.
+1. Extract the owner-approved NPC runtime pack to an asset directory outside Git.
+   For local development, place the ten GLBs in `apps/game/.private-assets/`
+   and start `pnpm dev:game`. Play ordinarily (New Game → street or
+   `/saigon`), without a preview flag.
+2. Build the normal game with `SCAMMAZE_NPC_ASSET_DIR=/absolute/path/to/pack pnpm build:game`.
+   A configured release fails on any missing or invalid GLB. Publish only the
+   built `apps/game/dist` using the game's existing hosting pipeline; do not
+   commit the pack or raw source files into the public repository.
+3. Builds without the pack use the original resident models, without extra
+   network requests. The old `SCAMMAZE_PRIVATE_NPC_BUILD=1` flag still builds
+   the Egyptian-only set for existing local tooling.
 
-The Humano human models obtained directly from humano3d.com are **not** included
-in either build. Their [standard license](https://humano3d.com/terms-license-agreement/)
-requires separate permission for integration in games. An order receipt/free
-download is not that permission. Do not copy those binaries into any release.
+The full pack adds the three figures above, four animated Humano looks for
+walking and reciprocal conversations, and three posed Humano looks in existing
+stationary vendor slots only. Animation is authored for each model; residents
+return to their normal appearance when they need a movement the asset cannot
+perform. Egyptian appearances do not consume Humano-assigned walker slots.
+The scene cap, collision, routes, weather behavior and story roles are unchanged.
+
+The owner confirmed that they obtained game-use permission. The release pack
+contains only optimized runtime derivatives; no license document or source
+archives are shipped. Keep the project’s license record separately.
