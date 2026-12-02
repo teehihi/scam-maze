@@ -1,9 +1,14 @@
 # Humano resident model proof (localhost only)
 
+
+> Historical preview workflow: the ten approved optimized NPC files are now
+> bundled in the normal checkout. See [normal NPC setup](../characters/EGYPTIAN_NPC_GAMEPLAY.md)
+> instead of copying files, building previews, or using a URL flag.
+
 Fab filtered [Humano free listings](https://www.fab.com/sellers/Humano?is_free=1)
-returned three models. The files carry Fab Standard License terms. They are not
-redistributed in Git, builds or as public standalone downloads. Nothing from the
-Humano store is assumed to share the Fab rights.
+returned three models. The files carry Fab Standard License terms. Keep the original downloads
+out of the repo. Fab and Humano Store terms are separate; the owner independently
+confirmed permission for the specific optimized assets in this project.
 
 | Local name | Listing | Original kind |
 | --- | --- | --- |
@@ -27,7 +32,7 @@ rain runner. Without the flag or on a release build behavior and models are unch
 
 ## Animated Humano store derivatives (separate localhost preview)
 
-These licensed store archives are not redistributed or automatically fetched.
+These original store archives are not redistributed or automatically fetched.
 The conversion tool writes directly to a private ignored directory. Verify any
 future distribution of web-game derivatives separately under the store terms.
 
