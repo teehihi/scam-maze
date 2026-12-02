@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
 import { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
@@ -10,6 +11,9 @@ import { inRealWorld } from "./realWorldFootprint";
 import type { CityRect } from "./cityGen";
 import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
 import { mountSaigonCity, prepareSaigonCityLayout } from "./mountSaigonCity";
+import { SaigonNavigation, useSaigonNavigation } from "../chapter1/hud/SaigonNavigation";
+import { SaigonMinimap, type SaigonRadarData } from "../chapter1/hud/SaigonMinimap";
+import { createSaigonMinimapMap, type SaigonMinimapMap } from "../chapter1/hud/saigonMinimapMap";
 import type { CityPerfReport } from "./cityPerformance";
 
 /** Counts one draw per geometry group as a conservative, pre-render scene estimate. */
@@ -98,6 +102,11 @@ type PreviewDebugStats = RenderStats & {
 export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState("Đang dựng Sài Gòn…");
+  const [radar,setRadar]=useState<SaigonRadarData|null>(null);
+  const nav=useSaigonNavigation(radar,radar!==null);
+  const {t}=useTranslation("chapter1");
+  const showNavigationRef=useRef(false);
+  showNavigationRef.current=nav.open||nav.destination!==null;
   const [error, setError] = useState<string | null>(null);
   const [debugPanelEnabled, setDebugPanelEnabled] = useState(false);
   const [debugStats, setDebugStats] = useState<PreviewDebugStats | null>(null);
@@ -132,9 +141,11 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     const layoutAbort = new AbortController();
     const qs = new URLSearchParams(window.location.search);
     const debugEnabled = qs.get("debug") === "1";
+    // Keep debug camera/time controls without drawing or updating the inspection panel.
+    const showDebugHud = debugEnabled && qs.get("hud") !== "0";
     const urbanEnabled = import.meta.env.DEV && debugEnabled;
     const urbanRequested = urbanEnabled && (qs.get("overlay") === "urban" || qs.get("urban") === "1");
-    setDebugPanelEnabled(debugEnabled);
+    setDebugPanelEnabled(showDebugHud);
 
     void (async () => {
       try {
@@ -195,7 +206,8 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         if (expansionStart !== undefined) perf!.recordStage("Saigon expansion mount",expansionStart);
         const { city, layer, diagnostics, trafficExtension: extension } = expansion;
         const benchmarks = (debugEnabled || perf) && layer.surface ? cityCameraCheckpoints(city, layer.surface) : [];
-        const checkpoint = benchmarks.find(({ id }) => id === qs.get("checkpoint"));
+        const checkpoint = debugEnabled ? benchmarks.find(({ id }) => id === qs.get("checkpoint")) : undefined;
+        const debugTeleport = debugEnabled ? qs.get("t") : null;
         if (debugEnabled && (qs.has("hour") || checkpoint?.hour !== undefined)) {
           const hour = qs.has("hour") ? Number(qs.get("hour")) : checkpoint?.hour;
           if (hour !== undefined && Number.isFinite(hour) && hour >= 0 && hour < 24) {
@@ -237,6 +249,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           get cityPedestrians() { return diagnostics.cityPedestrians; },
           get cityWalkers() { return diagnostics.cityWalkers; },
           get cityGathering() { return diagnostics.cityGathering; },
+          get cityPedestrianBehavior() { return diagnostics.cityPedestrianBehavior; },
           roadSamples: audit?.samples ?? 0,
           missingAsphalt: audit?.missing.length ?? 0,
           blockedRoadSamples: audit?.blocked.length ?? 0,
@@ -328,7 +341,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             setUrbanVisible(true);
           }
         }
-        if (debugEnabled) {
+        if (showDebugHud) {
           const captureStats = () => {
             const diagnostics = (window as unknown as { __saigonEngine?: SaigonDiagnostics }).__saigonEngine;
             const renderStats = diagnostics?.getRenderStats?.();
@@ -372,6 +385,17 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         // The preview engine still owns rendering; the shared mount only ticks decoration.
         let previousTime = performance.now();
         let elapsedSeconds = 0;
+        const authoredRadarBuildings = [
+          ...(engine.boardingHouse?.solidsGround ?? []), ...(engine.street?.solids ?? []),
+          ...(engine.districts?.solids ?? []),
+        ].filter(({x0,x1,z0,z1})=>x1-x0>=3.5&&z1-z0>=3.5);
+        let map:SaigonMinimapMap|undefined;
+        const refreshRadar=(requested=false)=>{
+          if(!engine)return;
+          if(requested) map??=createSaigonMinimapMap(city,layer.surface??null,authoredRadarBuildings,layer.vinfastSiteReady,engine.traffic.graph);
+          setRadar({position:{x:engine.feet.x,z:engine.feet.z},headingDeg:-engine.yaw*180/Math.PI,map});
+        };
+        let lastRadarAt=0;
         let profiledFirstFrame = false;
         const tick = (now: number) => {
           if (cancelled) return;
@@ -384,6 +408,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           const dt = Math.min(0.05, frameDelta / 1000);
           previousTime = now;
           elapsedSeconds += dt;
+          if(showNavigationRef.current && now-lastRadarAt>125) { lastRadarAt=now;refreshRadar(true); }
           const ambientStart = perf?.now();
           expansion?.startAmbientLife();
           expansion?.update(dt, elapsedSeconds, frameDelta / 1000);
@@ -396,13 +421,13 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           }
           frameId = requestAnimationFrame(tick);
         };
-        if (checkpoint && !qs.has("t")) {
+        if (checkpoint && !debugTeleport) {
           engine.feet.set(checkpoint.x, 0.05, checkpoint.z);
           engine.yaw = checkpoint.yaw;
           engine.pitch = 0.02;
         }
-        if (qs.get("t")) {
-          const [x, z] = qs.get("t")!.split(",").map(Number);
+        if (debugTeleport) {
+          const [x, z] = debugTeleport.split(",").map(Number);
           if (Number.isFinite(x) && Number.isFinite(z)) engine.feet.set(x, Number(qs.get("ty") ?? 0) || 0, z);
           if (qs.has("yaw")) engine.yaw = Number(qs.get("yaw")) || 0;
           if (qs.has("pitch")) engine.pitch = Number(qs.get("pitch")) || 0;
@@ -414,6 +439,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           perf!.recordStage("spawn collision and residence preparation",spawnStart);
           perf!.mark("spawn collision preparation complete");
         }
+        refreshRadar();
         engine.startStandaloneFrames();
         frameId = requestAnimationFrame(tick);
         setStatus("");
@@ -522,6 +548,17 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               <button type="button" className="rounded bg-slate-700 px-2 py-1"
                 onClick={() => urbanControls.current?.scan()}>Quét lại</button>
             </div>
+            <nav className="flex flex-wrap gap-2" aria-label="Điểm xem nhà phố">
+              <a href={`${import.meta.env.BASE_URL}saigon?debug=1&weather=clear&hour=11&t=203.64,-69.47&ty=0.17&yaw=3.1416&pitch=0.10`}
+                className="rounded bg-slate-700 px-2 py-1 text-white hover:bg-slate-600">
+                Tới mặt tiền đường 3/2
+              </a>
+              <a href={`${import.meta.env.BASE_URL}dev/saigon-house-catalog/index.html?view=2`}
+                target="_blank" rel="noopener noreferrer"
+                className="rounded bg-slate-700 px-2 py-1 text-white hover:bg-slate-600">
+                Xem mẫu nhà mới thử nghiệm
+              </a>
+            </nav>
             {urbanStats && <p className="text-[10px] leading-relaxed text-white/70">
               Làn {urbanStats.edges} · cụm {urbanStats.components} · nút {urbanStats.junctions} · {urbanStats.ms.toFixed(0)} ms
               <br /><span className="text-rose-300">{urbanStats.errors} xung đột</span> ·{" "}
@@ -540,6 +577,10 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           </div>
         </div>
       )}
+      {nav.open && radar && <SaigonNavigation radar={radar} nav={nav} />}
+      {!nav.open && nav.route && radar && <div className="pointer-events-none absolute bottom-4 right-4 z-30">
+        <SaigonMinimap radar={{...radar,navigation:nav.route}} label={t("map.minimap")} />
+      </div>}
       {onBackToMenu && (
         <button
           type="button"

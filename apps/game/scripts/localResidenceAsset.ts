@@ -1,12 +1,16 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
+import { HUMANO_GAMEPLAY_FILES } from "../src/features/citymap/cityHumanoAssets.ts";
+import { EGYPTIAN_GAMEPLAY_FILES } from "../src/features/citymap/cityEgyptianAssets.ts";
 
-const RESIDENCE_ASSET_ROOT = "assets/saigon/residences/";
-const PRIVATE_ASSETS = new Map([
+export const RESIDENCE_ASSET_ROOT = "assets/saigon/residences/";
+const PRIVATE_ASSETS = new Map<string, string>([
+  ...[...EGYPTIAN_GAMEPLAY_FILES, ...HUMANO_GAMEPLAY_FILES].map(file => [file, file] as const),
   ["sx-b40-local.glb", "sx-b40-local.glb"],
   ["suite-sony-oled.private.glb", "suite-sony-oled.glb"],
   ["suite-loft-table.private.glb", "suite-loft-table.glb"],
+  ["egyptian-pedestrian-rigged.glb", "egyptian-pedestrian-rigged.glb"],
 ]);
 
 export function localResidenceAsset(): Plugin {
@@ -30,6 +34,10 @@ export function localResidenceAsset(): Plugin {
         if (!url?.startsWith(urlRoot) || (req.method !== "GET" && req.method !== "HEAD")) return next();
         const filename = PRIVATE_ASSETS.get(url.slice(urlRoot.length));
         if (!filename) return next();
+        const publicRoot = server.config.publicDir;
+        // Bundled runtime NPCs use Vite's normal public asset handler. Other
+        // overrides are still local-only and are never included in a build.
+        if (publicRoot && existsSync(path.join(publicRoot, RESIDENCE_ASSET_ROOT, filename))) return next();
         const asset = path.join(server.config.root, ".private-assets", filename);
         if (!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host ?? "") ||
             !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") ||

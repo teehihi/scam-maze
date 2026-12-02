@@ -27,6 +27,7 @@ import { useGameLocale } from "../../i18n";
 import { CHAPTER_LOADING_MIN_DISPLAY_MS } from "./loadingHold";
 import { shouldShowLoadingScreen, useMinimumDisplayTime } from "./useMinimumDisplayTime";
 import { useContinueProgress } from "./useContinueProgress";
+import { NewGameDisclaimer } from "./NewGameDisclaimer";
 
 /** Minimum time the chapter loading screen stays visible, even when the load is instant. */
 export { CHAPTER_LOADING_MIN_DISPLAY_MS };
@@ -81,6 +82,8 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const [leavingToMenu, setLeavingToMenu] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const handedToChapter = useRef(false);
+  const [noticeAccepted, setNoticeAccepted] = useState(false);
+  const markNoticeAccepted = useCallback(() => setNoticeAccepted(true), []);
   const [stagedSession, setStagedSession] = useState<ChapterSession | null>(null);
   const { t } = useTranslation(["loading", "common"]);
   const { t: tChapters } = useTranslation("chapters");
@@ -100,7 +103,12 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const error = snapshot.error ?? (needsRoom && preloadStatus === "failed" ? getRoomPreloadError() : null) ??
     (roomStaged ? resumeStatus?.error ?? null : null);
   const entryReady = !stageRoom || (roomStaged && resumeStatus?.phase === "ready");
-  const ready = session !== null && (!needsRoom || roomPrepared) && entryReady && !error && (hold === null || hold.done);
+  const needsNotice = request.kind === "new-game" && stageRoom;
+  // Once basic chapter loading has had its moment, swap to a static disclaimer without
+  // uncovering the staged scene. The playable room's first rendered frame still owns entry.
+  const showNotice = needsNotice && minElapsed && !error;
+  const ready = session !== null && (!needsRoom || roomPrepared) && entryReady &&
+    (!needsNotice || noticeAccepted) && !error && (hold === null || hold.done);
   const visible = shouldShowLoadingScreen({
     done: ready,
     minElapsed,
@@ -143,6 +151,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
     if (roomEntry) discardRoomPreload();
     onStageResume?.(null);
     setStagedSession(null);
+    setNoticeAccepted(false);
     retry();
     setAttempt((value) => value + 1);
   }, [onStageResume, retry, roomEntry]);
@@ -210,21 +219,25 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   return (
     <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50"
       durationMs={showContinueEstimate ? 340 : undefined}>
-      <LoadingScreen
-        eyebrow={eyebrow}
-        chapterId={chapter?.id}
-        chapterTitle={title}
-        subtitle={subtitle}
-        loadingStage={stageText}
-        ready={ready && !visible && !leavingToMenu}
-        estimate={showContinueEstimate && !ready && !error}
-        progress={progress}
-        progressDetail={detail}
-        error={error}
-        onRetry={handleRetry}
-        onBackToMenu={handleBack}
-        onCancel={error ? undefined : handleBack}
-      />
+      {showNotice ? (
+        <NewGameDisclaimer onContinue={markNoticeAccepted} onCancel={visible && !leavingToMenu ? handleBack : undefined} />
+      ) : (
+        <LoadingScreen
+          eyebrow={eyebrow}
+          chapterId={chapter?.id}
+          chapterTitle={title}
+          subtitle={subtitle}
+          loadingStage={stageText}
+          ready={ready && !visible && !leavingToMenu}
+          estimate={showContinueEstimate && !ready && !error}
+          progress={progress}
+          progressDetail={detail}
+          error={error}
+          onRetry={handleRetry}
+          onBackToMenu={handleBack}
+          onCancel={error ? undefined : handleBack}
+        />
+      )}
     </SceneTransition>
   );
 };

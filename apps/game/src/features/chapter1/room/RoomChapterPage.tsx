@@ -14,6 +14,9 @@ import { ChapterTimeline } from "../world/chapterTimeline";
 import { useTranslation } from "react-i18next";
 import { prefetchStreetStarter } from "../../../game/loading/gameAssetCache";
 import { LoadingScreen } from "../../../components/ui/LoadingScreen";
+import { SceneTransition } from "../../../components/ui/SceneTransition";
+import { NewGameDisclaimer } from "../../loading/NewGameDisclaimer";
+import { waitForRoomEntry } from "../../roomv2/game/roomEntryTimeout";
 import { AssetLoadError, createLoadingError, type LoadingError } from "../../../game/loading/loadingErrors";
 import type { GameSettings } from "@scammaze/shared-types";
 import type { ChapterSession } from "../../../game/chapters/chapterSession";
@@ -39,6 +42,8 @@ export interface RoomEntryStatus {
 export interface RoomChapterPageProps {
   /** The app keeps its original loading curtain over this very instance until preparation finishes. */
   entryCurtain?: boolean;
+  /** Cached New Game skips the loading artwork but still covers the live room with the notice. */
+  warmNewGame?: boolean;
   onEntryStatus?: (status: RoomEntryStatus) => void;
   session: ChapterSession;
   settings: GameSettings;
@@ -58,6 +63,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   onReturnToMenu,
   saveSource,
   entryCurtain = false,
+  warmNewGame = false,
   onEntryStatus,
 }) => {
   // One bridge per page, created once, so the engine and the layer always share the same port.
@@ -73,11 +79,17 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const [engineReady, setEngineReady] = useState(false);
   const [entryError, setEntryError] = useState<LoadingError | null>(null);
   const [entryAttempt, setEntryAttempt] = useState(0);
+  const [showWarmNotice, setShowWarmNotice] = useState(warmNewGame);
+  const [warmNoticeAccepted, setWarmNoticeAccepted] = useState(false);
+  const markWarmNoticeAccepted = useCallback(() => setWarmNoticeAccepted(true), []);
+  const finishWarmNotice = useCallback(() => setShowWarmNotice(false), []);
+  const entryCovered = entryCurtain || showWarmNotice;
   const { t: tLoading } = useTranslation("loading");
   const resumingActiveCheckpoint = session.origin === "saved-game" && session.restored?.state.status === "playing";
   const [introFinished, setIntroFinished] = useState(resumingActiveCheckpoint);
   const finishIntro = useCallback(() => setIntroFinished(true), []);
   const [roomUI, setRoomUI] = useState<RoomUI | null>(null);
+  const mapToggle = useState(false);
   const [paused, setPaused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Settings is opened from Pause and keeps the game paused until Resume.
@@ -88,6 +100,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     isPaused: () => dogPaused.current,
   }), [bridge]);
   const engineRef = useRef<RoomEngine | null>(null);
+  const firstFrameScope = useRef<AbortController | null>(null);
+  useEffect(() => () => firstFrameScope.current?.abort(), []);
   // The Saigon open world around the room: live through the window and the open door, walkable with no cut.
   const [roomEngine, setRoomEngine] = useState<RoomEngine | null>(null);
   const [storyContext, setStoryContext] = useState<Partial<StoryNpcRuntimeContext> | undefined>(undefined);
@@ -104,8 +118,11 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   // An outdoor checkpoint keeps its existing fast path under the curtain.
   // An indoor entry retains its first-room gate. Prepare the street asynchronously after
   // the room is visible, independent of when the player dismisses Alex’s monologue.
-  const roomPresented = !entryCurtain && engineReady && !!roomUI?.started;
-  const roomStarted = roomPresented && introFinished;
+  // engineReady for an indoor entry is published after a room frame was composited.
+  // Begin preparing the window during the monologue; input and ambient crowds retain
+  // their own gates rather than holding the visible exterior hostage.
+  const roomPresented = !entryCovered && engineReady;
+  const roomStarted = roomPresented && !!roomUI?.started && introFinished;
   const outside = useOutsideWorld(
     roomEngine,
     Boolean(outsidePose) || roomPresented,
@@ -132,6 +149,11 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   // The chapter happens in the apartment, whatever scene a new or old session names.
   const layerSession = useMemo<ChapterSession>(() => ({ ...session, sceneId: "apartment" }), [session]);
 
+  const handleEntryError = useCallback((error: unknown) => {
+    setEntryError(createLoadingError(error instanceof AssetLoadError ? error.code : "webgl-init",
+      error instanceof Error ? error.message : undefined));
+  }, []);
+
   const handleReady = useCallback(
     (engine: RoomEngine) => {
       engineRef.current = engine;
@@ -146,23 +168,33 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
       // The exterior host itself waits after applying the saved street camera. For an indoor save,
       // the first live frame at the actual restored angle is enough.
       if (!outsidePose && engine.waitForCheckpointFrame) {
-        void engine.waitForCheckpointFrame().then(publishReady);
+        if (session.origin === "new-game") {
+          // If WebGL stops before this frame arrives, reveal Retry / Back instead of leaving
+          // the disclaimer up forever. Cancel the frame listener on retry or unmount.
+          firstFrameScope.current?.abort();
+          const scope = new AbortController();
+          firstFrameScope.current = scope;
+          void waitForRoomEntry(engine.waitForCheckpointFrame(scope.signal), scope.signal).then(() => {
+            if (!scope.signal.aborted) publishReady();
+          }).catch((error: unknown) => {
+            if (scope.signal.aborted || engineRef.current !== engine) return;
+            scope.abort();
+            handleEntryError(error);
+          });
+        } else {
+          void engine.waitForCheckpointFrame().then(publishReady);
+        }
       } else publishReady();
     },
-    [bridge, outsidePose, savedPose],
+    [bridge, handleEntryError, outsidePose, savedPose, session.origin],
   );
-
-  const handleEntryError = useCallback((error: unknown) => {
-    setEntryError(createLoadingError(error instanceof AssetLoadError ? error.code : "webgl-init",
-      error instanceof Error ? error.message : undefined));
-  }, []);
 
   const soundOn = settings.soundEnabled;
   useEffect(() => {
-    engineRef.current?.audio.setMuted(entryCurtain || !soundOn);
-  }, [entryCurtain, soundOn, engineReady]);
+    engineRef.current?.audio.setMuted(entryCovered || !soundOn);
+  }, [entryCovered, soundOn, engineReady]);
 
-  const playing = !entryCurtain && readyToPlay && !!roomUI?.started && !roomUI.ended;
+  const playing = !entryCovered && readyToPlay && !!roomUI?.started && !roomUI.ended;
   const resumedControls = useRef<RoomEngine | null>(null);
   useEffect(() => {
     if (!resumingActiveCheckpoint || !playing || !roomEngine || resumedControls.current === roomEngine) return;
@@ -232,8 +264,10 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [bridge, inStreetDialogue, openPause, outside, paused, playing, resume, settingsOpen]);
 
+  const showRoomLoading = !entryCurtain && (!showWarmNotice || !!entryError) &&
+    ((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet);
   const cursorMode = !!roomUI?.cursorMode;
-  const showResume = playing && !paused && !inStreetDialogue && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
+  const showResume = playing && !mapToggle[0] && !paused && !inStreetDialogue && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
 
   return (
     <div className="absolute inset-0 bg-black" data-testid="room-chapter-page">
@@ -244,7 +278,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
           onBackToMenu={returnToMenu}
           embedded
           prepareEntry
-          entryCurtain={entryCurtain}
+          entryCurtain={entryCovered}
           onPreparationError={handleEntryError}
           story={bridge}
           preloaded={entryAttempt === 0 ? preloaded?.engine : undefined}
@@ -259,7 +293,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               settings={settings}
               bridge={bridge}
               saveSource={saveSource}
-              engineReady={readyToPlay && !entryCurtain}
+              engineReady={readyToPlay && !entryCovered}
               clockPaused={paused || settingsOpen}
               timeline={timeline}
               onOpenSettings={openPause}
@@ -268,6 +302,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               outsideDoor={outside.ready}
               outdoors={outside.outdoors}
               outsideRadar={outside.radar ?? null}
+              streetMapState={mapToggle}
               outsideDog={outside.dog ?? null}
               hideHud={inStreetDialogue}
               onIntroBegin={finishIntro}
@@ -279,7 +314,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
 
       {/* Normally the menu's chapter loader already staged the renderer. This also covers a lost
           preload context or a direct chapter mount without one, with the same retry/menu paths. */}
-      {!entryCurtain && ((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet) && (
+      {showRoomLoading && (
         <div className="absolute inset-0 z-50">
           <LoadingScreen
             eyebrow={tLoading(session.origin === "saved-game" ? "continueEyebrow" : "newGameEyebrow")}
@@ -289,14 +324,26 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
             error={entryError}
             onCancel={entryError ? undefined : returnToMenu}
             onBackToMenu={returnToMenu}
-            onRetry={() => { setEntryError(null); setEntryAttempt((value) => value + 1); }}
+            onRetry={() => {
+              firstFrameScope.current?.abort();
+              setEntryError(null);
+              setEntryAttempt((value) => value + 1);
+            }}
           />
         </div>
       )}
 
+      {showWarmNotice && !entryError && (
+        <SceneTransition visible={!(readyToPlay && warmNoticeAccepted)} fadeIn={false} durationMs={280}
+          className="z-50" onHidden={finishWarmNotice}>
+          <NewGameDisclaimer onContinue={markWarmNoticeAccepted}
+            onCancel={readyToPlay && warmNoticeAccepted ? undefined : returnToMenu} />
+        </SceneTransition>
+      )}
+
       {playing && !paused && !inStreetDialogue && (
         // The chapter layer draws the map, the status ring, the clock and cash itself.
-        <PrologueHud objective={null} prompt={null} showResume={showResume} cursorMode={cursorMode} crosshair={false} />
+        <PrologueHud objective={null} prompt={null} showResume={showResume} cursorMode={cursorMode} crosshair={false} mouseKeyHint={false} />
       )}
 
       {playing && !paused && (

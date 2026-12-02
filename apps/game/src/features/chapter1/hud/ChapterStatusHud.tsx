@@ -222,10 +222,10 @@ export const ChapterStatusCluster: React.FC<ChapterStatusClusterProps> = ({ reso
       </div>
 
       {compact ? (
-        <div className={`flex items-baseline gap-2.5 whitespace-nowrap ${SHADOW}`} data-testid="resource-time" role="group" aria-label={t("chapter1:hud.status.clock")}>
+        <div className={`flex items-baseline gap-2 whitespace-nowrap ${SHADOW}`} data-testid="resource-time" role="group" aria-label={t("chapter1:hud.status.clock")}>
           <span className="font-menu text-2xl font-bold leading-none tracking-[0.04em] text-[#f3efe4] tabular-nums">{clockText}</span>
-          <span className="font-menu text-xs font-semibold uppercase tracking-[0.18em] text-zinc-300">{t(`chapter1:${WEEKDAY_KEYS[clock.isoWeekday - 1]}`)}</span>
-          <span className="font-menu text-xs font-semibold tracking-[0.04em] text-[#c9bbf7]">{t("chapter1:hud.status.timeLeft", { time: formatSpan(text, resources.timeMinutes) })}</span>
+          <span className="sr-only 2xl:not-sr-only font-menu text-xs font-semibold uppercase tracking-[0.18em] text-zinc-300">{t(`chapter1:${WEEKDAY_KEYS[clock.isoWeekday - 1]}`)}</span>
+          <span className="sr-only 2xl:not-sr-only font-menu text-xs font-semibold tracking-[0.04em] text-[#c9bbf7]">{t("chapter1:hud.status.timeLeft", { time: formatSpan(text, resources.timeMinutes) })}</span>
           <span className="sr-only" data-testid="resource-thesis">{t("chapter1:hud.status.thesisShort", { value: resources.thesisProgress })}</span>
         </div>
       ) : (
@@ -277,18 +277,17 @@ export const ChapterStatusCluster: React.FC<ChapterStatusClusterProps> = ({ reso
 
 export interface ChapterTopBarProps {
   cash: number;
-  dogDebitSeq?: number;
   /** Opens the host's pause menu (with Settings); the button is hidden without it. */
   onOpenSettings?: () => void;
   onHoverSound?: () => void;
 }
 
 /** Top-right corner: cash as icon, amount and unit, then the settings button. Both are one height (ROW_PX). */
-export const ChapterTopBar: React.FC<ChapterTopBarProps> = ({ cash, dogDebitSeq, onOpenSettings, onHoverSound }) => {
+export const ChapterTopBar: React.FC<ChapterTopBarProps> = ({ cash, onOpenSettings, onHoverSound }) => {
   const { t } = useTranslation("chapter1");
   return (
     <div className="flex items-center gap-6" style={{ height: ROW_PX }} onMouseDown={stop} data-testid="chapter-top-bar">
-      <ChapterCashBalance cash={cash} dogDebitSeq={dogDebitSeq} />
+      <ChapterCashBalance cash={cash} />
       {onOpenSettings && (
         <button type="button" onClick={onOpenSettings} onPointerEnter={onHoverSound} className={`${MENU_BUTTON} h-full !text-xl leading-none`} aria-keyshortcuts="Escape" data-testid="hud-settings">
           <span aria-hidden="true" className={`${KEYCAP} ${KEYCAP_HOVER} !p-0`} style={{ width: ROW_PX, height: ROW_PX }}>

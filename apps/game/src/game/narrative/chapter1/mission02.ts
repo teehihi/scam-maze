@@ -10,8 +10,8 @@
 //   - Both trips reach the market office inside the 11:30-12:30 window: the tracked bus takes 34
 //     minutes, the unregistered ride takes 58 minutes and ends three blocks short (22 minutes on
 //     foot, or 14 minutes and 30,000 VND more to be taken around).
-//   - At 12:30 an event closes the window. It only marks the interview as missed when it was not
-//     completed, so a slow morning has a consequence without taking the choice away.
+//   - At 12:30 an event closes the window. An interview already underway stays underway; a
+//     late arrival can use the existing Messages reschedule path.
 // No verdict is attached to an offer; the player reads the costs and decides.
 import { minutesFromStart, type PersistentFlagId } from "../resources";
 import type { Condition, DeviceItemDef, GameEventDef, MissionDef, MissionStepDef } from "../types";
@@ -647,7 +647,7 @@ export const MISSION_02_EVENTS: GameEventDef[] = [
     optional: false,
     trigger: {
       atMinute: MISSION_02_CONFIG.interviewEndMinute,
-      when: [persistent("interviewCompleted", false)],
+      when: [persistent("interviewStarted", false), persistent("interviewCompleted", false)],
     },
     // Missing the appointment records a recoverable failure state. The mission stays open so
     // arriving at the office can produce an explicit reschedule conversation instead of silently
@@ -740,6 +740,12 @@ export const MISSION_02_MISSIONS: MissionDef[] = [
     completeWhen: [persistent("interviewCompleted")],
     onFail: [{ kind: "setPersistent", flag: "interviewMissed", value: true }],
     paths: [
+      {
+        id: "interview-in-progress",
+        when: [persistent("interviewStarted")],
+        objective: "Cô Ba is ready to talk. Ask how she checks a transfer before handing over goods.",
+        steps: [{ id: "ask", label: "Ask Cô Ba an interview question", doneWhen: [persistent("interviewCompleted")] }],
+      },
       {
         id: "reschedule-replied",
         when: [persistent("interviewRescheduled")],

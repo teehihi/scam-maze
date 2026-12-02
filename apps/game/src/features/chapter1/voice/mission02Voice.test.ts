@@ -22,7 +22,7 @@ describe("Mission 02 Alex line manifest", () => {
   it("covers every line Alex speaks, as a recording or a placeholder", () => {
     const ids = alexLineVoiceIds();
     // Roadside Super Cub options are subtitle-only; keep checking every authored voiced ID.
-    expect(ids.length).toBeGreaterThanOrEqual(20);
+    expect(ids.length).toBeGreaterThanOrEqual(17);
     for (const id of ids) expect(mission02VoiceStem(id), id).not.toBeNull();
   });
 
@@ -59,6 +59,17 @@ describe("Mission 02 recorded voice map", () => {
     expect(hasMission02Voice("m02.coba.interview.transfer_check")).toBe(true);
     expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "en")).toBe("/audio/mission02/en/lines/coba.interview.transfer_check.0.mp3");
     expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "vi")).toBe("/audio/mission02/vi/lines/coba.interview.transfer_check.0.mp3");
+  });
+
+  it("does not play legacy recordings over rewritten Cô Ba dialogue", () => {
+    for (const id of [
+      "waiting.ambient", "waiting.opening", "waiting.where", "waiting.slot",
+      "rescheduled.ambient", "rescheduled.opening", "rescheduled.start", "rescheduled.confirm", "rescheduled.leave",
+    ]) {
+      expect(mission02VoiceUrl(`m02.coba.${id}`, "vi", true)).toBeNull();
+      expect(mission02VoiceUrl(`m02.coba.${id}`, "en")).toBeNull();
+    }
+    expect(mission02VoiceUrl("m02.coba.canceled.thanks", "vi")).toContain("coba.canceled.thanks.0.mp3");
   });
 
   it("does not use English for Vietnamese unless the fallback setting is on", () => {

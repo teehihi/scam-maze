@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MISSION_02_CONFIG } from "./mission02";
 import {
   OPEN_WORLD_STORY_NPCS,
   resolveNpcSchedule,
@@ -121,7 +122,8 @@ describe("Chapter 1 canonical 5-mission Story NPC system", () => {
         seenBadges.add(turn.missionBadge);
         continue;
       }
-      expect(turn.replies.length).toBeGreaterThanOrEqual(3);
+      expect(turn.replies.length).toBeGreaterThanOrEqual(1);
+      expect(turn.replies.map((reply) => reply.label.vi).join(" ")).not.toMatch(/sẽ có mặt|dời lại|cửa chính phải không/);
       expect(turn.openingVoiceId).toMatch(/^m02\.coba\./);
       for (const reply of turn.replies) {
         expect(reply.voiceId, reply.id).toMatch(/^m02\.coba\./);
@@ -138,6 +140,32 @@ describe("Chapter 1 canonical 5-mission Story NPC system", () => {
       "M02 · MISSED APPOINTMENT",
       "M02 · RESCHEDULED INTERVIEW",
     ]);
+  });
+
+  it("only asks Alex to start when the rescheduled interviewee is already in front of him", () => {
+    const turn = resolveStoryNpcDialogue("interviewee_q5", {
+      elapsedMinutes: 1200, thesisProgress: 65, fatigue: 25, money: 100_000,
+      flags: { interviewRescheduled: true, interviewArrived: true },
+    });
+    expect(turn.replies.map((reply) => reply.id)).toEqual(["coba_start_rescheduled"]);
+    expect(turn.replies[0].label.vi).toContain("bắt đầu luôn");
+  });
+
+  it("uses the canceled recording at the deadline even before the cancel flag is set", () => {
+    const ctx = {
+      elapsedMinutes: MISSION_02_CONFIG.missionDeadlineMinute,
+      thesisProgress: 65, fatigue: 25, money: 100_000,
+      flags: { interviewArrived: true, interviewRescheduled: true },
+    };
+    const closed = resolveStoryNpcDialogue("interviewee_q5", ctx);
+    expect(closed.openingVoiceId).toBe("m02.coba.canceled.opening");
+    expect(closed.replies[0].voiceId).toBe("m02.coba.canceled.thanks");
+    const missed = resolveStoryNpcDialogue("interviewee_q5", {
+      ...ctx, elapsedMinutes: ctx.elapsedMinutes - 1,
+      flags: { interviewArrived: true, interviewMissed: true, interviewRescheduled: false },
+    });
+    expect(missed.openingVoiceId).toBeUndefined();
+    expect(missed.replies[0].voiceId).toBeUndefined();
   });
 
   it("keeps the interview unfinished from every dialogue branch without a reducer action", () => {

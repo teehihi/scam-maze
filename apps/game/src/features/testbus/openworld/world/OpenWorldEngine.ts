@@ -306,6 +306,8 @@ export class OpenWorldEngine {
     benchAt?(x: number, y: number, z: number): BenchSeat | null;
   } | null = null;
 
+  public cityDisplaySeatAt?: (x: number, y: number, z: number) => BenchSeat | null;
+
   private audio: AudioEngine;
   private bumpVx = 0;
   private bumpVz = 0;
@@ -357,6 +359,7 @@ export class OpenWorldEngine {
   private lastCityRtYaw = 999;
   private lastCityRtPitch = 999;
   private lastCityRtTime = -999;
+  private lastExternalWindowTime = -999;
   private prevDoorAnim = -1;
   private prevWinAnim = -1;
   private prevFridgeAnim = -1;
@@ -727,7 +730,7 @@ export class OpenWorldEngine {
     this.traffic = new SaigonTrafficManager();
 
     // 5b. FOUNDATIONAL BUS STATION HUB (ĐƯỜNG LÝ THÁI TỔ — EXACT SOURCE HUB + UNIFIED TRAFFIC FLEET)
-    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion, thdLink: cityExpansion });
+    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion, thdLink: cityExpansion, missionHouses: cityExpansion });
     this.street.blocks.forEach((blk, idx) => {
       this.streamer.register({
         id: `ly-thai-to-block-${idx}`,
@@ -1557,8 +1560,8 @@ export class OpenWorldEngine {
       this.traffic.audio.playBusDoor(doorTarget === 1, this.route.x + 1.3, this.route.z - 4.4, this.feet.x, this.feet.z);
     }
     this.lastFrontDoorTarget = doorTarget;
-    if (!this.external) return;
     this.storyNpcs.setPlayerOnFoot(!this.onBus && !indoors && this.feet.y < 1.2);
+    if (!this.external) return;
     // The driver's glance target: the front of the arriving bus, at head height.
     this.storyNpcs.setBusFocus(
       this.route.phase === "approaching" ? this._busFocus.set(this.route.x, CURB_HEIGHT + 2.2, this.route.z - 5) : null,
@@ -1573,8 +1576,13 @@ export class OpenWorldEngine {
       return;
     }
 
-    if (this.storyNpcs.getActiveDialogue()) {
-      this.storyNpcs.advanceDialogue();
+    const dialogue = this.storyNpcs.getActiveDialogue();
+    if (dialogue) {
+      // E / a pointer-locked world click can open a conversation, not guess a reply.
+      // In Chapter 1, the chapter HUD owns closing too (e.g. the driver's ride transition).
+      if (!this.external && (dialogue.closing || dialogue.turn.replies.length === 0)) {
+        this.storyNpcs.closeDialogue();
+      }
       return;
     }
 
@@ -1596,6 +1604,11 @@ export class OpenWorldEngine {
 
     if (this.benchSeat) {
       this.standFromBench();
+      return;
+    }
+    const displaySeat = this.cityDisplaySeatAt?.(this.feet.x, this.feet.y, this.feet.z);
+    if (displaySeat) {
+      this.sitOnBench(displaySeat);
       return;
     }
     if (this.cityStructure?.interact(this.feet,this.yaw,this.pitch)) return;
@@ -1698,7 +1711,13 @@ export class OpenWorldEngine {
       return;
     }
     if (this.benchSeat) {
-      this.currentPrompt = tr("prompt.standUpBench");
+      this.currentPrompt = tr(this.benchSeat.vehicleName ? "prompt.leaveDisplayCar" : "prompt.standUpBench");
+      return;
+    }
+    const displaySeat = !this.storyNpcs.getActiveDialogue()
+      ? this.cityDisplaySeatAt?.(this.feet.x, this.feet.y, this.feet.z) : null;
+    if (displaySeat?.vehicleName) {
+      this.currentPrompt = tr("prompt.enterDisplayCar", { name: displaySeat.vehicleName });
       return;
     }
     const structurePrompt = !this.storyNpcs.getActiveDialogue()
@@ -1885,7 +1904,9 @@ export class OpenWorldEngine {
     this.benchSeat = null;
     this.benchLook = undefined;
     const out = benchStandPosition(seat);
-    this.feet.set(out.x, seat.pose ? this.getFloorHeight(out.x, out.z, CURB_HEIGHT) : CURB_HEIGHT, out.z);
+    // Pass the current level for B1; CURB_HEIGHT would return the surface above the garage.
+    const floor = seat.pose ? this.getFloorHeight(out.x, out.z, seat.vehicleName ? this.feet.y : CURB_HEIGHT) : CURB_HEIGHT;
+    this.feet.set(out.x, floor, out.z);
   }
 
   /** True while the player sits on an outdoor bench. */
@@ -2302,7 +2323,7 @@ export class OpenWorldEngine {
       (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0);
 
     this.busWalked = 0;
-    if (!viewMode && !this.onBus) this.cityStructure?.step(dt,this.feet);
+    if (!viewMode && !this.onBus && !this.benchSeat?.vehicleName) this.cityStructure?.step(dt,this.feet);
     // Walking into the open front door at the stop steps straight up onto the bus.
     if (!viewMode && !this.onBus && !this.activeModal && (forward !== 0 || strafe !== 0)) this.tryWalkOnBus(forward, strafe, dt);
     if (viewMode) {
@@ -2310,8 +2331,8 @@ export class OpenWorldEngine {
     } else if (this.onBus) {
       this.stepOnBus(dt, forward, strafe);
     } else if (this.benchSeat) {
-      // Seated on a bench: any walking key gets the player up (the same press does not also walk); looking around stays free.
-      if (forward !== 0 || strafe !== 0) this.standFromBench();
+      // Stay in a parked exhibit until E; benches still allow standing via movement.
+      if (!this.benchSeat.vehicleName && (forward !== 0 || strafe !== 0)) this.standFromBench();
       else this.feet.set(this.benchSeat.x, seatedFeetY(this.benchSeat, this.eyeHeight), this.benchSeat.z);
     } else if (!this.onBus && !this.activeModal && (forward !== 0 || strafe !== 0)) {
       const sprinting = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
@@ -2532,6 +2553,7 @@ export class OpenWorldEngine {
         playerY: this.feet.y,
         playerZ: this.feet.z,
         playerYaw: this.yaw,
+        playerOnBus06: this.onBus,
         wetness: atm.wetness,
       });
       if (trafficStart !== undefined) perf!.noteTraffic(trafficStart);
@@ -2653,14 +2675,19 @@ export class OpenWorldEngine {
       const camMoved =
         Math.abs(this.yaw - this.lastCityRtYaw) > 0.002 ||
         Math.abs(this.pitch - this.lastCityRtPitch) > 0.002;
-      const sinceCityRt = this.elapsed - this.lastCityRtTime;
+      // External room visuals may refresh during the monologue even when the
+      // chapter clock and street simulation deliberately receive delta zero.
+      const externalView = this.external && viewMode;
+      const windowTime = externalView ? performance.now() / 1000 : this.elapsed;
+      const sinceCityRt = windowTime - (externalView ? this.lastExternalWindowTime : this.lastCityRtTime);
       // While the view turns, or while it rains (the falling rain outside is in this picture: at the 0.15 s idle
       // refresh it stepped down the glass in slow jerks), the glass view follows at up to ~30 Hz.
       const live = camMoved || atm.rainIntensity > 0.02;
       if (facingNorthWindow && ((live && sinceCityRt >= 1 / 32) || sinceCityRt >= 0.15)) {
         this.lastCityRtYaw = this.yaw;
         this.lastCityRtPitch = this.pitch;
-        this.lastCityRtTime = this.elapsed;
+        if (externalView) this.lastExternalWindowTime = windowTime;
+        else this.lastCityRtTime = windowTime;
         if (this.apartment) this.apartment.root.visible = false;
         this.exteriorGroup.visible = true;
         this.streetGroup.visible = false;
@@ -2941,16 +2968,9 @@ export class OpenWorldEngine {
         if (this.storyNpcs.getActiveDialogue()) this.storyNpcs.closeDialogue();
       }
       if (this.storyNpcs.getActiveDialogue() && !e.repeat) {
-        if (e.code === "Digit1") {
-          this.storyNpcs.selectReply(0);
-          return;
-        }
-        if (e.code === "Digit2") {
-          this.storyNpcs.selectReply(1);
-          return;
-        }
-        if (e.code === "Digit3") {
-          this.storyNpcs.selectReply(2);
+        const pick = /^Digit([1-5])$/.exec(e.code);
+        if (pick) {
+          this.selectStoryReply(Number(pick[1]) - 1);
           return;
         }
       }
@@ -3056,6 +3076,8 @@ export class OpenWorldEngine {
       moveTo: (wp: LandmarkWaypoint) => this.moveToWaypoint(wp),
       setPos: (x: number, y: number, z: number, yaw?: number, pitch?: number) => {
         this.onBus = false;
+        this.benchSeat = null;
+        this.benchLook = undefined;
         this.feet.set(x, y, z);
         if (yaw !== undefined) this.yaw = yaw;
         if (pitch !== undefined) this.pitch = pitch;
@@ -3090,10 +3112,12 @@ export class OpenWorldEngine {
   }
 
   public selectStoryReply(index: number) {
+    const active = this.storyNpcs.getActiveDialogue();
+    const reply = active?.turn.replies[index];
+    if (!active || active.closing || !reply) return;
     const dialogue = this.storyNpcs.selectReply(index);
     if (!dialogue) return;
-    const replyId = dialogue.askedReplyIds[dialogue.askedReplyIds.length - 1];
-    if (!replyId) return;
+    const replyId = reply.id;
     // Alex turns the driver down for Bus 06: the next bus comes into view and pulls in during his goodbye line.
     // Keyed on the stable reply ID, never on the subtitle text.
     if (dialogue.npcId === "unverified_driver" && replyId === BUS_DECLINE_REPLY_ID) this.callBus("driver-declined");

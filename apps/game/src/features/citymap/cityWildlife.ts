@@ -263,7 +263,7 @@ export function addCityWildlife(parent: THREE.Object3D, surface: CitySurface, tr
       const animal = createActor(dog, "q10-leashed-dog", 0, software, 0, cityPetScale("labrador", shoulder));
       if (!owner || !animal || !clips.walk || !clips.idle) continue;
       animal.root.userData.shoulderMeters = shoulder;
-      sunglasses?.fit(owner.model);
+      if (i === 0) sunglasses?.fit(owner.model);
       const rig = {hand:undefined as THREE.Object3D|undefined, collar:undefined as THREE.Object3D|undefined, nose:undefined as THREE.Object3D|undefined};
       owner.model.traverse(o => { if (/hand_r$|righthand$|right_hand$/i.test(o.name)) rig.hand = o; });
       animal.model.traverse(o => {

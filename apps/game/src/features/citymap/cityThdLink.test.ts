@@ -1,3 +1,6 @@
+import { planVinfastCurbHoarding } from "./cityDeadEndHoarding";
+import { findSaigonRoute } from "../chapter1/hud/saigonRoutePlanner";
+import { planLongQ9Backfill, selectMissionHouseSlots } from "./cityBuildingAssetPlan";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
@@ -37,7 +40,7 @@ const makeCanvasContext = () => ({
 
 describe("Trần Hưng Đạo surveyed connector",()=>{
   const native=new THREE.Scene(), districtScene=new THREE.Scene();
-  let street:ReturnType<typeof buildStreet>, original:ReturnType<typeof buildStreet>;
+  let street:ReturnType<typeof buildStreet>, original:ReturnType<typeof buildStreet>, decorated:ReturnType<typeof buildStreet>;
   let district:ReturnType<typeof buildSaigonDistricts>, city:ReturnType<typeof buildSaigonLayout>;
   let surface:ReturnType<typeof buildCitySurface>;
   const hits=(r:CityRect,x:number,z:number)=>r.x0<x&&x<r.x1&&r.z0<z&&z<r.z1;
@@ -48,12 +51,40 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
     vi.spyOn(HTMLCanvasElement.prototype,"getContext").mockImplementation(((kind:string)=>kind==="2d"?makeCanvasContext():null) as typeof HTMLCanvasElement.prototype.getContext);
     original=buildStreet(new THREE.Scene(),true,undefined,undefined,undefined,{lttSouthSetback:true});
     street=buildStreet(native,true,undefined,undefined,undefined,{lttSouthSetback:true,thdLink:true});
+    decorated=buildStreet(new THREE.Scene(),true,undefined,undefined,undefined,{lttSouthSetback:true,thdLink:true,missionHouses:true});
     district=buildSaigonDistricts(districtScene,new WorldStreamer(),true,noop,undefined,undefined,{horizon:false,cityExpansion:true});
     city=buildSaigonLayout([...street.layoutSolids,...district.solids].filter(width));
     surface=buildCitySurface(city,{protectedSolids:[...street.solids,...district.solids].filter(width),coreAttached:true});
   },35000);
 
-  afterAll(()=>{original?.dispose();street?.dispose();district?.dispose();vi.restoreAllMocks();});
+  afterAll(()=>{original?.dispose();street?.dispose();decorated?.dispose();district?.dispose();vi.restoreAllMocks();});
+
+  it("reserves no new physical space for the mission frontages",()=>{
+    expect(decorated.solids).toEqual(street.solids);
+    expect(decorated.layoutSolids).toEqual(street.layoutSolids);
+    expect(decorated.nativeMissionLots.map(({slot})=>[slot.building.id,slot.width,slot.depth,slot.maxHeight])).toHaveLength(1);
+    const slot = decorated.nativeMissionLots[0].slot;
+    expect(slot.building.z1).toBeLessThan(-95);
+    expect(slot.building.x0).toBeGreaterThan(5);
+    expect(slot.depth / 12.8).toBeGreaterThan(.63);
+    expect(slot.maxHeight / 16.25).toBeGreaterThan(.63);
+    const generated = selectMissionHouseSlots(city.buildings,surface,[...street.solids,...district.solids]);
+    expect(generated.map(({asset,building})=>[asset,building.street])).toEqual([
+      ["modern-villa","Đường 3/2 · nối dài về phía đông"],
+      ["modern-villa","Đường 3/2 · nối dài về phía đông"],
+      ["saigon-limestone-office","Calmette"],
+    ]);
+  });
+
+  it("puts the rescue backdrop behind the working bikes without covering the actual street or buildings",()=>{
+    const lot=planLongQ9Backfill(surface,[...city.buildings,...street.solids,...district.solids]);
+    expect(lot?.addition).toBe(true);
+    expect(lot!.building.z0).toBeGreaterThan(-68.2+8);
+    expect(lot!.building.x0).toBeGreaterThan(86.55);
+    expect(lot!.building.x1).toBeLessThan(95.95);
+    expect(planLongQ9Backfill(surface,[lot!.building])).toBeUndefined();
+    expect(planLongQ9Backfill({onSurface:()=>true},[])).toBeUndefined();
+  });
 
   it("removes only anonymous east-side shells from the new mouth; west and Chapter 1 stay identical",()=>{
     const solids=street.solids.filter(width);
@@ -92,6 +123,19 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
       hasAsphalt: surface.onSurface,
       hasSidewalk: (x, z) => surface.onSurface(x, z, "sidewalk"),
     });
+    const curb=planVinfastCurbHoarding(city,surface,graph.edges.values());
+    expect(curb).not.toBeNull();
+    expect(curb!.z0).toBeGreaterThan(-65.4);
+    expect(curb!.z1).toBeLessThan(-64.4);
+    const approach={...graph.edges.values().next().value!,start:{x:120,z:-69},end:{x:120,z:-59}};
+    expect(planVinfastCurbHoarding(city,surface,[approach])).toBeNull();
+    const destination = {x:120,z:-73}; // Free pin at the 3/2 frontage near Long’s repair spot.
+    const route = findSaigonRoute(graph,{x:-5,z:-60},destination);
+    expect(route?.destination.x).toBeGreaterThan(115);
+    expect(route?.destination.x).toBeLessThan(125);
+    expect(route?.destination.z).toBeLessThan(-65); // stop on the connected 3/2 frontage, not across the continuous curb
+    expect(route?.meters).toBeGreaterThan(100);
+    expect(findSaigonRoute(graph,{x:-5,z:-60},{x:790,z:0})).toBeNull();
     const blockers = [...street.solids,...district.solids].filter(width);
     const result = auditCityUrbanNetwork({
       city, surface, graph, network,
@@ -115,6 +159,18 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
     expect(result.issues.filter(issue => issue.code === "road-building-overlap")).toEqual([]);
     expect(result.issues.filter(issue => issue.severity === "error")).toEqual([]);
   }, 35_000);
+
+  it("opens a continuous southeast sidewalk behind the Pasteur crossing without moving the street",()=>{
+    const corner=city.buildings.filter(b=>b.street==="Lý Thái Tổ"&&b.facing==="w"&&b.x0>0&&b.z0>=118&&b.z1<=127);
+    expect(corner).toHaveLength(2);
+    expect(corner.every(b=>b.x0>=15.6)).toBe(true);
+    for(const z of [118,119,122,126]) {
+      expect(surface.onSurface(14.7,z,"sidewalk")).toBe(true);
+      expect(surface.onSurface(14.7,z)).toBe(false);
+    }
+    expect(surface.onSurface(10,120)).toBe(true);
+    expect(surface.onSurface(17,113)).toBe(true);
+  });
 
   it("keeps the forecourt outside the public sidewalk and records only its fixture solids", () => {
     const publicHalf = THD_LINK_HALF + THD_LINK_WALK;

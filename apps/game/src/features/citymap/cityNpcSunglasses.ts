@@ -6,7 +6,7 @@ const ASSET = `${import.meta.env.BASE_URL}assets/3d/optimized/characters/accesso
 export const CITY_SUNGLASSES_NAME = "Asset_glasses_city_sunglasses";
 
 export function wearsCitySunglasses(key: string): boolean {
-  return key === "npc-alan.optimized" || key === "npc-sofia.optimized";
+  return key === "npc-alan.optimized";
 }
 
 /** Reuse the authored accessory; copies share its mesh data until this city layer is torn down. */

@@ -141,18 +141,19 @@ export const CinemaNpcHud: React.FC<CinemaNpcHudProps> = ({
     return () => window.removeEventListener("keydown", onSpace);
   }, [dialogue, lineDone, revealNow]);
 
+  // Match useStreetVoice: the visible callout must be the one whose recording plays.
   const whisper = !dialogue
-    ? crowdReaction
+    ? ambientBark
       ? {
-          speaker: isVi ? crowdReaction.speaker.vi : crowdReaction.speaker.en,
-          text: isVi ? crowdReaction.text.vi : crowdReaction.text.en,
-          accent: crowdReaction.kind === "bump" ? "text-lavender" : "text-sky-200",
+          speaker: isVi ? ambientBark.speaker.vi : ambientBark.speaker.en,
+          text: isVi ? ambientBark.text.vi : ambientBark.text.en,
+          accent: "text-lavender",
         }
-      : ambientBark
+      : crowdReaction
         ? {
-            speaker: isVi ? ambientBark.speaker.vi : ambientBark.speaker.en,
-            text: isVi ? ambientBark.text.vi : ambientBark.text.en,
-            accent: "text-lavender",
+            speaker: isVi ? crowdReaction.speaker.vi : crowdReaction.speaker.en,
+            text: isVi ? crowdReaction.text.vi : crowdReaction.text.en,
+            accent: crowdReaction.kind === "bump" ? "text-lavender" : "text-sky-200",
           }
         : null
     : null;
