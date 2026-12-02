@@ -2553,6 +2553,7 @@ export class OpenWorldEngine {
         playerY: this.feet.y,
         playerZ: this.feet.z,
         playerYaw: this.yaw,
+        playerOnBus06: this.onBus,
         wetness: atm.wetness,
       });
       if (trafficStart !== undefined) perf!.noteTraffic(trafficStart);

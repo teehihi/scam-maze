@@ -89,6 +89,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const [introFinished, setIntroFinished] = useState(resumingActiveCheckpoint);
   const finishIntro = useCallback(() => setIntroFinished(true), []);
   const [roomUI, setRoomUI] = useState<RoomUI | null>(null);
+  const mapToggle = useState(false);
   const [paused, setPaused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Settings is opened from Pause and keeps the game paused until Resume.
@@ -266,7 +267,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const showRoomLoading = !entryCurtain && (!showWarmNotice || !!entryError) &&
     ((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet);
   const cursorMode = !!roomUI?.cursorMode;
-  const showResume = playing && !paused && !inStreetDialogue && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
+  const showResume = playing && !mapToggle[0] && !paused && !inStreetDialogue && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
 
   return (
     <div className="absolute inset-0 bg-black" data-testid="room-chapter-page">
@@ -301,6 +302,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               outsideDoor={outside.ready}
               outdoors={outside.outdoors}
               outsideRadar={outside.radar ?? null}
+              streetMapState={mapToggle}
               outsideDog={outside.dog ?? null}
               hideHud={inStreetDialogue}
               onIntroBegin={finishIntro}

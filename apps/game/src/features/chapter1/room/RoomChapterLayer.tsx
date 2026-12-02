@@ -231,6 +231,8 @@ export interface RoomChapterLayerProps {
   outdoors?: boolean;
   /** Live rotating Saigon GPS radar telemetry while outdoors (replaces indoor standby disc). */
   outsideRadar?: SaigonRadarData | null;
+  /** Shared with the host so the pointer-lock hint does not overlay the map. */
+  streetMapState?: readonly [boolean, React.Dispatch<React.SetStateAction<boolean>>];
   outsideDog?: DogEncounterHud | null;
   /** Hides room HUD overlays (mission list, bottom chips, top bar) during immersive street conversations. */
   hideHud?: boolean;
@@ -388,6 +390,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   outsideDoor = false,
   outdoors = false,
   outsideRadar = null,
+  streetMapState,
   outsideDog = null,
   hideHud = false,
   onStoryContext,
@@ -578,7 +581,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const sfxVolume = settings.soundEnabled && !clockPaused ? settings.sfxVolume : 0;
   const musicReady = engineReady && status === "playing";
   const chasingDog = musicReady && outdoors && Boolean(outsideDog?.marker && !outsideDog.headStart);
-  const mapToggle=useState(false);
+  const localMapState=useState(false);
+  const mapToggle=streetMapState??localMapState;
   const canUseStreetOverlay = musicReady && !chasingDog && !introOpen && !hideHud && !clockPaused && !blocking && inspecting === null &&
     overlays.length === 0;
   const playRadioStation = useCallback((station: RadioStation) => {
