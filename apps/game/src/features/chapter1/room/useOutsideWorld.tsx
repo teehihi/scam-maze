@@ -1,6 +1,6 @@
 import { MinhChapterDialogue } from "./MinhChapterDialogue";
 import { isChapterStreetPeer } from "../../../game/narrative/chapter1/chapterStreetPeers";
-import { chapterStreetChoiceKeydown, chapterStreetChoicePresentation, maySelectChapterStreetPeer } from "./chapterStreetChoiceInput";
+import { chapterStreetChoiceKeydown, chapterStreetChoicePresentation, maySelectChapterStreetReply } from "./chapterStreetChoiceInput";
 import { SuperCubStopHud } from "./SuperCubStopHud";
 import { isSuperCubStopDialogue } from "./chapterSuperCubDialogue";
 import { useEffect, useRef, useState } from "react";
@@ -230,8 +230,8 @@ export function useOutsideWorld(
     const handle = handleRef.current;
     const shown = latestDialogue.current;
     const live = handle?.world.storyNpcs.getActiveDialogue() ?? null;
-    if (shown && isChapterStreetPeer(shown.npcId) &&
-        (!live || !maySelectChapterStreetPeer(live, shown, index))) return;
+    if (!shown || (shown.npcId !== "unverified_driver" &&
+        (!live || !maySelectChapterStreetReply(live, shown, index)))) return;
     handle?.selectStoryReply?.(index);
   };
   const closeStoryDialogue = () => handleRef.current?.closeStoryDialogue?.();
@@ -254,26 +254,6 @@ export function useOutsideWorld(
     window.addEventListener("keydown", onCapture, true);
     return () => window.removeEventListener("keydown", onCapture, true);
   }, [engine, enabled]);
-
-  const isClosing = Boolean(state.storyDialogue?.closing);
-  useEffect(() => {
-    if (!state.outdoors || !state.storyDialogue) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      // Managed street choices never fall through to the native, linear dialogue path.
-      const npcId = latestDialogue.current?.npcId;
-      if (npcId === "unverified_driver" || (npcId && isChapterStreetPeer(npcId))) return;
-      const digit = /^Digit([1-4])$/.exec(event.code);
-      if (digit) {
-        latestChoiceActions.current.selectStoryReply(Number(digit[1]) - 1);
-      } else if (event.code === "Escape" || (event.code === "KeyE" && isClosing)) {
-        if (event.code === "KeyE") event.preventDefault();
-        latestChoiceActions.current.closeStoryDialogue();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state.outdoors, Boolean(state.storyDialogue), isClosing]);
 
   return {
     ...state,

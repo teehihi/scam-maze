@@ -218,6 +218,16 @@ describe("Mission 02 content", () => {
     expect(mission(state)?.id).toBe("m02.the-ride");
   });
 
+  it("keeps an interview already underway open across 12:30", () => {
+    const state = run([
+      START, OPEN_AT, use("travel.bus06", "pay-fare"), use("travel.bus06", "arrive"),
+      use("interview.coba", "start"), advance(75),
+    ]);
+    expect(state.persistent.interviewMissed).toBe(false);
+    expect(mission(state)?.path).toBe("interview-in-progress");
+    expect(mission(state)?.current?.id).toBe("ask");
+  });
+
   it("sends in Messages, waits for a reply, then offers the approved interview", () => {
     const late = [START, advance(MISSION_02_CONFIG.interviewEndMinute + 1)];
     const request = { type: "SEND_COBA_RESCHEDULE", roll: 25 } as const;

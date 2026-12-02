@@ -79,6 +79,7 @@ import { DeviceApp } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
 import { chapterReducer } from "../../../game/narrative/reducer";
 import { isStreetRideRecord, selectDeviceView } from "../../../game/narrative/device";
+import { openCobaMarketConversation } from "./chapterMarketConversation";
 import { STORY_NPC_MAP, type StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import { ThesisPanel, type ThesisPanelProps } from "../world/ThesisPanel";
 import { useWorldClock } from "../world/useWorldClock";
@@ -863,22 +864,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           return;
         }
         if (npcId !== "interviewee_q5" || store.getState().status !== "playing") return undefined;
-        const atOffice = store.getState();
-        if (elapsedMinutes(atOffice, scenario) < MISSION_02_CONFIG.interviewStartMinute) return { flags: atOffice.persistent };
-        if (!atOffice.persistent.interviewArrived) {
-          store.dispatch({ type: "USE_DEVICE_ITEM", itemId: "travel.coba-office", actionId: "arrive" });
-        }
-        const before = store.getState();
-        // Late or already-rescheduled visits stay in their own conversation branch; the player's reply
-        // is what accepts or starts that interview. A normal on-time visit starts as they walk up.
-        if (before.persistent.interviewMissed || before.persistent.interviewRescheduled || before.persistent.interviewCanceled) {
-          return { flags: before.persistent };
-        }
-        const result = store.dispatch({ type: "USE_DEVICE_ITEM", itemId: "interview.coba", actionId: "start" });
-        if (!result.accepted) return { flags: before.persistent };
-        // Hand the reducer's fresh flags back so the physical dialogue opens on the right branch
-        // on its very first turn instead of one render late.
-        return { flags: result.state.persistent };
+        return openCobaMarketConversation(store, scenario);
       },
       onStoryReply(npcId, replyId) {
         if (isChapterStreetPeer(npcId)) {

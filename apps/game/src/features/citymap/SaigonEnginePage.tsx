@@ -132,9 +132,11 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
     const layoutAbort = new AbortController();
     const qs = new URLSearchParams(window.location.search);
     const debugEnabled = qs.get("debug") === "1";
+    // Keep debug camera/time controls without drawing or updating the inspection panel.
+    const showDebugHud = debugEnabled && qs.get("hud") !== "0";
     const urbanEnabled = import.meta.env.DEV && debugEnabled;
     const urbanRequested = urbanEnabled && (qs.get("overlay") === "urban" || qs.get("urban") === "1");
-    setDebugPanelEnabled(debugEnabled);
+    setDebugPanelEnabled(showDebugHud);
 
     void (async () => {
       try {
@@ -329,7 +331,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
             setUrbanVisible(true);
           }
         }
-        if (debugEnabled) {
+        if (showDebugHud) {
           const captureStats = () => {
             const diagnostics = (window as unknown as { __saigonEngine?: SaigonDiagnostics }).__saigonEngine;
             const renderStats = diagnostics?.getRenderStats?.();

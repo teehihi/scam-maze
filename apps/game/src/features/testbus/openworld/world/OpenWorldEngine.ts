@@ -728,7 +728,7 @@ export class OpenWorldEngine {
     this.traffic = new SaigonTrafficManager();
 
     // 5b. FOUNDATIONAL BUS STATION HUB (ĐƯỜNG LÝ THÁI TỔ — EXACT SOURCE HUB + UNIFIED TRAFFIC FLEET)
-    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion, thdLink: cityExpansion });
+    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion, thdLink: cityExpansion, missionHouses: cityExpansion });
     this.street.blocks.forEach((blk, idx) => {
       this.streamer.register({
         id: `ly-thai-to-block-${idx}`,
@@ -1558,8 +1558,8 @@ export class OpenWorldEngine {
       this.traffic.audio.playBusDoor(doorTarget === 1, this.route.x + 1.3, this.route.z - 4.4, this.feet.x, this.feet.z);
     }
     this.lastFrontDoorTarget = doorTarget;
-    if (!this.external) return;
     this.storyNpcs.setPlayerOnFoot(!this.onBus && !indoors && this.feet.y < 1.2);
+    if (!this.external) return;
     // The driver's glance target: the front of the arriving bus, at head height.
     this.storyNpcs.setBusFocus(
       this.route.phase === "approaching" ? this._busFocus.set(this.route.x, CURB_HEIGHT + 2.2, this.route.z - 5) : null,
@@ -1574,8 +1574,13 @@ export class OpenWorldEngine {
       return;
     }
 
-    if (this.storyNpcs.getActiveDialogue()) {
-      this.storyNpcs.advanceDialogue();
+    const dialogue = this.storyNpcs.getActiveDialogue();
+    if (dialogue) {
+      // E / a pointer-locked world click can open a conversation, not guess a reply.
+      // In Chapter 1, the chapter HUD owns closing too (e.g. the driver's ride transition).
+      if (!this.external && (dialogue.closing || dialogue.turn.replies.length === 0)) {
+        this.storyNpcs.closeDialogue();
+      }
       return;
     }
 
@@ -2947,16 +2952,9 @@ export class OpenWorldEngine {
         if (this.storyNpcs.getActiveDialogue()) this.storyNpcs.closeDialogue();
       }
       if (this.storyNpcs.getActiveDialogue() && !e.repeat) {
-        if (e.code === "Digit1") {
-          this.storyNpcs.selectReply(0);
-          return;
-        }
-        if (e.code === "Digit2") {
-          this.storyNpcs.selectReply(1);
-          return;
-        }
-        if (e.code === "Digit3") {
-          this.storyNpcs.selectReply(2);
+        const pick = /^Digit([1-5])$/.exec(e.code);
+        if (pick) {
+          this.selectStoryReply(Number(pick[1]) - 1);
           return;
         }
       }
@@ -3096,10 +3094,12 @@ export class OpenWorldEngine {
   }
 
   public selectStoryReply(index: number) {
+    const active = this.storyNpcs.getActiveDialogue();
+    const reply = active?.turn.replies[index];
+    if (!active || active.closing || !reply) return;
     const dialogue = this.storyNpcs.selectReply(index);
     if (!dialogue) return;
-    const replyId = dialogue.askedReplyIds[dialogue.askedReplyIds.length - 1];
-    if (!replyId) return;
+    const replyId = reply.id;
     // Alex turns the driver down for Bus 06: the next bus comes into view and pulls in during his goodbye line.
     // Keyed on the stable reply ID, never on the subtitle text.
     if (dialogue.npcId === "unverified_driver" && replyId === BUS_DECLINE_REPLY_ID) this.callBus("driver-declined");

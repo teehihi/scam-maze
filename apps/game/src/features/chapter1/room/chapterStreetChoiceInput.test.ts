@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveStoryNpcDialogue, type StoryNpcId } from "../../../game/narrative/chapter1/storyCast";
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
-import { chapterStreetChoiceKeydown, chapterStreetChoicePresentation, maySelectChapterStreetPeer } from "./chapterStreetChoiceInput";
+import { chapterStreetChoiceKeydown, chapterStreetChoicePresentation, maySelectChapterStreetReply } from "./chapterStreetChoiceInput";
 import { DRIVER_ASK_FARE, DRIVER_TAKE_RIDE } from "./chapterSuperCubDialogue";
 
 function active(npcId: StoryNpcId): ActiveStoryNpcDialogue {
@@ -12,7 +12,7 @@ function active(npcId: StoryNpcId): ActiveStoryNpcDialogue {
 }
 
 describe("Chapter 1 street keyboard arbitration", () => {
-  it.each(["minh", "linh", "unverified_driver"] as const)(
+  it.each(["minh", "linh", "unverified_driver", "interviewee_q5", "landlord_q10"] as const)(
     "captures E and digits before native listeners; only an explicit selection reaches the Chapter 1 bridge (%s)",
     (npcId) => {
       const dialogue = active(npcId);
@@ -43,8 +43,8 @@ describe("Chapter 1 street keyboard arbitration", () => {
   it("drops stale/duplicate clicks and waits on the chosen answer instead of presenting more questions", () => {
     const first = active("linh");
     const answered = { ...first, lineKey: 2, askedReplyIds: [first.turn.replies[1].id] };
-    expect(maySelectChapterStreetPeer(first, first, 1)).toBe(true);
-    expect(maySelectChapterStreetPeer(answered, first, 0)).toBe(false);
+    expect(maySelectChapterStreetReply(first, first, 1)).toBe(true);
+    expect(maySelectChapterStreetReply(answered, first, 0)).toBe(false);
     expect(chapterStreetChoicePresentation(answered)?.closing).toBe(true);
     const close = vi.fn();
     chapterStreetChoiceKeydown(new KeyboardEvent("keydown", { code: "KeyE" }), {
@@ -53,6 +53,22 @@ describe("Chapter 1 street keyboard arbitration", () => {
     expect(close).toHaveBeenCalledOnce();
     const native = active("interviewee_q5");
     expect(chapterStreetChoicePresentation(native)).toBe(native);
+  });
+
+  it("keeps Cô Ba’s opening until an explicit choice and rejects stale double presses", () => {
+    const first = active("interviewee_q5");
+    const second = { ...first, lineKey: 2, askedReplyIds: [first.turn.replies[0].id] };
+    const select = vi.fn();
+    const close = vi.fn();
+    const press = (code: string, live: ActiveStoryNpcDialogue, shown: ActiveStoryNpcDialogue) =>
+      chapterStreetChoiceKeydown(new KeyboardEvent("keydown", { code }), { live: () => live, shown: () => shown, select, close });
+    press("KeyE", first, first);
+    expect(select).not.toHaveBeenCalled();
+    press("Digit1", first, first);
+    expect(select).toHaveBeenCalledExactlyOnceWith(0);
+    press("Digit2", second, first);
+    expect(select).toHaveBeenCalledOnce();
+    expect(maySelectChapterStreetReply(second, second, 1)).toBe(true);
   });
 
   it("uses the driver's projected post-fare options and does not interrupt auto-boarding with E", () => {
