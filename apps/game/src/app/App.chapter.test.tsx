@@ -13,6 +13,7 @@ import {
 } from "../game/saves/saveGame";
 import { RoomStoryBridge } from "../features/chapter1/room/roomStoryBridge";
 import enMenu from "../i18n/locales/en/menu";
+import { NEW_GAME_DISCLAIMER_MIN_MS } from "../features/loading/NewGameDisclaimer";
 import { TEST_CHAPTER } from "../test/fakeAssets";
 
 // Routing tests for the App shell (Requirements 1.1, 1.2, 1.3, 1.5, 1.6, 17.6, 17.7). The 3D canvas,
@@ -390,24 +391,36 @@ describe("App chapter routing", () => {
     expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
   });
 
-  it("skips the loading bar on a warm New Game but covers input until the actual room frame", async () => {
-    let reportFirstFrame!: () => void;
-    harness.firstFrame = new Promise<void>((resolve) => { reportFirstFrame = resolve; });
-    harness.preloadedRoomReady = true;
-    window.history.replaceState(null, "", "/");
-    render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
-    expect(screen.queryByTestId("chapter-loading")).toBeNull();
-    const layer = await screen.findByTestId("chapter-layer-stub");
-    expect(await screen.findByRole("heading", { name: "Before you play" })).toBeTruthy();
-    expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
-    expect(harness.layerProps?.session.progress).toBeUndefined();
-    expect(layer.getAttribute("data-engine-ready")).toBe("false");
+  it("keeps a warm New Game covered until both reading confirmation and the room frame", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let reportFirstFrame!: () => void;
+      harness.firstFrame = new Promise<void>((resolve) => { reportFirstFrame = resolve; });
+      harness.preloadedRoomReady = true;
+      window.history.replaceState(null, "", "/");
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
+      expect(screen.queryByTestId("chapter-loading")).toBeNull();
+      const layer = await screen.findByTestId("chapter-layer-stub");
+      expect(await screen.findByRole("heading", { name: "DISCLAIMER" })).toBeTruthy();
+      expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
+      expect(harness.layerProps?.session.progress).toBeUndefined();
+      expect(layer.getAttribute("data-engine-ready")).toBe("false");
 
-    await act(async () => { reportFirstFrame(); });
-    await waitFor(() => expect(screen.queryByTestId("new-game-disclaimer")).toBeNull());
-    expect(screen.getByTestId("chapter-layer-stub")).toBe(layer);
-    expect(layer.getAttribute("data-engine-ready")).toBe("true");
+      await act(async () => { reportFirstFrame(); });
+      const button = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(NEW_GAME_DISCLAIMER_MIN_MS + 250); });
+      expect(button.disabled).toBe(false);
+      expect(screen.getByTestId("new-game-disclaimer")).toBeTruthy();
+      fireEvent.click(button);
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
+      expect(screen.getByTestId("chapter-layer-stub")).toBe(layer);
+      expect(layer.getAttribute("data-engine-ready")).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("returns to the menu when the loading flow is left", () => {
     render(<App />);

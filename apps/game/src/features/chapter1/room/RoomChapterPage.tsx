@@ -80,8 +80,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const [entryError, setEntryError] = useState<LoadingError | null>(null);
   const [entryAttempt, setEntryAttempt] = useState(0);
   const [showWarmNotice, setShowWarmNotice] = useState(warmNewGame);
-  const [warmNoticePresented, setWarmNoticePresented] = useState(false);
-  const markWarmNoticePresented = useCallback(() => setWarmNoticePresented(true), []);
+  const [warmNoticeAccepted, setWarmNoticeAccepted] = useState(false);
+  const markWarmNoticeAccepted = useCallback(() => setWarmNoticeAccepted(true), []);
   const finishWarmNotice = useCallback(() => setShowWarmNotice(false), []);
   const entryCovered = entryCurtain || showWarmNotice;
   const { t: tLoading } = useTranslation("loading");
@@ -332,10 +332,10 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
       )}
 
       {showWarmNotice && !entryError && (
-        <SceneTransition visible={!(readyToPlay && warmNoticePresented)} fadeIn={false} durationMs={280}
+        <SceneTransition visible={!(readyToPlay && warmNoticeAccepted)} fadeIn={false} durationMs={280}
           className="z-50" onHidden={finishWarmNotice}>
-          <NewGameDisclaimer onPresented={markWarmNoticePresented}
-            onCancel={readyToPlay && warmNoticePresented ? undefined : returnToMenu} />
+          <NewGameDisclaimer onContinue={markWarmNoticeAccepted}
+            onCancel={readyToPlay && warmNoticeAccepted ? undefined : returnToMenu} />
         </SceneTransition>
       )}
 
