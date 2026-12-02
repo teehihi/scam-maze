@@ -25,6 +25,7 @@ import { addCityCrosswalkVisuals, extendTrafficGraph, spawnCityVehicles } from "
 import { installCityMotoTurnGuard } from "./cityMotoTurnGuard";
 import { installCityTrafficRecovery } from "./cityTrafficRecovery";
 import { addCityPedestrianPopulation, type CityPedestrianPopulation } from "./cityPedestrians";
+import { CITY_LOCAL_SOCIAL_SITES } from "./cityAmbientBehavior";
 import * as THREE from "three";
 import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
 import { buildCoreWorld } from "./coreWorld";
@@ -234,6 +235,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           medianSolids: [],
           poleSolids: [],
           furniturePlacementBounds: [],
+          pedestrianAwnings: [],
           medianSegments: 0,
           medianLengthM: 0,
           chunks: 0,
@@ -520,6 +522,14 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, root, {
         software,
         humanPresence: engine.humanPresence,
+        ambient: layer.surface ? {
+          localSites: CITY_LOCAL_SOCIAL_SITES,
+          coverRects: [...CITY_LOCAL_SOCIAL_SITES.map((site) => site.roof), ...layer.pedestrianAwnings],
+          solidRects: [...engine.street.solids, ...engine.districts.solids,
+            ...engine.citySolids.slice(cityBuildingSolidCount), ...layer.furniturePlacementBounds],
+          onSidewalk: (x, z) => CITY_LOCAL_SOCIAL_SITES.some(({ sidewalk: r }) =>
+            x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) || layer.surface!.onSurface(x, z, "sidewalk"),
+        } : undefined,
       });
     });
     if (cityEnabled && layer.surface && options.wildlife !== false) mountAmbient(() => {
@@ -580,6 +590,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       },
       get cityWalkers() { return cityPopulation?.walkingCount ?? 0; },
       get cityGathering() { return cityPopulation?.gatheringCount ?? 0; },
+      get cityPedestrianBehavior() { return cityPopulation?.behaviorCounts(); },
       bus06ConnectorEdges: extension.bus06Connector?.edgeIds.length ?? 0,
       bus06ConnectorStreet: extension.bus06Connector?.streetId ?? null,
     };
@@ -621,7 +632,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         residence?.prefetchPool(engine.camera.position);
         if (residenceInView) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);
         else residenceSkyline?.setNight(nightFactor);
-        cityPopulation?.update(dt, x, z);
+        cityPopulation?.update(dt, x, z, engine.atmosphere.state.rainIntensity);
         petrolimex?.update(nightFactor, x, z, dt);
         showroom?.update(x, z);
         riderHelmets?.update(dt);

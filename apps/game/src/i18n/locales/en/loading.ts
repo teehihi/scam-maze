@@ -23,6 +23,10 @@ const loading = {
   newGameEyebrow: "A new story",
   newGameTitle: "Back in your room",
   newGameSubtitle: "Getting Alex’s room ready.",
+  newGameDisclaimer: {
+    title: "Before you play",
+    body: "SCAMMAZE is a fictional game. It simulates scams to help you spot and avoid them in real life.",
+  },
   continueEyebrow: "Saved game",
   continueTitle: "Continue",
   continueSubtitle: "Picking up where you left off.",

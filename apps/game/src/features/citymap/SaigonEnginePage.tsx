@@ -237,6 +237,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           get cityPedestrians() { return diagnostics.cityPedestrians; },
           get cityWalkers() { return diagnostics.cityWalkers; },
           get cityGathering() { return diagnostics.cityGathering; },
+          get cityPedestrianBehavior() { return diagnostics.cityPedestrianBehavior; },
           roadSamples: audit?.samples ?? 0,
           missingAsphalt: audit?.missing.length ?? 0,
           blockedRoadSamples: audit?.blocked.length ?? 0,
@@ -522,6 +523,17 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
               <button type="button" className="rounded bg-slate-700 px-2 py-1"
                 onClick={() => urbanControls.current?.scan()}>Quét lại</button>
             </div>
+            <nav className="flex flex-wrap gap-2" aria-label="Điểm xem nhà phố">
+              <a href={`${import.meta.env.BASE_URL}saigon?debug=1&weather=clear&hour=11&t=203.64,-69.47&ty=0.17&yaw=3.1416&pitch=0.10`}
+                className="rounded bg-slate-700 px-2 py-1 text-white hover:bg-slate-600">
+                Tới mặt tiền đường 3/2
+              </a>
+              <a href={`${import.meta.env.BASE_URL}dev/saigon-house-catalog/index.html?view=2`}
+                target="_blank" rel="noopener noreferrer"
+                className="rounded bg-slate-700 px-2 py-1 text-white hover:bg-slate-600">
+                Xem mẫu nhà mới thử nghiệm
+              </a>
+            </nav>
             {urbanStats && <p className="text-[10px] leading-relaxed text-white/70">
               Làn {urbanStats.edges} · cụm {urbanStats.components} · nút {urbanStats.junctions} · {urbanStats.ms.toFixed(0)} ms
               <br /><span className="text-rose-300">{urbanStats.errors} xung đột</span> ·{" "}

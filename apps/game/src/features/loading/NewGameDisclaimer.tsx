@@ -1,0 +1,53 @@
+import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { waitForLoadingPaint } from "../../game/loading/loadingTaskBoundary";
+
+export function NewGameDisclaimer({
+  onPresented,
+  onCancel,
+}: {
+  onPresented: () => void;
+  onCancel?: () => void;
+}) {
+  const { t } = useTranslation(["loading", "common"]);
+  // Give the card a paint even if the room warmed in the background. This is only
+  // presentation; the caller owns the real rendered-frame gate.
+  useEffect(() => {
+    const scope = new AbortController();
+    void waitForLoadingPaint(scope.signal).then(() => {
+      if (!scope.signal.aborted) onPresented();
+    });
+    return () => scope.abort();
+  }, [onPresented]);
+  useEffect(() => {
+    if (!onCancel) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.repeat) onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
+  return (
+    <section
+      className="relative grid h-full min-h-0 w-full place-items-center overflow-y-auto bg-[#100d18] px-6 py-14 text-center text-stone-100"
+      aria-labelledby="new-game-disclaimer-title"
+      data-testid="new-game-disclaimer"
+    >
+      <div className="mx-auto w-full max-w-xl">
+        <p className="font-menu text-sm font-semibold tracking-[0.28em] text-[#c9bbf7]">SCAMMAZE</p>
+        <span className="mx-auto mt-5 block h-px w-12 bg-[#9074d5]" aria-hidden="true" />
+        <h2 id="new-game-disclaimer-title" className="mt-5 font-menu text-3xl font-semibold uppercase tracking-wide sm:text-4xl">
+          {t("loading:newGameDisclaimer.title")}
+        </h2>
+        <p className="mt-4 text-sm leading-relaxed text-stone-300 sm:text-base">{t("loading:newGameDisclaimer.body")}</p>
+      </div>
+      {onCancel && (
+        <button type="button" onClick={onCancel}
+          className="absolute right-4 top-4 rounded px-3 py-2 text-xs text-stone-300 hover:text-white focus-visible:outline focus-visible:outline-[#c9bbf7]">
+          {t("common:actions.cancel")}
+        </button>
+      )}
+    </section>
+  );
+}

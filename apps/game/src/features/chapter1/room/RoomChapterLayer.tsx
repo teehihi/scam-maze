@@ -79,7 +79,6 @@ import { DeviceApp } from "../device/DeviceApp";
 import { deviceAppEntries } from "../device/deviceApps";
 import { chapterReducer } from "../../../game/narrative/reducer";
 import { isStreetRideRecord, selectDeviceView } from "../../../game/narrative/device";
-import { SAIGON_DOG_BITTEN_LABEL } from "../../../game/narrative/saigonDogLedger";
 import { STORY_NPC_MAP, type StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
 import { ThesisPanel, type ThesisPanelProps } from "../world/ThesisPanel";
 import { useWorldClock } from "../world/useWorldClock";
@@ -156,8 +155,6 @@ const INTRO_CONTROLS = ["move", "look", "interact", "phone", "pause"] as const;
 const PHONE_KEY = "P";
 /** A notice that stays until its state changes (the ringing call). */
 const NOOP = () => undefined;
-/** Top of the call notices while the Writing Mode panel is open (it spans about 72 to 200 px). */
-const WRITING_NOTICE_TOP_PX = 214;
 /** Unified cinema keybind rail item matching PrologueHud & ChapterStatusHud (no clashing web-app pill chrome). */
 const HUD_CHIP_CLASS =
   `group relative flex items-center gap-2 rounded-md border border-transparent px-2 py-1 font-menu text-xs font-semibold uppercase tracking-[0.14em] text-[#f3efe4]/90 ${SHADOW} transition-all duration-150 hover:border-white/15 hover:bg-black/40 hover:text-white cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b9a5f5]`;
@@ -411,10 +408,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
   const status = useChapterState(store, (state) => state.status);
   const resources = useChapterState(store, (state) => state.resources);
-  const dogDebitSeq = useChapterState(store, (state) => {
-    const entry = state.device.ledger.at(-1);
-    return entry?.label === SAIGON_DOG_BITTEN_LABEL ? entry.seq : undefined;
-  });
   const mealTaken = useChapterState(store, (state) => state.world.fridgeMealTaken === true);
   const gameplay = useMemo(() => gameplayConfig(scenario), [scenario]);
   const roomCare = selectRoomCare(resources.fatigue, gameplay.fatigue, mealTaken);
@@ -654,10 +647,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     for (const [prop, objectId] of Object.entries(PROP_TO_OBJECT)) {
       if (objectId && Object.hasOwn(sc.interactables, objectId)) cache.inspect[prop] = [sc.interactables[objectId].inspectionText];
     }
-    // The device and calendar captions of the new chapter replace the room's own text (a different story).
-    if (Object.keys(sc.deviceActions).length === 0) {
-      cache.inspect.phone = [tr("room.inspect.phone")];
-      cache.inspect.laptop = [tr("room.inspect.laptop")];
+    // The device surfaces explain themselves. Preserve authored environmental clues and the deadline.
+    if (Object.keys(sc.deviceActions).length === 0 && !cache.inspect.calendar) {
       cache.inspect.calendar = [tr("room.inspect.calendar")];
     }
     cacheRef.current = cache;
@@ -1359,7 +1350,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     if (!closed || isOpen(overlays, closed.kind)) return;
     const opener = openersRef.current.get(closed.kind) ?? null;
     openersRef.current.delete(closed.kind);
-    // The editor is portaled outside the projection; it restores focus when suspension ends.
+    // The editor restores focus when suspension ends.
     if (writingActive && top(overlays)?.kind === "laptop") return;
     const dialog = topDialog(overlayLayerRef.current);
     if (dialog) {
@@ -1719,7 +1710,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   return (
     <ScreenQuadContext.Provider value={screenSource}>
     <ComfortProvider settings={settings}>
-      <div data-testid="room-chapter-layer" data-ui-mode={uiMode} className="contents">
+      <div data-testid="room-chapter-layer" data-ui-mode={uiMode} data-room-device-active={laptopOpen || phoneUp || callFocused ? "" : undefined} className="contents">
         {/* Diegetic peripheral fatigue atmosphere (subtle ocular warmth/vignette when tired or exhausted) */}
         {!introOpen && !settings.reducedStress && (currentFatigue === "tired" || currentFatigue === "exhausted") && (
           <div
@@ -1756,11 +1747,12 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             {engineReady && markerTarget !== null && <TaskMarker target={markerTarget} source={markerSource} onDistance={setTaskDistance} />}
             {/* Top left, like the neighborhood HUD: the map with the status ring, the clock beside it, the objective under it. */}
             <div
-              className="pointer-events-none absolute left-[clamp(1rem,3vw,2.5rem)] top-4 z-10 flex flex-col items-start gap-3"
+              className={`pointer-events-none absolute left-[clamp(1rem,3vw,2.5rem)] top-4 z-10 flex gap-3 ${hudWithDesk ? "max-w-[min(56vw,48rem)] items-center" : "flex-col items-start"}`}
               data-testid="objective-tracker-slot"
+              data-desk-compact={hudWithDesk || undefined}
               style={{
                 ...hudScaleStyle(hudScale, "top left"),
-                ...(hudWithDesk ? { zIndex: 44, maxWidth: "min(22rem, 22vw)" } : {}),
+                ...(hudWithDesk ? { zIndex: 44 } : {}),
                 opacity: trackerHidden ? 0 : 1,
                 visibility: trackerHidden ? "hidden" : "visible",
                 transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
@@ -1770,6 +1762,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                 resources={resources}
                 fatigueLevel={currentFatigue}
                 outsideRadar={visibleRadar}
+                compact={hudWithDesk}
                 mapCorner={<ChapterTaskButton unseen={tasksUnseen || pendingEvents.length > 0} onOpen={toggleTasks} onHoverSound={onHoverSound} />}
               />
               {/* Keep the story tracker mounted so returning from a side challenge does not mark it as new. */}
@@ -1779,6 +1772,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                     mission={trackedMission}
                     distance={markerTarget === null ? null : taskDistance}
                     onOpenList={toggleTasks}
+                    compact={hudWithDesk}
                     onHoverSound={onHoverSound}
                   />
                 ) : null}
@@ -1830,13 +1824,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                 transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
               }}
             >
-              <ChapterTopBar cash={resources.cash} dogDebitSeq={dogDebitSeq} onOpenSettings={onOpenSettings} onHoverSound={onHoverSound} />
-            </div>
-
-            {/* Visual only: the live region above announces the same events once. */}
-            <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-4 z-10 flex -translate-x-1/2 flex-col items-center gap-2"
-              style={hudScaleStyle(hudScale, "top center")}>
-              {toast && <ObjectiveToast key={toast.key} kind={toast.kind} text={objectiveText(toast.objectiveId)} onDismiss={dismissToast} />}
+              <ChapterTopBar cash={resources.cash} onOpenSettings={onOpenSettings} onHoverSound={onHoverSound} />
             </div>
 
             {/* Bottom right: unified cinema keybind rail (quiet during calm free-roam, wakes up on hover or unread badge). */}
@@ -1904,88 +1892,92 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               )}
             </div>
 
-            {arrival && (
-              <div
-                className="pointer-events-none absolute right-[clamp(1rem,3vw,2.5rem)] top-1/2 -translate-y-1/2 max-w-[min(21rem,42vw)]"
-                style={{ zIndex: CINE.toast.zIndex, ...hudScaleStyle(hudScale, "center right"), visibility: phoneUp ? "hidden" : "visible" }}
-                data-testid="device-arrival-slot"
-              >
-                <EventArrivalNotice
-                  key={arrival.key}
-                  title={arrival.title}
-                  onDismiss={dismissArrival}
-                  dismissible
-                  keyHint={phoneCarried && arrival.onPhone ? { key: laptopOpen ? "Alt+P" : PHONE_KEY, label: text("hud.phone") } : undefined}
-                />
-              </div>
-            )}
             <MovementHints active={uiMode === "exploration" && overlays.length === 0 && !introOpen} />
           </>
         )}
 
-        {/* The draft is saved, and then a call: small notices above the laptop too, never a full-screen panel. */}
-        {taskMode && (progressNoticeKey !== null || incomingRinging || (incoming.phase === "missed" && missedNoticeSeen !== incoming.callerId)) && (
-          <div
-            className="absolute left-1/2 -translate-x-1/2"
-            // Below the Writing Mode panel while Alex types (the panel holds the top of the screen).
-            style={{ top: writingActive ? WRITING_NOTICE_TOP_PX : hudOffset(96, hudScale), zIndex: CINE.toast.zIndex, ...hudScaleStyle(hudScale, "top center") }}
-            data-testid="room-call-notice-slot"
-            data-below-writing={writingActive ? "true" : undefined}
-            role="status"
-            aria-live="polite"
-          >
-            {incomingRinging && incomingCaller ? (
-              !phoneUp && (
-                <button type="button" className="pointer-events-auto block rounded-2xl text-left" onClick={togglePhone} data-testid="incoming-call-notice">
+        {/* One right-hand rail (above the room/device), so notices do not occupy competing layers. */}
+        <div
+          className="pointer-events-none absolute right-[clamp(1rem,3vw,2.5rem)] flex max-w-[min(22rem,calc(100vw-2rem))] flex-col items-end gap-2 sm:max-w-[min(22rem,42vw)] [&>*]:max-w-full"
+          style={{ top: hudOffset(92, hudScale), zIndex: CINE.toast.zIndex, ...hudScaleStyle(hudScale, "top right") }}
+          data-testid="chapter-notification-rail"
+        >
+          {saveFailed && (
+            <div className="pointer-events-auto" onMouseDown={stopMouseDown}>
+              <SaveFailureNotice onDismiss={() => setSaveFailed(false)} />
+            </div>
+          )}
+          {saveTrimmedOpen && !introOpen && (
+            <div className="pointer-events-auto" onMouseDown={stopMouseDown}>
+              <SaveTrimmedNotice onDismiss={() => setSaveTrimmedOpen(false)} />
+            </div>
+          )}
+          {taskMode && ((incomingRinging && !phoneUp) || (!incomingRinging &&
+            (progressNoticeKey !== null || (incoming.phase === "missed" && missedNoticeSeen !== incoming.callerId)))) && (
+            <div data-testid="room-call-notice-slot" role="status" aria-live="polite">
+              {incomingRinging && incomingCaller ? (
+                !phoneUp && (
+                  <button type="button" className="pointer-events-auto block rounded-2xl text-left" onClick={togglePhone} data-testid="incoming-call-notice">
+                    <EventArrivalNotice
+                      title={incomingCaller.title}
+                      text={text("room.incomingCall.ringing", { name: incomingCaller.title })}
+                      icon={<PhoneIncoming className="h-3.5 w-3.5" />}
+                      onDismiss={NOOP}
+                      durationMs={INCOMING_RING_TIMEOUT_MS + 1000}
+                      keyHint={{ key: PHONE_KEY, label: text("hud.phone") }}
+                    />
+                  </button>
+                )
+              ) : incoming.phase === "missed" && incomingCaller && missedNoticeSeen !== incoming.callerId ? (
+                <div data-testid="missed-call-notice">
                   <EventArrivalNotice
                     title={incomingCaller.title}
-                    text={text("room.incomingCall.ringing", { name: incomingCaller.title })}
-                    icon={<PhoneIncoming className="h-3.5 w-3.5" />}
-                    onDismiss={NOOP}
-                    durationMs={INCOMING_RING_TIMEOUT_MS + 1000}
-                    keyHint={{ key: PHONE_KEY, label: text("hud.phone") }}
+                    text={text("room.incomingCall.missed", { name: incomingCaller.title })}
+                    icon={<PhoneMissed className="h-3.5 w-3.5" />}
+                    onDismiss={dismissMissedNotice}
                   />
-                </button>
-              )
-            ) : incoming.phase === "missed" && incomingCaller && missedNoticeSeen !== incoming.callerId ? (
-              <div data-testid="missed-call-notice">
-                <EventArrivalNotice
-                  title={incomingCaller.title}
-                  text={text("room.incomingCall.missed", { name: incomingCaller.title })}
-                  icon={<PhoneMissed className="h-3.5 w-3.5" />}
-                  onDismiss={dismissMissedNotice}
-                />
-              </div>
-            ) : progressNoticeKey !== null ? (
-              <div data-testid="progress-saved-notice">
-                <EventArrivalNotice
-                  key={progressNoticeKey}
-                  title={text("room.progressSaved", { percent: thesisPercent })}
-                  text={text("room.progressSaved", { percent: thesisPercent })}
-                  icon={<Save className="h-3.5 w-3.5" />}
-                  onDismiss={dismissProgressNotice}
-                  durationMs={4500}
-                />
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        {/* Keep diegetic event feedback above the device even while the room HUD steps away. */}
-        {notice && (
-          <div
-            aria-hidden="true"
-            data-testid="evidence-notice-slot"
-            className="pointer-events-none absolute right-4"
-            style={{ top: hudOffset(72, hudScale), zIndex: CINE.toast.zIndex, ...hudScaleStyle(hudScale, "top right") }}
-          >
-            <EvidenceNotice
-              key={notice.key}
-              title={Object.hasOwn(scenario.evidence, notice.evidenceId) ? scenario.evidence[notice.evidenceId].title : notice.evidenceId}
-              onDismiss={dismissNotice}
-            />
-          </div>
-        )}
+                </div>
+              ) : progressNoticeKey !== null ? (
+                <div data-testid="progress-saved-notice">
+                  <EventArrivalNotice
+                    key={progressNoticeKey}
+                    title={text("room.progressSaved", { percent: thesisPercent })}
+                    text={text("room.progressSaved", { percent: thesisPercent })}
+                    icon={<Save className="h-3.5 w-3.5" />}
+                    onDismiss={dismissProgressNotice}
+                    durationMs={4500}
+                  />
+                </div>
+              ) : null}
+            </div>
+          )}
+          {hudVisible && arrival && (
+            <div data-testid="device-arrival-slot" hidden={phoneUp}>
+              <EventArrivalNotice
+                key={arrival.key}
+                title={arrival.title}
+                onDismiss={dismissArrival}
+                dismissible
+                keyHint={phoneCarried && arrival.onPhone ? { key: laptopOpen ? "Alt+P" : PHONE_KEY, label: text("hud.phone") } : undefined}
+              />
+            </div>
+          )}
+          {/* Visual only: the live region above announces these events once. */}
+          {notice && (
+            <div aria-hidden="true" data-testid="evidence-notice-slot">
+              <EvidenceNotice
+                key={notice.key}
+                title={Object.hasOwn(scenario.evidence, notice.evidenceId) ? scenario.evidence[notice.evidenceId].title : notice.evidenceId}
+                onDismiss={dismissNotice}
+              />
+            </div>
+          )}
+          {hudVisible && toast && (
+            <div aria-hidden="true">
+              <ObjectiveToast key={toast.key} kind={toast.kind} text={objectiveText(toast.objectiveId)} onDismiss={dismissToast} />
+            </div>
+          )}
+        </div>
 
         <div ref={overlayLayerRef} onMouseDown={stopMouseDown}>
           <RoomPhoneModelLayer
@@ -2029,18 +2021,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             onReturnToMenu={onReturnToMenu}
           />
         </div>
-
-        {saveFailed && (
-          <div className="absolute right-4 z-50" style={{ bottom: hudOffset(80, hudScale), ...hudScaleStyle(hudScale, "bottom right") }} onMouseDown={stopMouseDown}>
-            <SaveFailureNotice onDismiss={() => setSaveFailed(false)} />
-          </div>
-        )}
-
-        {saveTrimmedOpen && !introOpen && (
-          <div className="absolute left-1/2 z-50 -translate-x-1/2" style={{ top: hudOffset(80, hudScale), ...hudScaleStyle(hudScale, "top center") }} onMouseDown={stopMouseDown}>
-            <SaveTrimmedNotice onDismiss={() => setSaveTrimmedOpen(false)} />
-          </div>
-        )}
 
         {introOpen && (
           <ChapterIntroOverlay

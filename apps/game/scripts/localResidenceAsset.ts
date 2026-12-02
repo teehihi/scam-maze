@@ -1,12 +1,16 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
+import { HUMANO_GAMEPLAY_FILES } from "../src/features/citymap/cityHumanoAssets.ts";
+import { EGYPTIAN_GAMEPLAY_FILES } from "../src/features/citymap/cityEgyptianAssets.ts";
 
-const RESIDENCE_ASSET_ROOT = "assets/saigon/residences/";
-const PRIVATE_ASSETS = new Map([
+export const RESIDENCE_ASSET_ROOT = "assets/saigon/residences/";
+const PRIVATE_ASSETS = new Map<string, string>([
+  ...[...EGYPTIAN_GAMEPLAY_FILES, ...HUMANO_GAMEPLAY_FILES].map(file => [file, file] as const),
   ["sx-b40-local.glb", "sx-b40-local.glb"],
   ["suite-sony-oled.private.glb", "suite-sony-oled.glb"],
   ["suite-loft-table.private.glb", "suite-loft-table.glb"],
+  ["egyptian-pedestrian-rigged.glb", "egyptian-pedestrian-rigged.glb"],
 ]);
 
 export function localResidenceAsset(): Plugin {

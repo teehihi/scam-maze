@@ -15,3 +15,14 @@ plaster. Openings, limestone trim, wood, paving and glass keep their respective 
 Far meshes keep the source silhouette and use color only for the plaster. Authored Python
 sources and their original atlas files are in `apps/game/assets-src/environments/saigon-buildings/`.
 This is a scoped visual preview, not a release of these house replacements to the entire map.
+
+## Find the live 3/2 street fronts
+
+The architectural GLBs above are still catalog previews. The café, food, shop
+and repair façades that are already integrated into /saigon use the separate
+street-front treatment. Head east about 36 m from the VinFast showroom on the
+south sidewalk of Đường 3/2, opposite the pocket park. The safe developer camera,
+looking south toward the first café, is
+/saigon?debug=1&weather=clear&hour=11&t=203.64,-69.47&ty=0.17&yaw=3.1416&pitch=0.10.
+The local debug sidebar links to both places. These shortcuts do not move
+buildings, change road geometry, or alter the regular game spawn.

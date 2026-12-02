@@ -1,0 +1,4 @@
+/* The embedded chapter’s device UI provides its own close/keyboard controls. */
+[data-room-embedded]:has([data-room-device-active]) [data-room-control-guide] {
+  display: none;
+}

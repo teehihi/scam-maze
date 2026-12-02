@@ -26,7 +26,7 @@ export interface TaskTrackerProps {
   distance?: number | null;
   onOpenList: () => void;
   onHoverSound?: () => void;
-  /** One line (the band above the open laptop): the step and where it happens; no title, deadline or other missions. */
+  /** Compact panel above the open laptop: only the step and completion feedback. */
   compact?: boolean;
 }
 
@@ -67,7 +67,7 @@ export const TaskTracker: React.FC<TaskTrackerProps> = ({ mission, distance = nu
 
   if (compact) {
     return (
-      <section aria-label={mission.title} data-testid="task-tracker" data-compact="true" className={`pointer-events-auto flex min-w-0 items-center gap-2 ${SHADOW}`}>
+      <section aria-label={mission.title} data-testid="task-tracker" data-compact="true" className="pointer-events-auto flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-white/20 bg-[#100f1a]/95 px-2.5 py-1.5 shadow-lg">
         <button
           type="button"
           onMouseDown={stop}
@@ -78,11 +78,11 @@ export const TaskTracker: React.FC<TaskTrackerProps> = ({ mission, distance = nu
           className={`group flex min-w-0 items-center gap-2 text-left outline-none cursor-pointer ${fresh ? "quest-fresh" : ""}`}
         >
           <img src={ICON_QUEST} alt="" width={20} height={20} draggable={false} className="h-5 w-5 shrink-0 select-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
-          <span data-testid="task-current" className="truncate font-menu text-sm font-semibold uppercase tracking-[0.04em] text-[#f3efe4] underline decoration-[#b9a5f5]/70 underline-offset-4 group-hover:decoration-[#f3efe4]">
+          <span data-testid="task-current" className="min-w-0 break-words font-menu text-base font-semibold leading-tight text-[#f3efe4] group-hover:underline">
             {step ? step.label : mission.objective}
           </span>
           {place && (
-            <span data-testid="task-where" className="shrink-0 font-menu text-xs font-semibold tracking-[0.08em] text-[#c9bbf7]">
+            <span data-testid="task-where" className="sr-only">
               {place}
             </span>
           )}

@@ -357,6 +357,7 @@ export class OpenWorldEngine {
   private lastCityRtYaw = 999;
   private lastCityRtPitch = 999;
   private lastCityRtTime = -999;
+  private lastExternalWindowTime = -999;
   private prevDoorAnim = -1;
   private prevWinAnim = -1;
   private prevFridgeAnim = -1;
@@ -2653,14 +2654,19 @@ export class OpenWorldEngine {
       const camMoved =
         Math.abs(this.yaw - this.lastCityRtYaw) > 0.002 ||
         Math.abs(this.pitch - this.lastCityRtPitch) > 0.002;
-      const sinceCityRt = this.elapsed - this.lastCityRtTime;
+      // External room visuals may refresh during the monologue even when the
+      // chapter clock and street simulation deliberately receive delta zero.
+      const externalView = this.external && viewMode;
+      const windowTime = externalView ? performance.now() / 1000 : this.elapsed;
+      const sinceCityRt = windowTime - (externalView ? this.lastExternalWindowTime : this.lastCityRtTime);
       // While the view turns, or while it rains (the falling rain outside is in this picture: at the 0.15 s idle
       // refresh it stepped down the glass in slow jerks), the glass view follows at up to ~30 Hz.
       const live = camMoved || atm.rainIntensity > 0.02;
       if (facingNorthWindow && ((live && sinceCityRt >= 1 / 32) || sinceCityRt >= 0.15)) {
         this.lastCityRtYaw = this.yaw;
         this.lastCityRtPitch = this.pitch;
-        this.lastCityRtTime = this.elapsed;
+        if (externalView) this.lastExternalWindowTime = windowTime;
+        else this.lastCityRtTime = windowTime;
         if (this.apartment) this.apartment.root.visible = false;
         this.exteriorGroup.visible = true;
         this.streetGroup.visible = false;
