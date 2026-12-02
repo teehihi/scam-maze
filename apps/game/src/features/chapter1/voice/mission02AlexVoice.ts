@@ -89,7 +89,21 @@ export const MISSION02_ALEX_STEMS: Readonly<Record<Mission02AlexCue, string>> = 
  * Cues whose clips exist in both languages: add a cue here when its two files are in
  * `public/audio/mission02/<locale>/` (a test checks the files).
  */
-export const MISSION02_ALEX_RECORDED: ReadonlySet<Mission02AlexCue> = new Set<Mission02AlexCue>(["m02Open", "m02Prepare", "m02DriverOffer", "m02RouteChecked"]);
+export const MISSION02_ALEX_RECORDED: ReadonlySet<Mission02AlexCue> = new Set<Mission02AlexCue>([
+  "m02Briefed",
+  "m02Open",
+  "m02Prepare",
+  "m02DriverOffer",
+  "m02RouteChecked",
+  "m02Confirmed",
+  "m02OnBus",
+  "m02WrongStop",
+  "m02Arrived",
+  "m02ArrivedLate",
+  "m02Rescheduled",
+  "m02InterviewDone",
+  "m02Failed",
+]);
 
 export function isMission02AlexCue(cue: string): cue is Mission02AlexCue {
   return (MISSION02_ALEX_CUES as readonly string[]).includes(cue);

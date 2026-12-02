@@ -1,8 +1,10 @@
 # Mission 02 "THE RIDE": Alex recording script (EN / VI)
 
-Status: implemented in the game as of 2026-11-25. Recordings are pending except
-`m02.coba.confirm.0`. A test (`mission02AlexScript.test.ts`) checks that this script lists every Alex
-voice ID and file of Mission 02, so it cannot drift from the game.
+Status: implemented in the game as of 2026-11-25. Thirteen of the fourteen Alex story cues now have
+English and Vietnamese recordings; `m02.alex.left_without` remains pending. The files are present,
+but their playback and audio quality have not been checked by a person. A test
+(`mission02AlexScript.test.ts`) checks that this script lists every Alex voice ID and file of Mission
+02, so it cannot drift from the game.
 
 ## 1. Who Alex is in this mission
 
@@ -101,7 +103,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File EN: `audio/mission02/en/alex_m02_briefed_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_briefed_vi.mp3`
 - Direction: focused. The second line is a question to himself.
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -168,7 +170,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File EN: `audio/mission02/en/alex_m02_confirmed_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_confirmed_vi.mp3`
 - Direction: relieved, a small exhale. Quietly pleased that checking paid off.
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -180,7 +182,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File EN: `audio/mission02/en/alex_m02_on_bus_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_on_bus_vi.mp3`
 - Direction: settled, sitting down, a little lighter. The last sentence is a quiet "back to work".
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -193,7 +195,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File EN: `audio/mission02/en/alex_m02_wrong_stop_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_wrong_stop_vi.mp3`
 - Direction: surprised, then frustrated, under his breath. Not shouting: the driver is right there.
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -206,7 +208,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File EN: `audio/mission02/en/alex_m02_arrived_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_arrived_vi.mp3`
 - Direction: relief and quiet resolve. A short breath after "Made it."
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -219,7 +221,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File EN: `audio/mission02/en/alex_m02_arrived_late_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_arrived_late_vi.mp3`
 - Direction: a sinking feeling, then responsibility. No self-pity. He decides to face it.
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -232,7 +234,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File EN: `audio/mission02/en/alex_m02_rescheduled_en.mp3`
 - File VI: `audio/mission02/vi/alex_m02_rescheduled_vi.mp3`
 - Direction: grateful, determined. The second line is firm, almost a whisper to himself.
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -258,7 +260,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File VI: `audio/mission02/vi/alex_m02_interview_done_vi.mp3`
 - Direction: satisfied, with energy coming back. The first line is the lesson in his own words. The
   second turns him toward the rest of the chapter: the draft and the Friday deadline.
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|
@@ -272,7 +274,7 @@ All are inner voice: Alex talks to himself, close to the microphone, not project
 - File VI: `audio/mission02/vi/alex_m02_failed_vi.mp3`
 - Direction: low and heavy, accepting the consequence. Not defeated: he already knows what he has
   to do.
-- Status: new.
+- Status: recorded (both languages; playback and audio quality not checked).
 
 | EN | VI |
 |---|---|

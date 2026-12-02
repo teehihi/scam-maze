@@ -101,16 +101,16 @@ afterEach(() => {
 });
 
 describe("Mission 02 Alex lines in the voice queue", () => {
-  it("shows a placeholder line as a caption only, without loading any file", async () => {
+  it("plays a recorded confirmation line when that game moment is reached", async () => {
     const fake = fakePort();
-    // `m02Confirmed` has no recording yet (the mission's opening line already counts as played).
+    // The mission's opening line already counts as played, so this action reaches m02Confirmed.
     const store = createChapterStore(reduce([START, OPEN_AT]), M02);
     const view = mount(store, fake.port);
     await dispatch(store, use("contact.coba", "confirm"));
     expect(view.result.current.current).toBe("m02Confirmed");
-    expect(fake.loads).toEqual([]);
-    expect(fake.starts).toEqual([]);
-    await endCaption();
+    expect(fake.loads).toEqual(["/audio/mission02/en/alex_m02_confirmed_en.mp3"]);
+    expect(fake.starts).toEqual(["/audio/mission02/en/alex_m02_confirmed_en.mp3"]);
+    await endLine(fake);
     expect(view.result.current.current).toBeNull();
   });
 
