@@ -55,14 +55,19 @@ describe("Mission 02 recorded voice map", () => {
     }
   });
 
-  it("plays Cô Ba's Vietnamese interview recording without inventing an English clip", () => {
+  it("plays Cô Ba's interview recording in both supported locales", () => {
     expect(hasMission02Voice("m02.coba.interview.transfer_check")).toBe(true);
-    expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "en")).toBeNull();
+    expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "en")).toBe("/audio/mission02/en/lines/coba.interview.transfer_check.0.mp3");
+    expect(mission02VoiceUrl("m02.coba.interview.transfer_check", "vi")).toBe("/audio/mission02/vi/lines/coba.interview.transfer_check.0.mp3");
   });
 
   it("does not play legacy recordings over rewritten Cô Ba dialogue", () => {
-    for (const id of ["waiting.opening", "waiting.ambient", "rescheduled.opening", "rescheduled.start"]) {
-      expect(mission02VoiceUrl(`m02.coba.${id}`, "vi")).toBeNull();
+    for (const id of [
+      "waiting.ambient", "waiting.opening", "waiting.where", "waiting.slot",
+      "rescheduled.ambient", "rescheduled.opening", "rescheduled.start", "rescheduled.confirm", "rescheduled.leave",
+    ]) {
+      expect(mission02VoiceUrl(`m02.coba.${id}`, "vi", true)).toBeNull();
+      expect(mission02VoiceUrl(`m02.coba.${id}`, "en")).toBeNull();
     }
     expect(mission02VoiceUrl("m02.coba.canceled.thanks", "vi")).toContain("coba.canceled.thanks.0.mp3");
   });

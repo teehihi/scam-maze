@@ -34,11 +34,7 @@ export const MISSION02_VOICE_STEMS: Readonly<Record<string, string>> = {
   // --- Cô Ba: the phone confirmation of the appointment --------------------------------------
   "m02.coba.confirm.0": "coba.confirm.0",
   "m02.coba.confirm.1": "coba.confirm.1",
-};
-
-/** Vietnamese-only recordings for Cô Ba's Mission 02 street conversation. */
-// Legacy pre-rewrite Cô Ba recordings remain on disk but are not mapped to current dialogue.
-export const MISSION02_VI_ONLY_VOICE_STEMS: Readonly<Record<string, string>> = {
+  // --- Cô Ba: recordings that match the current market dialogue -----------------------------
   "m02.coba.waiting.ledger": "coba.waiting.ledger.0",
   "m02.coba.interview.ambient": "coba.interview.ambient.0",
   "m02.coba.interview.opening": "coba.interview.opening.0",
@@ -94,7 +90,6 @@ export const MISSION02_VOICE_PLACEHOLDERS: Readonly<Record<string, string>> = {
 /** The file a line's recording uses (recorded or placeholder), or null for an unknown voice ID. */
 export function mission02VoiceStem(voiceId: string): string | null {
   if (Object.hasOwn(MISSION02_VOICE_STEMS, voiceId)) return MISSION02_VOICE_STEMS[voiceId];
-  if (Object.hasOwn(MISSION02_VI_ONLY_VOICE_STEMS, voiceId)) return MISSION02_VI_ONLY_VOICE_STEMS[voiceId];
   if (Object.hasOwn(MISSION02_VOICE_PLACEHOLDERS, voiceId)) return MISSION02_VOICE_PLACEHOLDERS[voiceId];
   return null;
 }
@@ -115,10 +110,6 @@ export function mission02VoiceUrl(
   englishFallback = false,
 ): string | null {
   if (!voiceId) return null;
-  const viOnlyStem = MISSION02_VI_ONLY_VOICE_STEMS[voiceId];
-  if (viOnlyStem) {
-    return locale === "vi" ? `${MISSION02_VOICE_BASE}/vi/lines/${viOnlyStem}.mp3` : null;
-  }
   if (!Object.hasOwn(MISSION02_VOICE_STEMS, voiceId)) return null;
   const stem = MISSION02_VOICE_STEMS[voiceId];
   const recorded: GameLocale = RECORDED_LOCALES.includes(locale) ? locale : "en";
@@ -129,7 +120,5 @@ export function mission02VoiceUrl(
 
 /** True when the voice ID is one this module can play. */
 export function hasMission02Voice(voiceId: string | null | undefined): boolean {
-  return Boolean(voiceId && (
-    Object.hasOwn(MISSION02_VOICE_STEMS, voiceId) || Object.hasOwn(MISSION02_VI_ONLY_VOICE_STEMS, voiceId)
-  ));
+  return Boolean(voiceId && Object.hasOwn(MISSION02_VOICE_STEMS, voiceId));
 }
