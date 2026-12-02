@@ -24,27 +24,17 @@ Each has one textured material, original UVs and textures resized to at most
 1024 pixels. The shorter gait reduces clipping through long fabric. No cloth
 simulation or device performance claim.
 
-## Main game build with the NPC release pack
+## Included in normal checkouts
 
-1. Extract the owner-approved NPC runtime pack to an asset directory outside Git.
-   For local development, place the ten GLBs in `apps/game/.private-assets/`
-   and start `pnpm dev:game`. Play ordinarily (New Game → street or
-   `/saigon`), without a preview flag.
-2. Build the normal game with `SCAMMAZE_NPC_ASSET_DIR=/absolute/path/to/pack pnpm build:game`.
-   A configured release fails on any missing or invalid GLB. Publish only the
-   built `apps/game/dist` using the game's existing hosting pipeline; do not
-   commit the pack or raw source files into the public repository.
-3. Builds without the pack use the original resident models, without extra
-   network requests. The old `SCAMMAZE_PRIVATE_NPC_BUILD=1` flag still builds
-   the Egyptian-only set for existing local tooling.
+The project owner confirmed permission to publish the ten optimized runtime GLBs
+on 2 December 2026. Only those runtime files are included; original FBX files,
+archives, and private licensing records are not published.
 
-The full pack adds the three figures above, four animated Humano looks for
-walking and reciprocal conversations, and three posed Humano looks in existing
-stationary vendor slots only. Animation is authored for each model; residents
-return to their normal appearance when they need a movement the asset cannot
-perform. Egyptian appearances do not consume Humano-assigned walker slots.
-The scene cap, collision, routes, weather behavior and story roles are unchanged.
+Pull the branch and use `pnpm dev:game` or `pnpm build:game` as usual. No ZIP,
+private folder, environment variable, or preview flag is needed. Existing
+unbundled branches can still use the previous local build input. Development
+replacement previews remain available only over loopback.
 
-The owner confirmed that they obtained game-use permission. The release pack
-contains only optimized runtime derivatives; no license document or source
-archives are shipped. Keep the project’s license record separately.
+The ten appearances reuse three Egyptian pedestrian designs, four animated
+Humano street models and three posed Humano vendor models. They share the same
+movement, collision, interactions and weather behavior as the normal crowd.

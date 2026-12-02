@@ -34,6 +34,10 @@ export function localResidenceAsset(): Plugin {
         if (!url?.startsWith(urlRoot) || (req.method !== "GET" && req.method !== "HEAD")) return next();
         const filename = PRIVATE_ASSETS.get(url.slice(urlRoot.length));
         if (!filename) return next();
+        const publicRoot = server.config.publicDir;
+        // Bundled runtime NPCs use Vite's normal public asset handler. Other
+        // overrides are still local-only and are never included in a build.
+        if (publicRoot && existsSync(path.join(publicRoot, RESIDENCE_ASSET_ROOT, filename))) return next();
         const asset = path.join(server.config.root, ".private-assets", filename);
         if (!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host ?? "") ||
             !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") ||
