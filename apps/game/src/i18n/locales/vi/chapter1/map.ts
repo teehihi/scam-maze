@@ -21,7 +21,6 @@ export default {
     distance: "{{place}} · {{distance}} m",
     dropHint: "Bấm để thả ghim · Kéo để xem quanh",
     clear: "Xóa ghim",
-    long: "Bùi Thị Xuân · gần chú Long",
     landmark: "Landmark 81",
     fuel: "Cây xăng Pechonimex",
     vinfast: "VinFast",

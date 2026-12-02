@@ -6,9 +6,7 @@ export type NavPoint = { x: number; z: number };
 export type NavGraph = Pick<SaigonRoadGraph, "edges" | "turns">;
 export type SaigonRoute = { points: NavPoint[]; meters: number; destination: NavPoint };
 type Snap = { edge: RoadEdge; t: number; p: NavPoint; gap: number };
-const BUI_THI_XUAN = { x: 120, z: -73 }; // Reachable 3/2 frontage, not the closed curb cut.
 export const NAV_PLACES = [
-  { key: "long", point: BUI_THI_XUAN },
   { key: "landmark", point: { x: 26, z: -311 } },
   { key: "vinfast", point: { x: 153, z: -74.7 } },
   { key: "fuel", point: { x: (PETROLIMEX_LOT.x0+PETROLIMEX_LOT.x1)/2, z: -79 },

@@ -21,7 +21,6 @@ export default {
     distance: "{{place}} · {{distance}} m",
     dropHint: "Click to drop a pin · Drag to explore",
     clear: "Remove pin",
-    long: "Bùi Thị Xuân · near Uncle Long",
     landmark: "Landmark 81",
     fuel: "Pechonimex Fuel Station",
     vinfast: "VinFast",

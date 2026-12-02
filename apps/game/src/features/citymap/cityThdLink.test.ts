@@ -1,5 +1,5 @@
 import { planVinfastCurbHoarding } from "./cityDeadEndHoarding";
-import { findSaigonRoute, NAV_PLACES } from "../chapter1/hud/saigonRoutePlanner";
+import { findSaigonRoute } from "../chapter1/hud/saigonRoutePlanner";
 import { planLongQ9Backfill, selectMissionHouseSlots } from "./cityBuildingAssetPlan";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -129,7 +129,7 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
     expect(curb!.z1).toBeLessThan(-64.4);
     const approach={...graph.edges.values().next().value!,start:{x:120,z:-69},end:{x:120,z:-59}};
     expect(planVinfastCurbHoarding(city,surface,[approach])).toBeNull();
-    const destination = NAV_PLACES[0].point;
+    const destination = {x:120,z:-73}; // Free pin at the 3/2 frontage near Long’s repair spot.
     const route = findSaigonRoute(graph,{x:-5,z:-60},destination);
     expect(route?.destination.x).toBeGreaterThan(115);
     expect(route?.destination.x).toBeLessThan(125);

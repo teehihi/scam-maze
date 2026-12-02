@@ -24,7 +24,9 @@ export const SAIGON_ROADS: readonly RoadSegment[] = [
   { x0: -2, z0: -11.2, x1: 23, z1: -11.2, widthM: 4.8, kind: "alley" },
   { x0: 20.5, z0: -11.2, x1: 20.5, z1: -19.5, widthM: 5.5, kind: "alley" },
   // East Boulevards (3/2 & District 1 approach)
-  { x0: -6, z0: -76, x1: 126, z1: -76, widthM: 11, kind: "boulevard" },
+  // End and width match D32_EAST_ROAD_END_X / D32_EAST_WIDTH_M (roadSpec);
+  // these remain numeric literals for scripts/audit-world.mjs.
+  { x0: -6, z0: -76, x1: 128, z1: -76, widthM: 12, kind: "boulevard" },
   { x0: -6, z0: -147, x1: 126, z1: -147, widthM: 11, kind: "boulevard" },
   // Hải Triều connector toward Bitexco. Ends at -236, where the road plane and the sidewalk end;
   // the old -242 tail was 6 m of drawn road the player could not stand on.

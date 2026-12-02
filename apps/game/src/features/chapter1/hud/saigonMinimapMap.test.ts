@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M } from "../../citymap/roadSpec";
 import { buildCitySurface } from "../../citymap/citySurface";
 import type { City, CityRect, CityStreet } from "../../citymap/cityGen";
 import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS } from "../../citymap/cityResidenceAmenitiesPlan";
@@ -44,6 +45,18 @@ describe("Saigon minimap", () => {
     expect(view.building.size).toBe(1);
     expect(map.neighborhood(181,167,15)).toBe(view);
     expect(map.neighborhood(800,800,15).building.size).toBe(1);
+  });
+
+  it("joins the surveyed 3/2 asphalt without drawing over the blocked side mouth",()=>{
+    const z=D32_EAST_CENTER_Z,x=D32_EAST_ROAD_END_X,half=D32_EAST_WIDTH_M/2;
+    const link:CityStreet={id:D32_EAST_LINK_ID,name:"Đường 3/2",klass:"street",widthM:half*2,points:[[x,z],[x+30,z]]};
+    const surface=buildCitySurface({...base,streets:[link]},{coreAttached:true});
+    const map=createSaigonMinimapMap(base,surface,[]);
+    const view=map.neighborhood(x,z,20);
+    for(const dx of [-2.1,-1,.1,1.9,3]) for(const dz of [-half+.15,0,half-.15]) {
+      expect([...view.road].some(poly=>inside(poly,x+dx,z+dz)),`asphalt at ${x+dx},${z+dz}`).toBe(true);
+    }
+    expect([...view.road].some(poly=>inside(poly,120,-66))).toBe(false);
   });
 
   it("uses the authored road fallback even before the procedural city is mounted", () => {

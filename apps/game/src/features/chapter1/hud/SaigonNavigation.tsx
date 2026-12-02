@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Building2, LocateFixed, MapPin, Minus, Plus, Wrench, X } from "lucide-react";
+import { Building2, LocateFixed, MapPin, Minus, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BRAND, CINE } from "../theme";
 import type { CSSProperties, Dispatch, PointerEvent, SetStateAction } from "react";
@@ -72,7 +72,7 @@ const marker=(n:number)=>n.toFixed(1);
 const MAX_ZOOM=8;
 const LABEL_ZOOM=3.5;
 const PLAYER_ZOOM=4;
-const PLACE_ICONS={long:Wrench,landmark:Building2,vinfast:Building2,fuel:MapPin,quest:MapPin};
+const PLACE_ICONS={landmark:Building2,vinfast:Building2,fuel:MapPin,quest:MapPin};
 
 export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnType<typeof useSaigonNavigation>}) {
   const {t,i18n}=useTranslation("chapter1");

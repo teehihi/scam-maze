@@ -7,11 +7,11 @@ import { createSaigonMinimapMap } from "./saigonMinimapMap";
 import { findSaigonRoute } from "./saigonRoutePlanner";
 import type { RoadEdge } from "../../testbus/openworld/traffic/types";
 
-const east = {id:"e", streetName:"Đường 3/2 (Tây → Đông)", start:{x:0,z:-60},end:{x:148,z:-60},length:148,outgoingTurns:[]} as unknown as RoadEdge;
+const east = {id:"e", streetName:"Đường 3/2 (Tây → Đông)", start:{x:0,z:-60},end:{x:168,z:-60},length:168,outgoingTurns:[]} as unknown as RoadEdge;
 const disconnected = {id:"other",streetName:"Pasteur",start:{x:-100,z:80},end:{x:100,z:80},length:200,outgoingTurns:[]} as unknown as RoadEdge;
 const graph={edges:new Map([[east.id,east],[disconnected.id,disconnected]]),turns:new Map()};
 const radar:SaigonRadarData={position:{x:2,z:-60},headingDeg:90,
-  map:createSaigonMinimapMap(undefined,null,[],false,graph)};
+  map:{...createSaigonMinimapMap(undefined,null,[],false,graph),frame:{x0:-300,x1:360,z0:-490,z1:120}}};
 
 function StreetMap() {
   const nav=useSaigonNavigation(radar,true);
@@ -71,9 +71,10 @@ describe("Saigon map waypoint",()=>{
     expect(screen.getByRole("dialog",{name:"Saigon map"})).toBeTruthy();
     expect(screen.getByRole("heading",{name:"Đường 3/2"})).toBeTruthy();
     fireEvent.change(screen.getByRole("slider",{name:"Map zoom"}),{target:{value:"2"}});
-    fireEvent.click(screen.getByRole("button",{name:/Route to Bùi Thị Xuân/}));
-    expect(screen.getByTestId("active-route").textContent).toBe("118");
-    expect(screen.getByText(/near Uncle Long · 118 m/)).toBeTruthy();
+    expect(screen.queryByRole("button",{name:/Uncle Long/})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Route to VinFast"}));
+    expect(screen.getByTestId("active-route").textContent).toBe("151");
+    expect(screen.getByText("VinFast · 151 m")).toBeTruthy();
     fireEvent.click(screen.getByRole("button",{name:"Remove pin"}));
     expect(screen.queryByTestId("active-route")).toBeNull();
   });
