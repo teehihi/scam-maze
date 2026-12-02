@@ -5,6 +5,7 @@ import type { City, CityRect } from "./cityGen";
 import type { CitySurface } from "./citySurface";
 import { REAL_WORLD_RECTS } from "./realWorldFootprint";
 import { hoardingMaterial, hoardingPanelMesh } from "./cityExtraLots";
+import type { RoadEdge } from "../testbus/openworld/traffic/types";
 import { SHOWROOM_LOT } from "./cityAuthoredSiteBounds";
 
 export interface CityDeadEndCap { id: string; bounds: CityRect; signX?: number; returnBounds?: CityRect }
@@ -68,7 +69,7 @@ const SCREEN_HEIGHT=3.31;
 const SCREEN_OFFSET=.65;
 const ground=.016;
 
-function mountConstructionNotices(root:T.Object3D,positions:readonly number[],z:number) {
+function mountConstructionNotices(root:T.Object3D,positions:readonly number[],z:number,width=SIGN_WIDTH,height=2.65) {
   // Map the face of the supplied board, not its legs. The mask retains the
   // original metal rails and lets the backing show through the open spaces.
   const crop={x0:90,x1:819,y0:126,y1:570};
@@ -102,7 +103,7 @@ function mountConstructionNotices(root:T.Object3D,positions:readonly number[],z:
   const map=new T.TextureLoader().load(boardURL);
   map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
   const material=new T.MeshStandardMaterial({map,alphaMap,alphaTest:.35,metalness:.08,roughness:.69});
-  const geo=new T.PlaneGeometry(SIGN_WIDTH,SIGN_WIDTH*c.height/c.width);
+  const geo=new T.PlaneGeometry(width,width*c.height/c.width);
   const uv=geo.getAttribute("uv");
   // The source photo is square; preserve the precise artwork and its original proportions.
   const cropMap=(u:number,v:number)=>[(crop.x0+u*c.width)/900,1-(crop.y0+(1-v)*c.height)/900] as const;
@@ -113,7 +114,7 @@ function mountConstructionNotices(root:T.Object3D,positions:readonly number[],z:
   for (const x of positions) {
     const sign=new T.Mesh(geo,material);
     sign.name="long-q9-construction-notice";
-    sign.position.set(x,ground+2.65,z-.024);
+    sign.position.set(x,ground+height,z-.024);
     sign.rotation.y=Math.PI;
     root.add(sign);
   }
@@ -185,4 +186,43 @@ export function mountCityDeadEndCaps(parent:T.Object3D, caps:readonly CityDeadEn
       else {disposeScene(scene);return;}
     }
   }).catch(error=>console.warn("[saigon] Fence model unavailable; using rear hoarding",error));
+}
+
+
+// Separate from the old worksite: this is the short, inaccessible mouth
+// behind the continuous 3/2 curb in front of the VF display lot.
+export function planVinfastCurbHoarding(city: Pick<City,"streets">, surface: Pick<CitySurface,"onSurface">,
+  edges: Iterable<RoadEdge>): CityRect | null {
+  const spur=city.streets.find(s=>s.id==="st-x-120");
+  const frontage=REAL_WORLD_RECTS.find(r=>r.id==="dai-lo-1");
+  if(!spur || !frontage || !spur.points.every(([x])=>Math.abs(x-120)<.05))return null;
+  const y=frontage.z1+.75;
+  if(Math.abs(frontage.z1-SHOWROOM_LOT.z0)>.15)return null;
+  const half=spur.widthM*.5;
+  const bounds={x0:120-half+.04,x1:120+half-.04,z0:y-.09,z1:y+.09};
+  if (![-.85,0,.85].every(r=>surface.onSurface(120+half*r,y+.2)&&
+      !surface.onSurface(120+half*r,y,"sidewalk"))) return null;
+  // Never post a solid barrier over a segment with live traffic access,
+  // even if a future map change keeps the same street name.
+  for (const e of edges) if (Math.min(e.start.x,e.end.x)-e.width*.5<bounds.x1 &&
+    Math.max(e.start.x,e.end.x)+e.width*.5>bounds.x0 && Math.min(e.start.z,e.end.z)-e.width*.5<bounds.z1 &&
+    Math.max(e.start.z,e.end.z)+e.width*.5>bounds.z0) return null;
+  return bounds;
+}
+
+export function mountVinfastCurbHoarding(parent:T.Object3D, bounds:CityRect, software:boolean) {
+  const group=new T.Group();group.name="long-q9-vinfast-curb-hoarding";parent.add(group);
+  const y0=(bounds.z0+bounds.z1)/2, height=1.98;
+  const sheet=new T.Mesh(hoardingPanelMesh(bounds.x1-bounds.x0,height),hoardingMaterial(software));
+  sheet.position.set(bounds.x0,ground,y0);
+  sheet.castShadow=sheet.receiveShadow=!software;
+  group.add(sheet);
+  const frame=new T.MeshStandardMaterial({color:0x535d59,roughness:.71,metalness:.25});
+  const postGeo=new T.BoxGeometry(.085,height+.035,.10);
+  for (let i=0;i<=5;i++) {
+    const post=new T.Mesh(postGeo,frame);
+    post.position.set(T.MathUtils.lerp(bounds.x0+.05,bounds.x1-.05,i/5),ground+height/2,y0-.068);
+    post.castShadow=!software;group.add(post);
+  }
+  mountConstructionNotices(group,[bounds.x1-1.3],y0-.092,1.55,1.38);
 }

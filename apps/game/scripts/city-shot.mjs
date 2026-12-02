@@ -12,7 +12,7 @@
  * Debian tối giản (không cần apt). Sau khi giải nén phải chép libEGL/libGLESv2 ra CẠNH binary.
  *
  * Dùng:
- *   node scripts/city-shot.mjs --url="http://127.0.0.1:4173/saigon?t=-250,-33.9&ty=2&r=10&yaw=-1.5708&pitch=-0.06&fov=56" \
+ *   node scripts/city-shot.mjs --url="http://127.0.0.1:4173/saigon?debug=1&t=-250,-33.9&ty=2&r=10&yaw=-1.5708&pitch=-0.06&fov=56" \
  *        --out=../../docs/product/audit/_g-street.jpg --w=1152 --h=720 --wait=12000
  *
  * Tham số QA có sẵn trên trang: t=x,z · ty · r · yaw · pitch · fov · noshadow · sun · hemi · expo.

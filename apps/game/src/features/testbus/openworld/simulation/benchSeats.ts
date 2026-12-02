@@ -27,6 +27,8 @@ export interface BenchSeat {
   top: number;
   /** Optional authored pose for outdoor benches facing a direction other than the bus stop. */
   pose?: { yaw: number; standX: number; standZ: number };
+  /** Parked exhibit using the shared seated camera, with no driving controls. */
+  vehicleName?: string;
 }
 
 /** Every bench seat of the route's stops, in world coordinates. */

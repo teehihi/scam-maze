@@ -4,6 +4,7 @@ import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, residenceDriveFootprints } from
 import { RESIDENCE_TOWERS, TOWER_HALF } from "../../citymap/cityResidencePlan";
 import { VINFAST_BUILDING } from "../../citymap/vinfastShowroomSite";
 import { coreWorldBuildingFootprints } from "../../citymap/coreWorldFootprints";
+import type { NavGraph } from "./saigonRoutePlanner";
 import { SAIGON_ROADS } from "./saigonRoads";
 
 type Polygon = readonly SurfacePoint[];
@@ -27,6 +28,8 @@ const authoredRoadPolys = SAIGON_ROADS.map(({x0,z0,x1,z1,widthM}) => {
 });
 
 export interface SaigonMinimapMap {
+  readonly graph?: NavGraph;
+  readonly frame?: CityRect;
   /** Reuse the same local geometry until moving into a different cells window. */
   neighborhood(x: number, z: number, radiusM: number): Neighborhood;
 }
@@ -36,10 +39,11 @@ export interface SaigonMinimapMap {
  * asphalt polygons, not centerline strokes over buildings, water, or blocked alley ends.
  */
 export function createSaigonMinimapMap(
-  city: Pick<City, "buildings" | "water" | "core" | "apartmentClearance"> | undefined,
+  city: Pick<City, "buildings" | "water" | "core" | "apartmentClearance"> & Partial<Pick<City, "frame">> | undefined,
   surface: Pick<CitySurface, "tiles"> | null,
   authoredBuildings: readonly CityRect[],
   hasVinfastShowroom = false,
+  graph?: NavGraph,
 ): SaigonMinimapMap {
   const tiles = new Map<string, Record<Layer, Polygon[]>>();
   const get = (key: string) => {
@@ -84,6 +88,8 @@ export function createSaigonMinimapMap(
   let lastKey = "";
   let lastView: Neighborhood;
   return {
+    graph,
+    frame: city?.frame,
     neighborhood(x,z,radiusM) {
       const ax=cell(x-radiusM),az=cell(z-radiusM),bx=cell(x+radiusM),bz=cell(z+radiusM);
       const key=`${ax}:${az}:${bx}:${bz}`;

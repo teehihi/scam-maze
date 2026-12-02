@@ -1,4 +1,4 @@
-import { selectMissionHouseSlots, type CityBuildingAssetSlot } from "./cityBuildingAssetPlan";
+import { planLongQ9Backfill, selectMissionHouseSlots, type CityBuildingAssetSlot } from "./cityBuildingAssetPlan";
 import { mountCityBuildingAssets } from "./cityBuildingAssets";
 import { addDistantFacadeLayer, withDistantFacadeData } from "./cityDistantFacades";
 import { buildCityRetailSurfaceGeometry } from "./cityRetailSurfaceGeometry";
@@ -86,6 +86,7 @@ export interface CityLayerOptions {
   onParkPropMounted?: (footprint: CityRect) => void;
   stageAsset?: StageCityAsset;
   missionHouses?: boolean;
+  onRescueHouseMounted?: (bounds: CityRect) => void;
   nativeMissionLots?: readonly { slot: CityBuildingAssetSlot; legacy: readonly [THREE.Group, THREE.Group] }[];
 }
 
@@ -1254,9 +1255,11 @@ const addChunked = (
   addDistanceChunks(streetCube, streetscape.paint, 235, { materials: streetDetailsMaterial });
   addDistanceChunks(streetCube, streetscape.furniture, 115, { materials: streetDetailsMaterial });
 
-  const allHouseSlots = [...buildingSlots, ...nativeLots.map(({slot}) => slot)];
+  const rescueHouse = opts.missionHouses && opts.onRescueHouseMounted
+    ? planLongQ9Backfill(surface,[...propProtection,...city.buildings,...furniturePlacementBounds,...meshData.poleSolids]) : undefined;
+  const allHouseSlots = [...buildingSlots, ...nativeLots.map(({slot}) => slot), ...(rescueHouse ? [rescueHouse] : [])];
   const authoredBuildings = opts.stageAsset && allHouseSlots.length
-    ? mountCityBuildingAssets(root, allHouseSlots, fallbackGroups, opts.stageAsset) : undefined;
+    ? mountCityBuildingAssets(root, allHouseSlots, fallbackGroups, opts.stageAsset, undefined, opts.onRescueHouseMounted) : undefined;
   return {
     root,
     surface,

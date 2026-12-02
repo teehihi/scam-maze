@@ -3,6 +3,7 @@
 // indoor "No Signal" disc the moment the player steps out of Room 6.07 onto Hẻm 462/14.
 import React, { useEffect, useRef } from "react";
 import type { StoryNpcRadarBlip } from "../../testbus/openworld/simulation/storyNpcs";
+import type { SaigonRoute } from "./saigonRoutePlanner";
 import { SAIGON_ROADS } from "./saigonRoads";
 import type { MinimapLayer, SaigonMinimapMap } from "./saigonMinimapMap";
 
@@ -18,6 +19,7 @@ export interface SaigonRadarData {
   district?: string | null;
   /** Immutable street surface and building data for the current world mount. */
   map?: SaigonMinimapMap;
+  navigation?: SaigonRoute | null;
 }
 
 export interface SaigonMinimapProps {
@@ -90,6 +92,8 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
     let raf = 0;
     let previousMap: ReturnType<SaigonMinimapMap["neighborhood"]> | undefined;
     const mapPaths = new Map<MinimapLayer, Path2D>();
+    let routeRef: SaigonRoute|null = null;
+    let routePath: Path2D | undefined;
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
@@ -179,6 +183,27 @@ export const SaigonMinimap: React.FC<SaigonMinimapProps> = ({
           }
         }
 
+      }
+
+      if (cur.navigation?.points.length) {
+        if (routeRef!==cur.navigation || !routePath) {
+          routeRef=cur.navigation;
+          routePath=new Path2D();
+          const [start,...rest]=routeRef.points;
+          routePath.moveTo(start.x,start.z);
+          for (const p of rest) routePath.lineTo(p.x,p.z);
+        }
+        ctx.save();
+        ctx.transform(rx*scale,-fx*scale,rz*scale,-fz*scale,
+          r-(smoothX*rx+smoothZ*rz)*scale,r+(smoothX*fx+smoothZ*fz)*scale);
+        ctx.lineCap="round"; ctx.lineJoin="round";
+        ctx.strokeStyle="#1d2740"; ctx.lineWidth=5.4/scale; ctx.stroke(routePath);
+        ctx.strokeStyle="#71e2ff"; ctx.lineWidth=2.9/scale; ctx.stroke(routePath);
+        ctx.restore();
+        const {x,z}=cur.navigation.destination;
+        const [px,py]=toScreen(x,z);
+        ctx.beginPath(); ctx.arc(px,py,3.4,0,Math.PI*2);
+        ctx.fillStyle="#eefbff"; ctx.fill();
       }
 
       // Keep the former range rings faint and above the mapped surfaces.

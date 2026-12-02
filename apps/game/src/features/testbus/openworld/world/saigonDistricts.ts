@@ -63,7 +63,7 @@ import {
   createRealSaigonShophousePBR,
   createRealTreeBarkPBR,
   createSaigonAsphaltPBR,
-  createSaigonRiverWaterMaterial,
+  createSaigonRiverWaterMaterials,
   SAIGON_SHADER_UNIFORMS,
 } from "./pbrTextures";
 import { buildRealisticPottedPlants, SaigonBotanicalBatch } from "./foliageAndProps";
@@ -279,7 +279,7 @@ export function buildSaigonDistricts(
   // =========================================================================
   const roadMat = createSaigonAsphaltPBR(2, 18);
   const plazaMat = createGranitePlazaPBR(16);
-  const waterMat = createSaigonRiverWaterMaterial();
+  const { reflectingPool: waterMat, landmark: landmarkWaterMat } = createSaigonRiverWaterMaterials();
   const tinRoofMat = createCorrugatedTinPBR("#3c515c", "#6c3f28", 2, 2);
   // District 1 walls use real CC0 plaster / concrete scans with world-space UVs (no more stretched slabs).
   const concrete = createWorldFacadePBR("concrete_wall_007", "#b4b6b0", 3.0, 0.9);
@@ -1310,7 +1310,7 @@ export function buildSaigonDistricts(
   // Concrete riverside embankment promenade wall + stainless railing overlooking Saigon River
   box(chunkLandmark, [LANDMARK81_POS.x, CURB_HEIGHT + 0.1, -400.5], [166, 0.65, 1.2], concrete);
   rod(chunkLandmark, [LANDMARK81_POS.x - 80, CURB_HEIGHT + 1.05, -400.7], [LANDMARK81_POS.x + 80, CURB_HEIGHT + 1.05, -400.7], 0.03, inox);
-  plane(chunkLandmark, [40, -0.32, -442], [560, 82], waterMat, 0, -Math.PI / 2);
+  plane(chunkLandmark, [40, -0.32, -442], [560, 82], landmarkWaterMat, 0, -Math.PI / 2).name = "landmark-river-surface";
 
   // Park trees strictly on grass lawn outside granite deck and towers (ZERO road/tower collisions!)
   const parkTreeCoords: [number, number, boolean][] = [
@@ -2545,6 +2545,7 @@ export function buildSaigonDistricts(
 
       waterMat.uniforms.uNight.value = nightFactor;
       waterMat.uniforms.uRain.value = rainIntensity;
+      landmarkWaterMat.uniforms.uWind.value = windStrength;
       if (sunDir) waterMat.uniforms.uSunDir.value.copy(sunDir);
       riversideWorld.setEnvironment(nightFactor, rainIntensity);
     },

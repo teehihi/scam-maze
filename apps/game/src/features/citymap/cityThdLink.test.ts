@@ -1,4 +1,6 @@
-import { selectMissionHouseSlots } from "./cityBuildingAssetPlan";
+import { planVinfastCurbHoarding } from "./cityDeadEndHoarding";
+import { findSaigonRoute, NAV_PLACES } from "../chapter1/hud/saigonRoutePlanner";
+import { planLongQ9Backfill, selectMissionHouseSlots } from "./cityBuildingAssetPlan";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
@@ -74,6 +76,16 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
     ]);
   });
 
+  it("puts the rescue backdrop behind the working bikes without covering the actual street or buildings",()=>{
+    const lot=planLongQ9Backfill(surface,[...city.buildings,...street.solids,...district.solids]);
+    expect(lot?.addition).toBe(true);
+    expect(lot!.building.z0).toBeGreaterThan(-68.2+8);
+    expect(lot!.building.x0).toBeGreaterThan(86.55);
+    expect(lot!.building.x1).toBeLessThan(95.95);
+    expect(planLongQ9Backfill(surface,[lot!.building])).toBeUndefined();
+    expect(planLongQ9Backfill({onSurface:()=>true},[])).toBeUndefined();
+  });
+
   it("removes only anonymous east-side shells from the new mouth; west and Chapter 1 stay identical",()=>{
     const solids=street.solids.filter(width);
     const removed=original.solids.filter(width).filter(r=>!solids.some(s=>JSON.stringify(r)===JSON.stringify(s)));
@@ -111,6 +123,19 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
       hasAsphalt: surface.onSurface,
       hasSidewalk: (x, z) => surface.onSurface(x, z, "sidewalk"),
     });
+    const curb=planVinfastCurbHoarding(city,surface,graph.edges.values());
+    expect(curb).not.toBeNull();
+    expect(curb!.z0).toBeGreaterThan(-65.4);
+    expect(curb!.z1).toBeLessThan(-64.4);
+    const approach={...graph.edges.values().next().value!,start:{x:120,z:-69},end:{x:120,z:-59}};
+    expect(planVinfastCurbHoarding(city,surface,[approach])).toBeNull();
+    const destination = NAV_PLACES[0].point;
+    const route = findSaigonRoute(graph,{x:-5,z:-60},destination);
+    expect(route?.destination.x).toBeGreaterThan(115);
+    expect(route?.destination.x).toBeLessThan(125);
+    expect(route?.destination.z).toBeLessThan(-65); // stop on the connected 3/2 frontage, not across the continuous curb
+    expect(route?.meters).toBeGreaterThan(100);
+    expect(findSaigonRoute(graph,{x:-5,z:-60},{x:790,z:0})).toBeNull();
     const blockers = [...street.solids,...district.solids].filter(width);
     const result = auditCityUrbanNetwork({
       city, surface, graph, network,
@@ -134,6 +159,18 @@ describe("Trần Hưng Đạo surveyed connector",()=>{
     expect(result.issues.filter(issue => issue.code === "road-building-overlap")).toEqual([]);
     expect(result.issues.filter(issue => issue.severity === "error")).toEqual([]);
   }, 35_000);
+
+  it("opens a continuous southeast sidewalk behind the Pasteur crossing without moving the street",()=>{
+    const corner=city.buildings.filter(b=>b.street==="Lý Thái Tổ"&&b.facing==="w"&&b.x0>0&&b.z0>=118&&b.z1<=127);
+    expect(corner).toHaveLength(2);
+    expect(corner.every(b=>b.x0>=15.6)).toBe(true);
+    for(const z of [118,119,122,126]) {
+      expect(surface.onSurface(14.7,z,"sidewalk")).toBe(true);
+      expect(surface.onSurface(14.7,z)).toBe(false);
+    }
+    expect(surface.onSurface(10,120)).toBe(true);
+    expect(surface.onSurface(17,113)).toBe(true);
+  });
 
   it("keeps the forecourt outside the public sidewalk and records only its fixture solids", () => {
     const publicHalf = THD_LINK_HALF + THD_LINK_WALK;

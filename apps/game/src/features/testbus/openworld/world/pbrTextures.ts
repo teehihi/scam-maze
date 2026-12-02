@@ -447,10 +447,13 @@ export function createRealTreeBarkPBR(repeatX = 1, repeatY = 3): T.MeshStandardM
   });
 }
 
-/** Animated Physically-Inspired Saigon River & Reflecting Pool Water Shader (Gerstner ripples + Sky/Sunset Sync + Fog!) */
-export function createSaigonRiverWaterMaterial(): T.ShaderMaterial {
+/** The Landmark reach uses the pool's layered slope / reflected-sky optics without its tile floor. */
+function createSaigonRiverWaterMaterial(surface: "legacy" | "landmark"): T.ShaderMaterial {
+  const landmark = surface === "landmark";
   return new T.ShaderMaterial({
+    name: landmark ? "landmark-alluvial-water" : "saigon-reflecting-water",
     transparent: false,
+    defines: landmark ? { LANDMARK_RIVER: 1 } : {},
     uniforms: {
       uTime: { value: 0 },
       uNight: { value: 0.9 },
@@ -459,6 +462,7 @@ export function createSaigonRiverWaterMaterial(): T.ShaderMaterial {
       uFogColor: { value: new T.Color(0x1d1a26) },
       uFogDensity: { value: 0.0022 },
       uSkyHorizon: { value: new T.Color(0x262230) },
+      ...(landmark ? { uWind: { value: 0.35 } } : {}),
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -477,6 +481,34 @@ export function createSaigonRiverWaterMaterial(): T.ShaderMaterial {
       varying vec3 vWorldPos;
       varying float vFogDepth;
 
+      #ifdef LANDMARK_RIVER
+      uniform float uWind;
+
+      // Compute each wave's slope directly, rather than sampling a height field
+      // three times per fragment. Suppress near-subpixel waves at grazing angles.
+      float crest(float phase) {
+        return cos(phase) * (1.0 - smoothstep(0.65, 2.35, fwidth(phase)));
+      }
+
+      vec3 landmarkNormal(vec2 p) {
+        const vec2 upstream = vec2(0.962, 0.273);
+        const vec2 across = vec2(-0.273, 0.962);
+        float along = dot(p, upstream);
+        float sideways = dot(p, across);
+        float t = uTime;
+        float packet = 0.79 + 0.21 * sin(0.71 * along + 0.48 * sideways - 0.42 * t);
+        vec2 ripple = upstream * (0.047 * crest(1.55 * along - 1.38 * t)
+                                 + 0.092 * crest(6.45 * along + 1.14 * sideways - 3.58 * t)
+                                 + 0.039 * crest(14.3 * along - 2.08 * sideways - 5.61 * t))
+                    + across * (0.059 * crest(3.21 * sideways - 0.91 * along - 2.15 * t)
+                              + 0.034 * crest(10.81 * sideways + 2.37 * along - 4.53 * t));
+        float wind = mix(0.72, 1.23, clamp(uWind, 0.0, 1.0));
+        ripple *= packet * wind;
+        ripple += uRain * 0.027 * vec2(crest(19.1 * along + 13.32 * sideways - 9.2 * t),
+                                      crest(-8.7 * along + 21.6 * sideways + 8.63 * t));
+        return normalize(vec3(ripple.x, 1.0, ripple.y));
+      }
+      #else
       float waveHeight(vec2 p, float t) {
         float w = sin(p.x * 0.45 + t * 1.45) * 0.35;
         w += sin(p.y * 0.62 - t * 1.15 + p.x * 0.25) * 0.28;
@@ -485,47 +517,91 @@ export function createSaigonRiverWaterMaterial(): T.ShaderMaterial {
         float r = sin(length(fract(p * 0.85) - 0.5) * 28.0 - t * 9.5) * exp(-length(fract(p * 0.85) - 0.5) * 5.0);
         return w + r * uRain * 0.22;
       }
+      #endif
 
       void main() {
         vec2 p = vWorldPos.xz;
+        #ifdef LANDMARK_RIVER
+        vec3 N = landmarkNormal(p);
+        #else
         float e = 0.09;
         float h = waveHeight(p, uTime);
         float hx = waveHeight(p + vec2(e, 0.0), uTime);
         float hz = waveHeight(p + vec2(0.0, e), uTime);
         vec3 N = normalize(vec3((h - hx) * 1.15, 1.0, (h - hz) * 1.15));
+        #endif
         vec3 V = normalize(cameraPosition - vWorldPos);
 
+        #ifdef LANDMARK_RIVER
+        float facing = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = 0.0204 + 0.9796 * pow(1.0 - facing, 5.0);
+        vec3 ray = reflect(-V, N);
+        float altitude = smoothstep(-0.035, 0.84, ray.y);
+        // Sediment scatters light near the surface; nothing on the riverbed is visible.
+        vec3 deepDay = vec3(0.069, 0.074, 0.046);
+        vec3 deepNight = vec3(0.008, 0.014, 0.016);
+        float sediment = 0.93 + 0.07 * sin(p.x * 0.043 + p.y * 0.074 + N.x * 1.3);
+        vec3 baseCol = mix(deepDay * sediment * (1.0 - 0.17 * uRain), deepNight, uNight);
+        vec3 horizon = mix(vec3(0.255, 0.33, 0.38), uSkyHorizon, 0.52);
+        vec3 zenith = vec3(0.077, 0.168, 0.269);
+        vec3 clearSky = mix(horizon, zenith, altitude);
+        vec3 rainSky = mix(vec3(0.21, 0.25, 0.26), vec3(0.12, 0.16, 0.18), altitude);
+        vec3 nightSky = mix(vec3(0.046, 0.073, 0.1), vec3(0.011, 0.022, 0.046), altitude);
+        vec3 reflCol = mix(mix(clearSky, rainSky, clamp(uRain, 0.0, 1.0)), nightSky, uNight);
+        #else
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
         vec3 deepDay = vec3(0.11, 0.20, 0.19); // authentic alluvial Saigon River jade-brown tint
         vec3 deepNight = vec3(0.024, 0.038, 0.068);
 
         vec3 baseCol = mix(deepDay, deepNight, uNight);
         vec3 reflCol = mix(uSkyHorizon * 1.05, vec3(0.11, 0.15, 0.24), uNight * 0.42);
+        #endif
 
         // Authentic shimmering vertical Thủ Thiêm & Ba Son Bridge city-light reflection columns dancing on river ripples!
         float shimmerWave = sin(p.y * 1.45 + uTime * 2.8 + N.x * 16.0) * 0.5 + 0.5;
         float fineGlint = pow(max(0.0, sin(p.y * 3.8 - uTime * 4.2 + N.z * 22.0) * 0.5 + 0.5), 3.0);
-        float colMask =
-          exp(-pow((p.x + 82.0) / 14.0, 2.0)) +
-          exp(-pow((p.x + 36.0) / 16.0, 2.0)) +
-          exp(-pow((p.x - 10.0) / 18.0, 2.0)) +
-          exp(-pow((p.x - 56.0) / 15.0, 2.0)) +
-          exp(-pow((p.x - 104.0) / 16.0, 2.0)) +
-          exp(-pow((p.x - 148.0) / 12.0, 2.0)) * 1.25;
+        vec3 cols0 = vec3(p.x + 82.0, p.x + 36.0, p.x - 10.0) / vec3(14.0, 16.0, 18.0);
+        vec3 cols1 = vec3(p.x - 56.0, p.x - 104.0, p.x - 148.0) / vec3(15.0, 16.0, 12.0);
+        float colMask = dot(exp(-cols0 * cols0), vec3(1.0)) + dot(exp(-cols1 * cols1), vec3(1.0, 1.0, 1.25));
         vec3 cityGlow = mix(vec3(1.0, 0.72, 0.36), vec3(0.42, 0.78, 1.0), smoothstep(-0.2, 0.7, sin(p.x * 0.075)));
         float reflRibbon = clamp(colMask, 0.0, 1.3) * (0.35 + 0.65 * shimmerWave + 0.85 * fineGlint) * uNight;
+        #ifdef LANDMARK_RIVER
+        reflCol += cityGlow * reflRibbon * (0.055 + fresnel * 0.105);
+        #else
         reflCol += cityGlow * reflRibbon * (0.48 + fresnel * 0.85);
+        #endif
 
         vec3 L = normalize(uSunDir);
         vec3 H = normalize(L + V);
+        #ifdef LANDMARK_RIVER
+        float normalPixelSpan = min(0.19, fwidth(N.x) + fwidth(N.z));
+        float gloss = mix(125.0, 48.0, max(clamp(uRain, 0.0, 1.0), normalPixelSpan * 5.0));
+        float spec = pow(max(dot(N, H), 0.0), gloss)
+          * smoothstep(0.0, 0.17, L.y) * (1.0 - uNight) * (1.0 - 0.66 * uRain) * 0.83;
+        vec3 specCol = mix(vec3(1.0, 0.68, 0.37), vec3(1.0, 0.93, 0.78), smoothstep(0.0, 0.46, L.y));
+        vec3 col = mix(baseCol, reflCol, fresnel) + specCol * spec;
+        #else
         float spec = pow(max(dot(N, H), 0.0), 140.0) * (1.0 - uNight * 0.45) * 2.4;
         vec3 specCol = mix(vec3(1.0, 0.94, 0.80), vec3(0.80, 0.88, 1.0), uNight);
 
         vec3 col = mix(baseCol, reflCol, clamp(0.24 + fresnel * 0.76, 0.0, 1.0)) + specCol * spec;
+        #endif
         float fogFactor = 1.0 - exp(-pow(vFogDepth * (uFogDensity * 0.72), 2.0));
         col = mix(col, uFogColor, clamp(fogFactor, 0.0, 0.88));
         gl_FragColor = vec4(col, 1.0);
+        #ifdef LANDMARK_RIVER
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #endif
       }
     `,
   });
+}
+
+/** Keep time, sky and weather shared without copying uniform values every frame. */
+export function createSaigonRiverWaterMaterials() {
+  const reflectingPool = createSaigonRiverWaterMaterial("legacy");
+  const landmark = createSaigonRiverWaterMaterial("landmark");
+  Object.assign(landmark.uniforms, reflectingPool.uniforms);
+  return { reflectingPool, landmark };
 }

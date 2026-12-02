@@ -142,7 +142,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     ...(world.street?.solids ?? []),
     ...(world.districts?.solids ?? []),
   ].filter(({x0,x1,z0,z1}) => x1-x0 >= 3.5 && z1-z0 >= 3.5);
-  radarMap = createSaigonMinimapMap(undefined, null, authoredRadarBuildings);
+  radarMap = createSaigonMinimapMap(undefined, null, authoredRadarBuildings, false, world.traffic.graph);
   if (hooks.transitHost) {
     const transitHost = hooks.transitHost;
     // Read the seat selected by the existing boarding controller without changing TestBus.
@@ -288,7 +288,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           ...(room.quality === "low" ? { lowPoolDetail: true } : {}),
           ...(feet ? { resumePosition: { x: feet[0], z: feet[2], ...(feet[1] > 12 ? { y: feet[1] + 1.62 } : {}) } } : {}),
         });
-        if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady);
+        if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady,world.traffic.graph);
       }
       catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
       finally { settleWindow(); }

@@ -30,6 +30,7 @@ export type CityBuildingAssetSlot = {
   maxHeight: number;
   yaw: number;
   baseY?: number;
+  addition?: boolean;
 };
 
 const YAW = { e: Math.PI / 2, w: -Math.PI / 2, n: Math.PI, s: 0 };
@@ -68,4 +69,26 @@ export function planNativeMarketHouse(z: number, side: number, footprint: CityRe
     kind: "house", on: "street", street: "Lý Thái Tổ · Bus 06", facing: "w", heightM: height, floors: Math.round(height / 3.3) };
   return { asset: "saigon-loggia", building, width: footprint.z1-footprint.z0, depth: footprint.x1-footprint.x0,
     maxHeight: height, yaw: -Math.PI/2, baseY: .15 };
+}
+
+// Behind both rescue bikes, between the existing Phở 24 and GS36 towers.
+// The entire board is more than eight metres inland from the work spot.
+export const LONG_Q9_BACKFILL = { x0:87.25, x1:92.65, z0:-59.2, z1:-50.1 } as const;
+export function planLongQ9Backfill(
+  surface: Pick<CitySurface,"onSurface">,
+  blockers: readonly CityRect[],
+): CityBuildingAssetSlot | undefined {
+  const rect = LONG_Q9_BACKFILL;
+  // Regular spacing includes both edges; reject rather than pinch a path
+  // if later urban changes introduce road, pavement, or another footprint.
+  if (blockers.some(r => overlaps(rect,r))) return;
+  const xs = Math.ceil((rect.x1-rect.x0)*2), zs = Math.ceil((rect.z1-rect.z0)*2);
+  for (let i=0;i<=xs;i++) for (let j=0;j<=zs;j++) {
+    const x = rect.x0 + (rect.x1-rect.x0)*i/xs, z = rect.z0 + (rect.z1-rect.z0)*j/zs;
+    if (surface.onSurface(x,z) || surface.onSurface(x,z,"sidewalk")) return;
+  }
+  const building: CityBuilding = { ...rect, id: "long-q9-rescue-backdrop", district: "native-d32-frontage",
+    kind:"house", on:"street", street:"Đường 3/2", facing:"n", heightM:12, floors:3 };
+  return { asset:"saigon-loggia", building, width:rect.x1-rect.x0, depth:rect.z1-rect.z0,
+    maxHeight:building.heightM, yaw:Math.PI, addition:true };
 }
