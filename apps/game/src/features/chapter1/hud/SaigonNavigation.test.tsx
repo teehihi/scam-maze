@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyLocale } from "../../../i18n";
 import { SaigonNavigation, useSaigonNavigation } from "./SaigonNavigation";
 import type { SaigonRadarData } from "./SaigonMinimap";
@@ -19,8 +19,10 @@ function StreetMap() {
     {nav.route&&<output data-testid="active-route">{Math.round(nav.route.meters)}</output>}</>;
 }
 
-beforeEach(()=>applyLocale("vi"));
-afterEach(()=>applyLocale("en"));
+const motion=vi.hoisted(()=>({reduced:true}));
+vi.mock("../../../components/ui/useReducedMotion",()=>({useReducedMotion:()=>motion.reduced}));
+beforeEach(()=>{motion.reduced=true;applyLocale("vi");});
+afterEach(()=>{vi.restoreAllMocks();applyLocale("en");});
 
 describe("Saigon map waypoint",()=>{
   it("opens with M, marks the named destination, keeps the route when closed, and clears it",()=>{
@@ -89,6 +91,47 @@ describe("Saigon map waypoint",()=>{
     expect(Number(slider.value)).toBeGreaterThan(4);
     fireEvent.wheel(svg,{deltaY:200});
     expect(Number(slider.value)).toBeLessThan(4);
+  });
+
+  it("eases bursts of trackpad input without losing wheel deltas or moving the cursor anchor",()=>{
+    motion.reduced=false;
+    let nextFrame:FrameRequestCallback|undefined;
+    const request=vi.spyOn(window,"requestAnimationFrame").mockImplementation(callback=>{nextFrame=callback;return 1;});
+    const cancel=vi.spyOn(window,"cancelAnimationFrame").mockImplementation(()=>{nextFrame=undefined;});
+    vi.spyOn(performance,"now").mockReturnValue(1000);
+    render(<StreetMap/>);
+    fireEvent.keyDown(window,{code:"KeyM"});
+    const svg=screen.getByLabelText(/Đường phố, vị trí người chơi/);
+    const box=()=>svg.getAttribute("viewBox")!.split(" ").map(Number);
+    const [x,z,w,h]=box();
+    const rx=.33,rz=.65;
+    const cursor={x:x+rx*w,z:z+rz*h};
+    vi.stubGlobal("DOMPoint",class {matrixTransform(){return {x:cursor.x,y:cursor.z};}});
+    try {
+      Object.defineProperty(svg,"getScreenCTM",{value:()=>({inverse:()=>({})})});
+      fireEvent.wheel(svg,{deltaY:-50});
+      fireEvent.wheel(svg,{deltaY:-50});
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(box()[2]).toEqual(w);
+      const tick=(time:number)=>act(()=>{const callback=nextFrame;nextFrame=undefined;callback!(time);});
+      tick(1040);
+      const [xMid,zMid,wMid,hMid]=box();
+      expect(wMid).toBeLessThan(w);
+      expect(wMid).toBeGreaterThan(w*Math.exp(-.25));
+      expect(xMid+wMid*rx).toBeCloseTo(cursor.x);
+      expect(zMid+hMid*rz).toBeCloseTo(cursor.z);
+      tick(1150);
+      const [xEnd,zEnd,wEnd,hEnd]=box();
+      expect(wEnd).toBeCloseTo(w*Math.exp(-.25));
+      expect(xEnd+wEnd*rx).toBeCloseTo(cursor.x);
+      expect(zEnd+hEnd*rz).toBeCloseTo(cursor.z);
+      fireEvent.wheel(svg,{deltaY:50});
+      fireEvent.keyDown(window,{code:"Escape"});
+      expect(cancel).toHaveBeenCalled();
+      expect(nextFrame).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not route against a one-way road or bridge disconnected roads",()=>{
