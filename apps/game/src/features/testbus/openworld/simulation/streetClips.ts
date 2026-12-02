@@ -26,6 +26,24 @@ export interface StreetClips {
   walkSpeedAt(height: number): number;
 }
 
+/** Open up Cô Ba's borrowed idle to clear the wider blouse, without altering other clips. */
+export function widenCobaMarketIdle(key: string, clip?: T.AnimationClip): T.AnimationClip | undefined {
+  if (!clip || key.split("/").at(-1) !== "npc-coba-market.optimized.glb") return clip;
+  const adjusted = clip.clone();
+  const z = new T.Vector3(0, 0, 1);
+  const q = new T.Quaternion();
+  const offset = new T.Quaternion();
+  for (const track of adjusted.tracks) {
+    const degrees = track.name === "upperarm_l.quaternion" ? 8 : track.name === "upperarm_r.quaternion" ? -11 : 0;
+    if (!degrees) continue;
+    offset.setFromAxisAngle(z, T.MathUtils.degToRad(degrees));
+    for (let i = 0; i < track.values.length; i += 4) {
+      q.fromArray(track.values, i).premultiply(offset).normalize().toArray(track.values, i);
+    }
+  }
+  return adjusted;
+}
+
 function loadSource() {
   source ??= loader
     .loadAsync(SOURCE)
@@ -65,7 +83,7 @@ export function streetClips(key: string, rest: T.Object3D, own: T.AnimationClip[
         return undefined;
       }
     };
-    return { walk: ownWalk ?? make("walk"), idle: ownIdle ?? make("idle"), jog: ownJog ?? make("jog"), talk, walkSpeedAt: fixed };
+    return { walk: ownWalk ?? make("walk"), idle: ownIdle ?? widenCobaMarketIdle(key, make("idle")), jog: ownJog ?? make("jog"), talk, walkSpeedAt: fixed };
   })();
   cache.set(key, p);
   return p;

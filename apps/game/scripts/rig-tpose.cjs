@@ -44,6 +44,14 @@ const MODELS = {
     hip: [0.058, 0.555, -0.005], knee: [0.061, 0.33, -0.018], ankle: [0.065, 0.10, -0.04], ball: [0.065, 0.03, 0.035], toeTip: [0.065, 0.02, 0.075],
     r: { torsoLow: 0.10, torso: 0.09, neck: 0.04, head: 0.085, clavicle: 0.035, upperarm: 0.032, lowerarm: 0.027, hand: 0.026, thigh: 0.058, calf: 0.042, foot: 0.04, ball: 0.035 },
   },
+  // Replacement market scan, measured in its joined standing pose.
+  cobaMarket: {
+    H: 1.1395,
+    pelvis: [0, 0.56, 0], spine_01: [0, 0.63, 0], spine_02: [0, 0.73, 0], spine_03: [0, 0.82, 0], neck_01: [0, 0.94, -0.003], head: [0, 1.0, 0.005], headTop: [0, 1.1395, 0],
+    clavicle: [0.025, 0.875, 0], shoulder: [0.105, 0.888, 0.005], elbow: [0.255, 0.881, 0.014], wrist: [0.405, 0.875, 0.022], handTip: [0.498, 0.867, 0.024],
+    hip: [0.080, 0.552, 0], knee: [0.104, 0.326, -0.005], ankle: [0.116, 0.09, -0.020], ball: [0.119, 0.027, 0.059], toeTip: [0.120, 0.016, 0.114],
+    r: { torsoLow: 0.115, torso: 0.108, neck: 0.04, head: 0.085, clavicle: 0.035, upperarm: 0.034, lowerarm: 0.028, hand: 0.026, thigh: 0.067, calf: 0.052, foot: 0.050, ball: 0.04 },
+  },
   driver: {
     H: 1.16,
     pelvis: [0, 0.56, 0], spine_01: [0, 0.63, 0], spine_02: [0, 0.72, 0], spine_03: [0, 0.80, 0], neck_01: [0, 0.93, -0.005], head: [0, 0.985, 0.005], headTop: [0, 1.16, 0.01],
