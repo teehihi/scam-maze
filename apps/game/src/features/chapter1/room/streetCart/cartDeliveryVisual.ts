@@ -145,6 +145,11 @@ export function createCartDeliveryVisual(
       const fitAngle = actor.rotation.y + gripAngle;
       palm.x -= Math.cos(fitAngle) * seatDepth;
       palm.z += Math.sin(fitAngle) * seatDepth;
+      // Keep the approved grip depth, and nudge the cup toward the torso along
+      // the perpendicular horizontal axis.
+      const torsoInset = .015;
+      palm.x += Math.sin(fitAngle) * torsoInset;
+      palm.z += Math.cos(fitAngle) * torsoInset;
       vendor.closeFingersAroundCup(palm, current.cup.wallProfile, current.cup.height);
     }
     // The same cup is drawn throughout. It hands off from the vendor’s palm to a left-handed
