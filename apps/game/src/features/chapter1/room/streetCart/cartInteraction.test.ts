@@ -21,12 +21,24 @@ function play() {
       return applied.accepted;
     },
   });
+  expect(cart.view(counter)).toMatchObject({ bank: false, canScan: false });
+  expect(cart.view({ ...counter, near: false }).bank).toBe(false);
+  expect(cart.onScan(counter)).toBe(false);
   expect(cart.interact(counter)).toBe(true);
   expect(cart.view(counter).turn).toBe("order");
-  cart.choose();
+  cart.choose("order");
+  expect(cart.view(counter).turn).toBe("order");
+  cart.choose("order", "black");
+  expect(cart.view(counter).drink).toBe("black");
   expect(cart.view(counter).turn).toBe("serve");
-  cart.choose();
-  expect(cart.view(counter).canScan).toBe(true);
+  cart.choose("order");
+  expect(cart.view(counter).turn).toBe("serve");
+  expect(cart.onScan(counter)).toBe(false);
+  cart.choose("serve");
+  cart.close();
+  expect(cart.view(counter).turn).toBe("serve");
+  cart.finishHandoff();
+  expect(cart.view(counter)).toMatchObject({ bank: true, canScan: true });
   return { cart, state: () => state, startingCash: state.resources.cash };
 }
 

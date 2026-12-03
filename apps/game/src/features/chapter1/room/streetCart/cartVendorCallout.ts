@@ -1,8 +1,8 @@
 import { CART_SITE, CART_VENDOR } from "./cartInteraction";
 
 export const CART_VENDOR_INVITATION = {
-  vi: "Cà phê không em? Ghé làm một ly nè!",
-  en: "Coffee? Come grab a cup!",
+  vi: "Cà phê hong anh ơi..? Ghé em làm một ly nè!",
+  en: "Hey, Coffee? Come grab a cup!",
 } as const;
 
 interface CalloutInput {

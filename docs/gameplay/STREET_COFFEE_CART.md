@@ -7,12 +7,16 @@ This is an optional encounter in the real Chapter 1 street (New Game/Continue),
 not a menu route, a quiz card, or a change to the bus or main story.
 
 1. The vendor calls to Alex once as he passes on the sidewalk. Turn toward the
-   counter and press **E** to order iced condensed-milk coffee.
+   counter and press **E** to choose iced milk coffee, iced black coffee, or bạc xỉu.
+   All three cost 15,000₫; choose with the arrow keys and Enter, 1–3, or a click.
+   The vendor walks around the end of the cart, hands Alex the selected cup,
+   and Alex takes it in his left hand and lowers it before payment is available.
    Open the carried phone with **P**, choose **Bank**, then **Scan QR** at the cart.
    The camera frame uses the actual street view. Walk with **WASD**, and drag or
    use the arrows to aim. Hold the printed plaque near the center to scan;
    **Esc** closes only the camera; **P** stows the whole phone. There is no permission prompt or real camera.
-2. Read the recipient information before deciding. The app does not announce
+2. Read the recipient information before deciding. In the mismatch dialogue
+   the vendor walks to the customer side of the cart and looks down at the placard. The app does not announce
    that the recipient and sign disagree.
 3. Put the phone away and press **E** to ask the vendor before transferring.
    Paying the vendor in cash costs 15,000 ₫ from Alex's in-game wallet.
@@ -35,22 +39,26 @@ any actual contribution feature is separate.
 
 ## Assets and local art preview
 
+- The owner-supplied Phin Nhỏ fascia artwork streams separately as a transparent WebP.
+  It does not gate the encounter or replace any existing image.
 - Main runtime cart: `apps/game/public/assets/saigon/encounters/coffee-cart-c2g.glb`,
   the project owner's supplied Coffee Food Cart by AssetFactory, optimized for runtime.
   The project owner confirmed permission for public distribution of this runtime asset.
   The original SCAMMAZE model `coffee-cart.glb` remains a fallback if the main file
   fails to load. Both are scaled to about 2.2 m tall at x=3.75, z=-135.25,
   on the unmodified sidewalk. Assets start loading within 64 metres outdoors.
-- The visible placard and in-game scan results are scripted demo labels; the PNG’s encoded payload is
-  `SCAMMAZE DEMO - KHONG CHUYEN TIEN` (not a URI or a banking payload).
-  To check the rendered sign with an external scanner, stand about a metre
-  in front of the cart and face the sign straight on. Use a reader that
-  displays plain-text QR results; this code does not open a payment app.
+- The in-game scanner uses the camera’s position and aim to trigger a scripted
+  result. It does not decode the PNG, open any bank app, or transfer real money.
+  The existing `coffee-cart-qr.png` asset and runtime reference are unchanged.
 - The localhost-only override at `apps/game/.private-assets/coffee-cart.local.glb`
   with `?cartAsset=local` remains available when testing a different model.
   The normal build does not require this file or URL parameter.
 - The vendor is the character extracted from Franky Monyatsi’s CC BY 4.0
   source; it is a static pose pending a rig. See [credits](../../apps/game/public/assets/saigon/encounters/COFFEE_CART_CREDITS.md).
-- No drink inventory/handheld cup or audio recordings are added in this slice.
-  Drink props and voice are follow-ups once supplied. English and Vietnamese
-  captions use the authored encounter directly.
+- The three owner-supplied cup GLBs are derived from `lycf2.glb`, `lycfstb.glb`,
+  and `lycfstb2.glb` with Meshopt, WebP maps up to 256 px and mesh simplification.
+  They stream only in the cart area; missing cups have a low-poly fallback.
+  The first-person hand reuses the game's arms model. Alex is text-only.
+  All eight vendor cues have the owner’s separate Vietnamese and English recordings.
+  The mono MP3 derivatives under `public/audio/chapter1/phin-nho` are fetched
+  only as needed; they share the regular street voice channel and sound settings.

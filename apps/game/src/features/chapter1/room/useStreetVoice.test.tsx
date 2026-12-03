@@ -116,3 +116,43 @@ describe("street voice", () => {
     expect(created).toEqual([]);
   });
 });
+
+describe("Phin Nhỏ vendor voice", () => {
+  it.each(["vi", "en"] as const)("plays the eight %s vendor clips once each, without Alex", async (locale) => {
+    setup();
+    const cues = ["callout", "order", "serve", "question", "call-back", "check-payment", "cash-safe", "cash-twice"] as const;
+    type Cue = (typeof cues)[number];
+    const view = renderHook(({ cue }: { cue: Cue }) =>
+      useStreetVoice(dialogue("alex.must-remain-silent"), null, locale, { soundEnabled: true, englishFallback: false }, cue),
+      { initialProps: { cue: "callout" } as { cue: Cue } });
+    for (let i = 0; i < cues.length; i++) {
+      view.rerender({ cue: cues[i] });
+      await ready(i);
+      expect(lineVoiceKey()).toBe(`street-cart:${cues[i]}`);
+      view.rerender({ cue: cues[i] });
+      expect(created).toHaveLength(i + 1);
+    }
+    expect(created.map(({ src }) => src)).toEqual([
+      "vendor_callout", "vendor_menu", "vendor_serve", "vendor_mismatch", "vendor_callback",
+      "vendor_receipt", "vendor_cash_safe", "vendor_cash_twice",
+    ].map((name) => `/audio/chapter1/phin-nho/${locale}/${name}.mp3`));
+  });
+
+  it("does not play a delayed recording after the vendor subtitle closes", async () => {
+    setup();
+    const view = renderHook(() => useStreetVoice(null, null, "vi", undefined, "callout"));
+    await flush();
+    const play = vi.spyOn(created[0], "play");
+    view.unmount();
+    await ready(0);
+    expect(play).not.toHaveBeenCalled();
+    expect(lineVoiceKey()).toBeNull();
+  });
+
+  it("keeps the vendor silent with sound off", async () => {
+    setup();
+    renderHook(() => useStreetVoice(null, null, "en", { soundEnabled: false, englishFallback: false }, "serve"));
+    await flush();
+    expect(created).toHaveLength(0);
+  });
+});
