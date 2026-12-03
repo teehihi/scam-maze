@@ -4,7 +4,7 @@ export const CART_PRICE = 15_000;
 export const CART_RECEIPT = {
   payer: "ALEX NGUYEN",
   recipient: "LE QUOC KHANH",
-  account: "0000009217",
+  account: "1030259217",
   bank: "VCB",
 } as const;
 export const CART_LEDGER_ID = "saigon-coffee-cart";

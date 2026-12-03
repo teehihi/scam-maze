@@ -51,7 +51,7 @@ export function mountStreetCart(world: OpenWorldEngine) {
       : loadBundledCart();
     const bundle = await Promise.allSettled([
       cartAsset,
-      new T.TextureLoader().loadAsync(BASE + "coffee-cart-qr-demo.png"),
+      new T.TextureLoader().loadAsync(BASE + "coffee-cart-qr.png"),
       loader.loadAsync(BASE + "coffee-cart-vendor.glb"),
     ] as const);
     const [cart, sign, vendor] = bundle;
