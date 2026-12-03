@@ -93,6 +93,8 @@ export interface PhoneOverlayProps {
   /** How long a call to a contact rings, in milliseconds. Tests use a short time. */
   callRingMs?: number;
   callSettings?: DeviceCallSettings;
+  /** Whether a contact call is ringing or connected, distinct from the ended call screen. */
+  onCallActiveChange?: (active: boolean) => void;
   /** Turns on the phone's Mail, Bank, Files and Browser (they share the laptop's apps and the game state). */
   mobile?: PhoneMobileFacts;
   /** Temporary in-world cart purchase. No real payment capabilities. */
@@ -148,6 +150,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   startLocked,
   callRingMs,
   callSettings,
+  onCallActiveChange,
   mobile,
   cartBank,
   browserState,
@@ -322,6 +325,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
         answeredCallId={answeredCallId}
         dialogueHost={replyHost}
         onCallScreenChange={setCallScreenOpen}
+        onCallActiveChange={onCallActiveChange}
         callSettings={callSettings}
       />
     );

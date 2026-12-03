@@ -1,32 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { waitForLoadingPaint } from "../../game/loading/loadingTaskBoundary";
 
-export const NEW_GAME_DISCLAIMER_MIN_MS = 30_000;
+export const NEW_GAME_DISCLAIMER_MIN_MS = 15_000;
 
 export function NewGameDisclaimer({
-  onContinue,
+  onRead,
   onCancel,
 }: {
-  onContinue: () => void;
+  onRead: () => void;
   onCancel?: () => void;
 }) {
   const { t } = useTranslation(["loading", "common"]);
-  const [canContinue, setCanContinue] = useState(false);
-  const [accepted, setAccepted] = useState(false);
   // Count reading time only after the notice has had a chance to paint. The
   // caller still owns the independent first-frame gate.
   useEffect(() => {
     const scope = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     void waitForLoadingPaint(scope.signal).then(() => {
-      if (!scope.signal.aborted) timer = setTimeout(() => setCanContinue(true), NEW_GAME_DISCLAIMER_MIN_MS);
+      if (!scope.signal.aborted) timer = setTimeout(onRead, NEW_GAME_DISCLAIMER_MIN_MS);
     });
     return () => {
       scope.abort();
       clearTimeout(timer);
     };
-  }, []);
+  }, [onRead]);
   useEffect(() => {
     if (!onCancel) return;
     const onKey = (event: KeyboardEvent) => {
@@ -57,16 +55,6 @@ export function NewGameDisclaimer({
         <div className="mt-6 space-y-2 border-t border-[#9074d5]/35 pt-4 text-sm leading-relaxed text-[#e4d8ff] sm:text-base">
           <p><em>{t("loading:newGameDisclaimer.storyTagline")}</em></p>
           <p><em>{t("loading:newGameDisclaimer.restartTagline")}</em></p>
-        </div>
-        <div className="mt-7 flex flex-col items-center gap-2">
-          <button type="button" disabled={!canContinue || accepted}
-            onClick={() => { setAccepted(true); onContinue(); }}
-            className="rounded border border-[#9074d5] px-6 py-2.5 font-semibold text-[#e4d8ff] hover:bg-[#9074d5]/20 focus-visible:outline focus-visible:outline-[#c9bbf7] disabled:cursor-default disabled:border-[#9074d5]/40 disabled:text-stone-400">
-            {accepted ? t("loading:newGameDisclaimer.preparing") : t("common:actions.continue")}
-          </button>
-          {!canContinue && <p className="text-xs text-stone-400">
-            {t("loading:newGameDisclaimer.readingTime", { seconds: NEW_GAME_DISCLAIMER_MIN_MS / 1000 })}
-          </p>}
         </div>
       </div>
       {onCancel && (

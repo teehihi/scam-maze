@@ -136,6 +136,7 @@ import { RoomCareNotice } from "./RoomCareNotice";
 import { roomCareKey, selectRoomCare } from "./roomCare";
 import { RoomEndingLayer } from "./RoomEndingLayer";
 import { RoomPhoneModelLayer, detectPhoneModelSupport } from "./RoomPhoneModelLayer";
+import { CartReceiptPhoneScreen } from "./streetCart/CartReceiptPhoneScreen";
 import type { RoomStoryBridge } from "./roomStoryBridge";
 import { useNarrationPlayback, type NarrationSequence } from "./useNarrationPlayback";
 
@@ -236,6 +237,7 @@ export interface RoomChapterLayerProps {
   streetMapState?: readonly [boolean, React.Dispatch<React.SetStateAction<boolean>>];
   outsideDog?: DogEncounterHud | null;
   cartTalking?: boolean;
+  cartReceipt?: boolean;
   cartScannerActive?: boolean;
   onCloseCartScanner?: () => void;
   cartBank?: { scanned: boolean; paid: boolean; onOpenScanner: () => void; onTransfer: () => boolean };
@@ -401,6 +403,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   cartScannerActive = false,
   onCloseCartScanner,
   cartTalking = false,
+  cartReceipt = false,
   hideHud = false,
   onStoryContext,
 }) => {
@@ -489,6 +492,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
   // --- 3D phone model (task 10.4): one sink shared by the model layer and the call screen.
   const [ownPhoneSink] = useState(createPhoneScreenSink);
+  const [receiptSink] = useState(createPhoneScreenSink);
   const callSink = phoneScreenSink ?? ownPhoneSink;
   const [detectedModelSupport] = useState(() => (modelAllowedProp === undefined ? detectPhoneModelSupport() : false));
   const [modelFailed, setModelFailed] = useState(false);
@@ -558,6 +562,13 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   // A line of a chat or a phone call (a clip or the computer voice) is the one voice at that moment:
   // Alex's story voice waits for it and continues after it. A game hold pauses the line as well.
   const lineVoiceActive = useLineVoiceActive();
+  const [deviceCallActive, setDeviceCallActive] = useState(false);
+  const deviceCallActiveRef = useRef(false);
+  const handleDeviceCallActive = useCallback((active: boolean) => {
+    deviceCallActiveRef.current = active;
+    setDeviceCallActive(active);
+  }, []);
+  const isDeviceCallActive = useCallback(() => deviceCallActiveRef.current, []);
   useEffect(() => {
     setLineVoiceHeld(clockPaused);
     return () => setLineVoiceHeld(false);
@@ -572,14 +583,15 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     introVisible: introOpen && engineReady,
     // A street conversation (Mission 02: the driver, Cô Ba) is the scene: Alex's inner voice waits
     // until it closes, so a line reached by a reply follows the conversation instead of cutting in.
-    callOpen: callOpen || lineVoiceActive || hideHud,
+    callOpen: callOpen || deviceCallActive || lineVoiceActive || hideHud,
+    isDeviceCallActive,
     viewing: deviceView,
   });
   // One foreground decision for all voice paths: changing speakers must not restore the mix
   // between an authored call and the player's reply. An inaudible caption alone does not duck.
   const [endingVoiceAudible, setEndingVoiceAudible] = useState(false);
   const duckWorld = settings.soundEnabled && !clockPaused && (
-    (callOpen && (settings.sfxVolume > 0 || settings.voiceVolume > 0)) ||
+    ((callOpen || deviceCallActive) && (settings.sfxVolume > 0 || settings.voiceVolume > 0)) ||
     narration.snapshot.audible || alexVoice.audible || lineVoiceActive || endingVoiceAudible
   );
   useEffect(() => {
@@ -1615,6 +1627,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             onClose={closePhone}
             callSettings={{ soundEnabled: settings.soundEnabled && settings.voiceVolume > 0,
               subtitlesEnabled: settings.subtitlesEnabled, englishVoiceFallback: settings.englishVoiceFallback, paused: clockPaused }}
+            onCallActiveChange={handleDeviceCallActive}
             held={phoneCarried ? { screenSink: callSink, mode: modelAllowed ? "model" : "fallback", besideLaptop: laptopOpen } : undefined}
             incomingCall={incomingRinging && incomingCaller ? { caller: incomingCaller, onAccept: incoming.answer, onDecline: declineIncoming } : undefined}
           />
@@ -1658,6 +1671,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const showDogTask = outdoors && !clockPaused && Boolean(outsideDog?.marker || outsideDog?.result);
   const hudVisible = !introOpen && status === "playing" && !hideHud && (!laptopOpen || taskMode);
   const phoneUp = phoneCarried && isOpen(overlays, "phone");
+  const receiptUp = cartReceipt && outdoors && !clockPaused && !callOpen && !cartScannerActive && !phoneUp;
   // Unread on the phone: messages and mail that track unread (the chip's badge).
   const phoneUnread = phoneCarried ? phoneDevice.unread.messages + phoneDevice.unread.mail : 0;
   // A call takes the phone: the held phone gives way to the call screen.
@@ -1776,6 +1790,22 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           <RadioPicker station={radio.selection} saved={radio.saved} muted={backgroundMusicVolume === 0}
             onSelect={radio.select} onConfirm={radio.commit} onCancel={radio.cancel} />
         )}
+        {/* Keep the same wallet mounted as the cart dialogue takes over so
+            both debits use the existing rolling balance and loss animation. */}
+        {(hudVisible || (cartTalking && !introOpen && status === "playing")) && (
+          <div
+            className="absolute right-[clamp(1rem,3vw,2.5rem)] top-4 z-10"
+            style={{
+              ...hudScaleStyle(hudScale, "top right"),
+              ...(hudWithDesk ? { zIndex: 44 } : {}),
+              opacity: trackerHidden ? 0 : 1,
+              visibility: trackerHidden ? "hidden" : "visible",
+              transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
+            }}
+          >
+            <ChapterTopBar cash={resources.cash} onOpenSettings={hudVisible ? onOpenSettings : undefined} onHoverSound={onHoverSound} />
+          </div>
+        )}
         {hudVisible && (
           <>
             {engineReady && markerTarget !== null && <TaskMarker target={markerTarget} source={markerSource} onDistance={setTaskDistance} />}
@@ -1845,20 +1875,6 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                   {outsideDog.marker && <p className="mt-1 text-sm text-zinc-300">{text("dogEncounter.escapeHint")}</p>}
                 </aside>
               )}
-            </div>
-
-            {/* Top right: cash, then settings. */}
-            <div
-              className="absolute right-[clamp(1rem,3vw,2.5rem)] top-4 z-10"
-              style={{
-                ...hudScaleStyle(hudScale, "top right"),
-                ...(hudWithDesk ? { zIndex: 44 } : {}),
-                opacity: trackerHidden ? 0 : 1,
-                visibility: trackerHidden ? "hidden" : "visible",
-                transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
-              }}
-            >
-              <ChapterTopBar cash={resources.cash} onOpenSettings={onOpenSettings} onHoverSound={onHoverSound} />
             </div>
 
             {/* Bottom right: unified cinema keybind rail (quiet during calm free-roam, wakes up on hover or unread badge). */}
@@ -2015,15 +2031,16 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
         <div ref={overlayLayerRef} onMouseDown={stopMouseDown}>
           <RoomPhoneModelLayer
-            active={callOpen || (phoneUp && !cartScannerActive)}
-            placement={callOpen ? "call" : "held"}
+            active={callOpen || receiptUp || (phoneUp && !cartScannerActive)}
+            placement={callOpen ? "call" : receiptUp ? "receipt" : "held"}
             besideLaptop={laptopOpen && !callOpen}
             modelAllowed={modelAllowed}
             ringing={callRinging}
-            screenSink={callSink}
+            screenSink={receiptUp ? receiptSink : callSink}
             onModelError={handleModelError}
             onContextChange={setContextLost}
           />
+          {receiptUp && <CartReceiptPhoneScreen modelAllowed={modelAllowed} screenSink={receiptSink} />}
           <RoomCallLayer
             store={store}
             scenario={scenario}

@@ -31,8 +31,6 @@ const loading: LocaleShape<typeof en> = {
     themes: "Trò chơi đề cập đến các chủ đề về sự lừa dối, thao túng tâm lý, tổn thất tài chính và hệ quả từ những quyết định của mỗi người.",
     discretion: "Người chơi nên cân nhắc trước khi trải nghiệm.",
     storyTagline: "Câu chuyện là hư cấu. Những hiểm nguy là có thật.",
-    readingTime: "Hãy dành ít nhất {{seconds}} giây để đọc thông báo.",
-    preparing: "Đang chuẩn bị phòng…",
     restartTagline: "Trong trò chơi, bạn có thể bắt đầu lại. Ngoài đời thực, cơ hội thứ hai có thể không bao giờ đến.",
   },
   continueEyebrow: "Trò chơi đã lưu",

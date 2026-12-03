@@ -2078,7 +2078,7 @@ export class Engine implements RoomStoryCommands {
         if (this.opts.story && frame != null && frame > this.windowFrameFloor) {
           for (const m of this.glassMats) {
             const mix = m.uniforms.uExteriorMix;
-            mix.value = Math.min(1, mix.value + dt / 0.65);
+            mix.value = this.entryCovered ? 1 : Math.min(1, mix.value + dt / 0.65);
           }
         }
       }

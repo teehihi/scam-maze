@@ -9,21 +9,24 @@ export function isCartInspectionTurn(turn?: CartTurn | null) {
 }
 
 const LOOK_TIME = .62;
+const RECEIPT_LOOK_TIME = .95;
 
 export function createCartQrInspection(vendor: Pick<ReturnType<typeof rigCartVendor>, "rig" | "pose">, obstacles: readonly Obstacle[]) {
   let plan: ReturnType<typeof createCartHandoffPlan> | null = null;
-  let walkTime = 0, lookTime = 0, returning = false;
+  let walkTime = 0, lookTime = 0, returning = false, readsReceipt = false;
   const actor = vendor.rig;
   return {
     get active() { return plan !== null; },
-    get ready() { return plan !== null && !returning && lookTime >= LOOK_TIME; },
-    step(wantsLook: boolean, seconds: number) {
+    get ready() { return plan !== null && !returning && lookTime >= LOOK_TIME + (readsReceipt ? RECEIPT_LOOK_TIME : 0); },
+    get receiptRead() { return readsReceipt && lookTime >= RECEIPT_LOOK_TIME; },
+    step(wantsLook: boolean, seconds: number, receipt?: { x: number; z: number }) {
       const dt = Math.min(.10, Math.max(0, seconds));
       if (!plan && wantsLook) {
         plan = createCartHandoffPlan(CART_SIGN, [CART_BODY, ...obstacles]);
         walkTime = 0;
         lookTime = 0;
         returning = false;
+        readsReceipt = !!receipt;
       }
       if (!plan) return null;
 
@@ -43,15 +46,18 @@ export function createCartQrInspection(vendor: Pick<ReturnType<typeof rigCartVen
       }
 
       actor.position.set(frame.x, CART_VENDOR.y, frame.z);
-      // Face the physical sign, not Alex or his phone. This is only a look animation:
-      // the game's fictional camera/transfer state has no dependency on the image payload.
+      // Walk out first. For a completed transfer, read the raised phone
+      // before turning back to the physical plaque and revealing the reply.
+      const readingPhone = inspecting && readsReceipt && lookTime < RECEIPT_LOOK_TIME && !!receipt;
+      const target = readingPhone ? receipt : CART_SIGN;
       const facing = inspecting
-        ? Math.atan2(frame.x - CART_SIGN.x, frame.z - CART_SIGN.z)
+        ? Math.atan2(frame.x - target.x, frame.z - target.z)
         : frame.yaw + (returning ? Math.PI : 0);
       const offset = facing - actor.rotation.y;
       actor.rotation.y += Math.atan2(Math.sin(offset), Math.cos(offset)) * (1 - Math.exp(-dt * 12));
       const stride = inspecting ? 0 : Math.sin(walkTime * 11.6) * (returning ? -1 : 1);
-      const lean = inspecting ? Math.min(1, lookTime / .35) : 0;
+      const signLookTime = Math.max(0, lookTime - (readsReceipt ? RECEIPT_LOOK_TIME : 0));
+      const lean = inspecting ? readingPhone ? .32 : Math.min(1, signLookTime / .35) : 0;
       vendor.pose(stride, 0, .018 * Math.abs(stride), lean);
       return { x: frame.x, y: CART_VENDOR.y + 1.29, z: frame.z };
     },

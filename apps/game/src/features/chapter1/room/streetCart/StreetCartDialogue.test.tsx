@@ -27,7 +27,7 @@ it("uses the chapter reply list with keyboard and click, preserving the receipt 
   expect(choose).toHaveBeenLastCalledWith("check-payment", undefined);
   view.rerender(<StreetCartDialogue locale="vi" turn="cash-twice" insufficient={false} choose={choose} />);
   expect(screen.queryByRole("list")).toBeNull();
-  expect(screen.getByText(/Tổng trừ trong ví game/).textContent).toContain("30.000");
+  expect(screen.queryByText(/Tổng trừ trong ví game|Total from in-game wallet/)).toBeNull();
   fireEvent.keyDown(window, { code: "KeyE" });
   expect(choose).toHaveBeenLastCalledWith("cash-twice", undefined);
 });
@@ -35,11 +35,12 @@ it("uses the chapter reply list with keyboard and click, preserving the receipt 
 it("lets the vendor inspect the placard before putting up the cash choice", () => {
   const choose = vi.fn();
   const view = render(<StreetCartDialogue locale="en" turn="question" inspectionPending insufficient={false} choose={choose} />);
-  expect(screen.getByText(/another sticker over my code/)).toBeTruthy();
+  expect(screen.queryByText(/another sticker over my code/)).toBeNull();
   expect(screen.queryByRole("button", { name: /pay cash/i })).toBeNull();
   fireEvent.keyDown(window, { code: "Digit1" });
   expect(choose).not.toHaveBeenCalled();
   view.rerender(<StreetCartDialogue locale="en" turn="question" insufficient={false} choose={choose} />);
+  expect(screen.getByText(/another sticker over my code/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /pay cash/i }));
   expect(choose).toHaveBeenCalledWith("question", undefined);
 });

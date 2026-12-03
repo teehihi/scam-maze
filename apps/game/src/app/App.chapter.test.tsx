@@ -391,7 +391,7 @@ describe("App chapter routing", () => {
     expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
   });
 
-  it("keeps a warm New Game covered until both reading confirmation and the room frame", async () => {
+  it("keeps a warm New Game covered until both the minimum read time and opening readiness", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       let reportFirstFrame!: () => void;
@@ -408,12 +408,9 @@ describe("App chapter routing", () => {
       expect(layer.getAttribute("data-engine-ready")).toBe("false");
 
       await act(async () => { reportFirstFrame(); });
-      const button = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
-      expect(button.disabled).toBe(true);
-      await act(async () => { await vi.advanceTimersByTimeAsync(NEW_GAME_DISCLAIMER_MIN_MS + 250); });
-      expect(button.disabled).toBe(false);
+      expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
       expect(screen.getByTestId("new-game-disclaimer")).toBeTruthy();
-      fireEvent.click(button);
+      await act(async () => { await vi.advanceTimersByTimeAsync(NEW_GAME_DISCLAIMER_MIN_MS + 600); });
       await act(async () => { await vi.advanceTimersByTimeAsync(300); });
       expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
       expect(screen.getByTestId("chapter-layer-stub")).toBe(layer);

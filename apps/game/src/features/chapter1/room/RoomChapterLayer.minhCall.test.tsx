@@ -5,6 +5,10 @@ import { DEFAULT_SETTINGS } from "../../../app/settingsStorage";
 import type { ChapterSession } from "../../../game/chapters/chapterSession";
 import type { ChapterStore } from "../../../game/narrative/store";
 import type { SaveGameSource } from "../../../game/saves/saveGame";
+import { createWebAudioEngine } from "../../../game/voice/webAudioEngine";
+import { createFakeAudioPort } from "../../../test/fakeAudioPort";
+import { setLineAudioFactoryForTests, type LineAudio } from "../device/lineVoice";
+import { MINH_REPLY_WINDOW_MS } from "../phone/calls/CallScreen";
 import type { RoomStoryCommands } from "../../roomv2/game/outside";
 import { RoomChapterLayer } from "./RoomChapterLayer";
 import { RoomStoryBridge } from "./roomStoryBridge";
@@ -13,6 +17,7 @@ import { INCOMING_RING_DELAY_MS, INCOMING_RING_TIMEOUT_MS } from "./useIncomingC
 // Load the real routing instead of the suite-wide parked-story fixture (see `src/test/setup.ts`).
 vi.mock("../../../game/narrative/activeScenario", async (importOriginal) => importOriginal());
 vi.mock("../../../i18n/narrative/lastSubmission.vi", async (importOriginal) => importOriginal());
+vi.mock("../../../game/voice/webAudioEngine", { spy: true });
 
 const SESSION: ChapterSession = { chapterId: "chapter-1", chapterNumber: 1, sceneId: "apartment", origin: "new-game" };
 const SAVE_SOURCE: SaveGameSource = { read: () => ({ status: "none" }), write: () => true, clear: () => true };
@@ -58,9 +63,54 @@ const deliverFirstMail = (store: ChapterStore) => act(() => {
 });
 const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
+class FakeMinhClip extends EventTarget implements LineAudio {
+  src = "";
+  preload = "";
+  currentTime = 0;
+  play = vi.fn(() => Promise.resolve());
+  pause = vi.fn();
+  fire(type: string) { this.dispatchEvent(new Event(type)); }
+}
+
+async function connectWithRecordedVoice() {
+  const port = createFakeAudioPort();
+  const silent = () => undefined;
+  const events: string[] = [];
+  const clips: FakeMinhClip[] = [];
+  setLineAudioFactoryForTests(() => {
+    const clip = new FakeMinhClip();
+    clips.push(clip);
+    return clip;
+  });
+  vi.mocked(createWebAudioEngine).mockImplementation(() => ({
+    ...port,
+    start: (clip, options) => {
+      if (clip.id.includes("alex_m02_briefed")) {
+        events.push(`alex:${screen.getByTestId("call-screen").getAttribute("data-phase")}`);
+      }
+      return port.start(clip, options);
+    },
+    setMasterGain: silent, startRingtone: silent, stopRingtone: silent, playConnectClick: silent,
+    startAmbience: silent, setAmbienceInCall: silent, stopAmbience: silent, setTension: silent,
+  }));
+  const rig = mountLayer();
+  // The fake WebAudio port services the monologue queue. Finish the unrelated intro first.
+  await act(async () => void port.completeLoad());
+  await act(async () => port.fireEnded(port.last()!.id));
+  deliverFirstMail(rig.store());
+  wait(INCOMING_RING_DELAY_MS);
+  fireEvent.click(screen.getByTestId("incoming-call-notice"));
+  fireEvent.click(within(screen.getByTestId("held-phone")).getByTestId("incoming-call-accept"));
+  return { port, clips, events };
+}
+
 describe("Minh's independent interview call", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  beforeEach(() => { vi.useFakeTimers(); setLineAudioFactoryForTests(() => null); });
+  afterEach(() => {
+    setLineAudioFactoryForTests(null);
+    vi.mocked(createWebAudioEngine).mockRestore();
+    vi.useRealTimers();
+  });
 
   it("keeps the small saved notice when the player happens to write before the ring", () => {
     const rig = mountLayer();
@@ -74,7 +124,7 @@ describe("Minh's independent interview call", () => {
     expect(screen.getByTestId("incoming-call-notice").textContent).toContain("Minh is calling");
   });
 
-  it("answering before the draft connects and opens the interview task", () => {
+  it("answering before the draft connects and opens the interview task", async () => {
     const rig = mountLayer();
     deliverFirstMail(rig.store());
     wait(INCOMING_RING_DELAY_MS);
@@ -88,7 +138,7 @@ describe("Minh's independent interview call", () => {
     expect(rig.store().getState().persistent.draftFinished).toBe(false);
     expect(rig.store().getState().world.missions["m02.the-ride"]?.status).toBe("open");
     // Minh's reminder is in the call, and Alex can ask what Section 3.3 still needs.
-    wait(4000);
+    await act(async () => void vi.advanceTimersByTime(4000));
     expect(screen.getByTestId("device-call-subtitles").textContent).toContain("11:30 tomorrow");
     const reply = screen.getByTestId("device-action-contact.minh-ask-section");
     const glass = within(phone).getByTestId("call-screen");
@@ -97,6 +147,51 @@ describe("Minh's independent interview call", () => {
     expect(within(phone).getByTestId("call-duration").textContent).toMatch(/^\d{2}:\d{2}$/);
     expect(within(phone).queryByTestId("conversation-history")).toBeNull();
     expect(screen.queryByTestId("incoming-call-notice")).toBeNull();
+  });
+
+  it("keeps Alex quiet during buffering, Minh's voice and the reply window, then plays him only after hangup", async () => {
+    const { port, clips, events } = await connectWithRecordedVoice();
+    await act(async () => void vi.advanceTimersByTime(125));
+    expect(clips).toHaveLength(1);
+    expect(clips[0].src).toContain("minh");
+    expect(events).toEqual([]);
+    expect(port.loadRequests.some((url) => url.includes("alex_m02_briefed"))).toBe(false);
+    await act(async () => void vi.advanceTimersByTime(3500)); // Delay HTML audio canplay.
+    expect(screen.getByTestId("call-screen").getAttribute("data-phase")).toBe("connected");
+    expect(screen.queryByTestId("device-action-contact.minh-ask-section")).toBeNull();
+    expect(events).toEqual([]);
+    await act(async () => clips[0].fire("canplay"));
+    expect(clips[0].play).toHaveBeenCalledTimes(1);
+    await act(async () => void vi.advanceTimersByTime(MINH_REPLY_WINDOW_MS + 100));
+    expect(screen.getByTestId("call-screen").getAttribute("data-phase")).toBe("connected");
+    expect(events).toEqual([]);
+    await act(async () => clips[0].fire("ended"));
+    expect(screen.getByTestId("device-action-contact.minh-ask-section")).toBeTruthy();
+    await act(async () => void vi.advanceTimersByTime(MINH_REPLY_WINDOW_MS - 1));
+    expect(events).toEqual([]);
+    await act(async () => void vi.advanceTimersByTime(1));
+    expect(screen.getByTestId("call-screen").getAttribute("data-phase")).toBe("ended");
+    await act(async () => expect(port.completeLoad("/audio/mission02/en/alex_m02_briefed_en.mp3")).toBe(true));
+    expect(events).toEqual(["alex:ended"]);
+  });
+
+  it("plays Alex only after the last Minh reply, without waiting again or voicing the player's choice", async () => {
+    const { port, clips, events } = await connectWithRecordedVoice();
+    await act(async () => void vi.advanceTimersByTime(125));
+    await act(async () => clips[0].fire("canplay"));
+    await act(async () => clips[0].fire("ended"));
+    fireEvent.click(screen.getByTestId("device-action-contact.minh-ask-section"));
+    await act(async () => void vi.advanceTimersByTime(2400)); // Reveal Alex's question as text.
+    expect(clips).toHaveLength(1);
+    await act(async () => void vi.advanceTimersByTime(2400)); // Then reveal Minh's answer.
+    expect(clips).toHaveLength(2);
+    expect(events).toEqual([]);
+    await act(async () => clips[1].fire("canplay"));
+    expect(clips[1].play).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("call-screen").getAttribute("data-phase")).toBe("connected");
+    await act(async () => clips[1].fire("ended"));
+    await act(async () => expect(port.completeLoad("/audio/mission02/en/alex_m02_briefed_en.mp3")).toBe(true));
+    expect(events).toEqual(["alex:ended"]);
   });
 
   it("rings over the laptop and raises the answer screen with plain P while typing", () => {

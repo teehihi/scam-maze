@@ -17,10 +17,6 @@ export function StreetCartDialogue({ locale, turn, drink = null, inspectionPendi
   locale: "vi" | "en"; turn: CartTurn; drink?: CartDrink | null; inspectionPending?: boolean; insufficient: boolean; choose?: (turn: CartTurn, drink?: CartDrink) => void;
 }) {
   const line = cartDialogueLine(turn, drink);
-  const total = turn === "cash-safe" ? CART_PRICE : turn === "cash-twice" ? 2 * CART_PRICE : null;
-  const amount = total === null ? null : new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US", {
-    style: "currency", currency: "VND", maximumFractionDigits: 0,
-  }).format(total);
   const serving = turn === "serve";
   const closing = turn === "cash-safe" || turn === "cash-twice";
   useEffect(() => {
@@ -44,7 +40,7 @@ export function StreetCartDialogue({ locale, turn, drink = null, inspectionPendi
 
   return <ChapterStreetDialogue
     id="coffee-vendor" turnKey={turn} language={locale}
-    speaker={CART_SPEAKER[locale]} text={line.vendor[locale]}
+    speaker={CART_SPEAKER[locale]} text={inspectionPending ? "" : line.vendor[locale]}
     replies={closing || serving || inspectionPending ? [] : turn === "order" ? CART_MENU.map((item, index) => ({
       id: item.id, label: `${item[locale]} · ${receiptAmount}`, index,
     })) : [{ id: turn, label: ACTION[turn][locale], index: 0 }]}
@@ -54,9 +50,6 @@ export function StreetCartDialogue({ locale, turn, drink = null, inspectionPendi
     subtitleAfter={<>
       {turn === "check-payment" && <p data-testid="street-cart-receipt" className="mt-1 text-xs text-white/80">
         {locale === "vi" ? "Biên lai trong game" : "In-game receipt"} · {CART_RECEIPT.bank} · {CART_RECEIPT.recipient} · {receiptAmount}
-      </p>}
-      {amount && <p className="mt-1 text-xs tabular-nums text-amber-200">
-        {locale === "vi" ? "Tổng trừ trong ví game:" : "Total from in-game wallet:"} −{amount}
       </p>}
       {insufficient && <p role="alert" className="mt-1 text-xs text-amber-300">
         {locale === "vi" ? "Không đủ tiền trong ví game." : "Not enough in-game cash."}

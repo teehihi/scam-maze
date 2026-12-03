@@ -16,6 +16,7 @@ const ENTER_RADIUS = 4.6;
 const EXIT_RADIUS = 6;
 const MIN_TURN_TIME_MS = 400;
 const REAPPROACH_COOLDOWN_MS = 12_000;
+const NEARBY_REPEAT_COOLDOWN_MS = 26_000;
 
 export function createCartVendorCallout() {
   let invitedThisApproach = false;
@@ -29,7 +30,8 @@ export function createCartVendorCallout() {
 
       // Call to people on the pavement, not those in the road or behind the cart.
       const approaching = available && isCartCustomerPavement(position) && distance <= ENTER_RADIUS;
-      const showInvitation = approaching && !invitedThisApproach && nowMs - lastInvitation >= REAPPROACH_COOLDOWN_MS;
+      const cooldown = invitedThisApproach ? NEARBY_REPEAT_COOLDOWN_MS : REAPPROACH_COOLDOWN_MS;
+      const showInvitation = approaching && nowMs - lastInvitation >= cooldown;
       if (showInvitation) {
         invitedThisApproach = true;
         lastInvitation = nowMs;

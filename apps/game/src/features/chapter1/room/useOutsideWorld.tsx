@@ -38,6 +38,7 @@ export interface OutsideWorldState {
   canFastForwardRide?: boolean;
   /** The exterior resume finished (success or safe apartment fallback). */
   resumeSettled?: boolean;
+  openingWindowReady?: boolean;
   /** Where the player is while outside. */
   zone: string | null;
   /** District subtitle while outside (e.g. "Quận 10, TP.HCM"). */
@@ -93,6 +94,7 @@ export function useOutsideWorld(
   timeline?: ChapterTimeline,
   cubBridge?: import("./roomStoryBridge").RoomStoryBridge,
   resumePose?: OutsideWorldHooks["resumePose"],
+  prepareOpeningWindow = false,
 ): OutsideWorldState {
   const [state, setState] = useState<OutsideWorldState>(IDLE);
   const handleRef = useRef<OutsideWorldHandle | null>(null);
@@ -126,6 +128,7 @@ export function useOutsideWorld(
   useEffect(() => {
     if (!engine || !enabled) return;
     if (import.meta.env.MODE === "test" || typeof engine.setOutside !== "function") {
+      if (prepareOpeningWindow) setState(prev => ({ ...prev, openingWindowReady: true }));
       if (resumePose) {
         engine.finishCheckpointRestore?.(null);
         setState((prev) => ({ ...prev, resumeSettled: true }));
@@ -184,6 +187,7 @@ export function useOutsideWorld(
               ready: true,
               // Live HUD updates must not reopen the entry curtain after checkpoint restoration.
               resumeSettled: prev.resumeSettled,
+              openingWindowReady: prev.openingWindowReady,
               outdoors,
               prompt,
               canFastForwardRide: outdoors && canFastForwardRide,
@@ -205,6 +209,9 @@ export function useOutsideWorld(
         timeline,
         resumePose,
         roomFirst: !resumePose,
+        onOpeningWindowReady: prepareOpeningWindow ? () => {
+          if (!scope.signal.aborted) setState(prev => ({ ...prev, openingWindowReady: true }));
+        } : undefined,
         signal: scope.signal,
         onTransit: (event) => transitRef.current?.(event),
         onStoryReply: (npcId, replyId) => storyReplyRef.current?.(npcId, replyId) ?? undefined,
@@ -231,7 +238,7 @@ export function useOutsideWorld(
       handleRef.current = null;
       setState(IDLE);
     };
-  }, [engine, enabled, timeline, cubBridge, resumePose]);
+  }, [engine, enabled, timeline, cubBridge, resumePose, prepareOpeningWindow]);
 
   const latestDialogue = useRef(state.storyDialogue);
   latestDialogue.current = state.storyDialogue;
@@ -349,7 +356,7 @@ export function OutsideHud({ state, suppressPrompt = false, paused = false, voic
   const language = useGameLocale();
   const locale: GameLocale = language === "vi" ? "vi" : "en";
   const vendorInvite = !state.storyDialogue && !suppressPrompt && state.cart?.invitation;
-  const vendorCue = state.outdoors ? state.cart?.turn ?? (vendorInvite ? "callout" : null) : null;
+  const vendorCue = state.outdoors && !state.cart?.inspectionPending ? state.cart?.turn ?? (vendorInvite ? "callout" : null) : null;
   useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice, vendorCue, paused);
   if (!state.outdoors || paused) return null;
   const dog = state.dog;
