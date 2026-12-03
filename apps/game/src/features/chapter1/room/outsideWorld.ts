@@ -1,5 +1,6 @@
 import { CART_VENDOR_INVITATION, createCartVendorCallout } from "./streetCart/cartVendorCallout";
 import { CART_VENDOR_CALL_MS, CART_VENDOR_SERVICE_SECONDS } from "./streetCart/cartVendorVoice";
+import { isCartInspectionTurn } from "./streetCart/cartQrInspection";
 import { mountCartReceipt } from "./streetCart/cartReceiptPresentation";
 import { CART_SITE, cartRange, cartReturnLook, createCartInteraction, type CartView } from "./streetCart/cartInteraction";
 import type { CartDrink, CartTurn } from "./streetCart/cartDialogue";
@@ -150,7 +151,9 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
             ? `[E] ${i18n.language.startsWith("vi") ? "Nói chuyện với cô bán cà phê" : "Talk to the coffee vendor"}` : snapshot.prompt;
           const phoneHint = view.bank && !view.paid && !view.scanned && !prompt
             ? `[P] ${i18n.language.startsWith("vi") ? "Mở điện thoại để quét mã" : "Open phone to scan the code"}` : null;
-          hooks.onSnapshot({ ...snapshot, prompt: view.turn ? null : prompt ?? phoneHint }, true, dog?.hud, canFastForwardRide, radarMap, { ...view, invitation });
+          hooks.onSnapshot({ ...snapshot, prompt: view.turn ? null : prompt ?? phoneHint }, true, dog?.hud, canFastForwardRide, radarMap, {
+            ...view, invitation, inspectionPending: isCartInspectionTurn(view.turn) && !streetCart.inspectedQr,
+          });
           return;
         }
       }
@@ -298,11 +301,12 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         serving.putAway ||= delivery?.canPay === true;
         if (serving.putAway && serving.elapsed >= CART_VENDOR_SERVICE_SECONDS[cartLocale()]) cart?.finishHandoff();
       }
+      const inspection = streetCart?.stepQrInspection(isCartInspectionTurn(order?.turn), delta);
       const cartHold = cartScene && !world.onBus && !cub?.active && !world.storyNpcs.getActiveDialogue()
         && cart?.hold(cartScene, hasWalkingInput(input.keys) || !cartScene.counter, hooks.cubBridge?.overlayOpen() === true);
       const mounted = cub?.step(delta, input.yaw, input.pitch);
       const talkYaw = cub?.updateDialogue(delta, mounted?.yaw ?? input.yaw);
-      const camera = (cartHold && pose ? cartReturnLook(pose, delta, order?.turn === "serve" ? delivery?.target : undefined) : null) ?? mounted ?? (talkYaw != null ? { yaw: talkYaw, pitch: input.pitch * Math.exp(-delta * 6) } : null);
+      const camera = (cartHold && pose ? cartReturnLook(pose, delta, order?.turn === "serve" ? delivery?.target : isCartInspectionTurn(order?.turn) ? inspection ?? undefined : undefined) : null) ?? mounted ?? (talkYaw != null ? { yaw: talkYaw, pitch: input.pitch * Math.exp(-delta * 6) } : null);
       if (cartScene && cart && streetCart?.ready) {
         const shown = cart.view(cartScene).turn === "check-payment";
         if (shown && !cartReceipt) cartReceipt = mountCartReceipt(world.outdoorRoot);
@@ -426,7 +430,10 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       world.selectStoryReply(index);
     },
     cartActions: cart ? {
-      choose: (turn, drink) => cart.choose(turn, drink),
+      choose: (turn, drink) => {
+        if (isCartInspectionTurn(turn) && !streetCart?.inspectedQr) return;
+        cart.choose(turn, drink);
+      },
       scan: () => !!(streetCart?.ready && room.outdoors && !world.onBus && cart.onScan(cartRange(cartPose()))),
       transfer: () => streetCart?.ready && room.outdoors && !world.onBus ? cart.transfer(cartRange(cartPose())) : false,
     } : undefined,

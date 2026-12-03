@@ -6,6 +6,7 @@ import type { OpenWorldEngine } from "../../../testbus/openworld/world/OpenWorld
 import { CART_BODY, CART_SIGN, CART_SITE, CART_VENDOR, CART_SCALE, type CartPosition } from "./cartInteraction";
 import type { CartDrink } from "./cartDialogue";
 import { createCartDeliveryVisual } from "./cartDeliveryVisual";
+import { createCartQrInspection } from "./cartQrInspection";
 import { rigCartVendor } from "./cartVendorRig";
 
 const BASE = "/assets/saigon/encounters/";
@@ -40,6 +41,7 @@ export function mountStreetCart(world: OpenWorldEngine) {
   let vendorRoot: T.Object3D | undefined;
   let vendorRig: ReturnType<typeof rigCartVendor> | undefined;
   let delivery: ReturnType<typeof createCartDeliveryVisual> | undefined;
+  let qrInspection: ReturnType<typeof createCartQrInspection> | undefined;
   let vendorHeading = CART_SITE.yaw;
   let lastTurn = 0;
 
@@ -76,6 +78,7 @@ export function mountStreetCart(world: OpenWorldEngine) {
     vendor.value.scene.traverse((object) => { if (object instanceof T.Mesh) object.geometry.dispose(); });
     const person = vendorRig.rig;
     delivery = createCartDeliveryVisual(root, loader, BASE, vendorRig, existingSolids);
+    qrInspection = createCartQrInspection(vendorRig, existingSolids);
     vendorRoot = person;
     person.rotation.y = CART_SITE.yaw;
     person.position.set(CART_VENDOR.x, CART_VENDOR.y, CART_VENDOR.z);
@@ -126,11 +129,15 @@ export function mountStreetCart(world: OpenWorldEngine) {
     lookAtReceipt: faceGuest,
     takeOrder(drink: CartDrink, guest: CartPosition) { delivery?.begin(drink, guest); },
     stepDelivery(dt: number, yaw: number) { return delivery?.step(dt, yaw) ?? null; },
+    get inspectedQr() { return qrInspection?.ready ?? false; },
+    stepQrInspection(active: boolean, dt: number) {
+      return delivery?.active ? null : qrInspection?.step(active, dt) ?? null;
+    },
     step(playerOutdoor: boolean) {
       const distanceSq = (world.feet.x - CART_SITE.x) ** 2 + (world.feet.z - CART_SITE.z) ** 2;
       if (!started && playerOutdoor && distanceSq < 64 ** 2) { started = true; void load(); }
       root.visible = ready && distanceSq < 72 ** 2;
-      if (vendorRoot && root.visible && !delivery?.active && Math.abs(vendorRoot.rotation.y - vendorHeading) > .001) {
+      if (vendorRoot && root.visible && !delivery?.active && !qrInspection?.active && Math.abs(vendorRoot.rotation.y - vendorHeading) > .001) {
         const now = performance.now();
         const dt = lastTurn ? Math.min(.1, (now - lastTurn) / 1000) : 1 / 60;
         vendorRoot.rotation.y = T.MathUtils.damp(vendorRoot.rotation.y, vendorHeading, 8, dt);

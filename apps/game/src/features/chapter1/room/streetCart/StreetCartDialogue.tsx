@@ -13,8 +13,8 @@ const ACTION: Record<CartTurn, { vi: string; en: string }> = {
   "cash-twice": { vi: "Đi tiếp", en: "Leave" },
 };
 
-export function StreetCartDialogue({ locale, turn, drink = null, insufficient, choose }: {
-  locale: "vi" | "en"; turn: CartTurn; drink?: CartDrink | null; insufficient: boolean; choose?: (turn: CartTurn, drink?: CartDrink) => void;
+export function StreetCartDialogue({ locale, turn, drink = null, inspectionPending = false, insufficient, choose }: {
+  locale: "vi" | "en"; turn: CartTurn; drink?: CartDrink | null; inspectionPending?: boolean; insufficient: boolean; choose?: (turn: CartTurn, drink?: CartDrink) => void;
 }) {
   const line = cartDialogueLine(turn, drink);
   const total = turn === "cash-safe" ? CART_PRICE : turn === "cash-twice" ? 2 * CART_PRICE : null;
@@ -25,7 +25,7 @@ export function StreetCartDialogue({ locale, turn, drink = null, insufficient, c
   const closing = turn === "cash-safe" || turn === "cash-twice";
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (serving) return;
+      if (serving || inspectionPending) return;
       const option = CART_MENU[Number(event.code.match(/^Digit([1-3])$/)?.[1]) - 1];
       if (!(closing ? event.code === "KeyE" : turn === "order" ? option !== undefined : event.code === "Digit1") ||
         event.altKey || event.ctrlKey || event.metaKey) return;
@@ -36,7 +36,7 @@ export function StreetCartDialogue({ locale, turn, drink = null, insufficient, c
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [closing, choose, serving, turn]);
+  }, [closing, choose, inspectionPending, serving, turn]);
 
   const receiptAmount = new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US", {
     style: "currency", currency: "VND", maximumFractionDigits: 0,
@@ -45,7 +45,7 @@ export function StreetCartDialogue({ locale, turn, drink = null, insufficient, c
   return <ChapterStreetDialogue
     id="coffee-vendor" turnKey={turn} language={locale}
     speaker={CART_SPEAKER[locale]} text={line.vendor[locale]}
-    replies={closing || serving ? [] : turn === "order" ? CART_MENU.map((item, index) => ({
+    replies={closing || serving || inspectionPending ? [] : turn === "order" ? CART_MENU.map((item, index) => ({
       id: item.id, label: `${item[locale]} · ${receiptAmount}`, index,
     })) : [{ id: turn, label: ACTION[turn][locale], index: 0 }]}
     onSelectReply={(index) => choose?.(turn, turn === "order" ? CART_MENU[index]?.id : undefined)}

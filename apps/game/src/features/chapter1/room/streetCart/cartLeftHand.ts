@@ -58,23 +58,26 @@ export async function loadCartLeftHand() {
   const mixer = new T.AnimationMixer(arms);
   const clip = gltf.animations.find((animation) => animation.name === "rig|Idle");
   if (clip) { mixer.clipAction(clip).play(); mixer.setTime(.42); }
-  const shoulder = find("ORG-shoulder.L");
-  if (shoulder) arms.traverse((node) => {
+  const forearmRoot = find("DEF-forearm.L");
+  if (forearmRoot) arms.traverse((node) => {
     if (!(node instanceof T.SkinnedMesh)) return;
-    const onlyLeft = keepLeftArm(node, shoulder);
+    const onlyLeft = keepLeftArm(node, forearmRoot);
     if (!onlyLeft?.index?.count) { onlyLeft?.dispose(); node.visible = false; return; }
     node.geometry = onlyLeft;
     geometries.push(onlyLeft);
   });
   for (const name of ["thumb", "f_index", "f_middle", "f_ring", "f_pinky"]) {
     const finger = find(`DEF-${name}.01.L`);
-    if (finger) finger.rotateX(name === "thumb" ? .20 : .34);
+    if (finger) finger.rotateX(name === "thumb" ? .08 : .20);
+    if (name !== "thumb") find(`DEF-${name}.02.L`)?.rotateX(.46);
   }
   arms.updateMatrixWorld(true);
   const at = (n: string) => find(n)?.getWorldPosition(new T.Vector3());
+  const wristBone = find("DEF-hand.L");
   const wrist = at("DEF-hand.L"), middle = at("DEF-f_middle.01.L");
+  const elbow = at("DEF-forearm.L");
   const index = at("DEF-f_index.01.L"), pinky = at("DEF-f_pinky.01.L");
-  if (!shoulder || !wrist || !middle || !index || !pinky || !geometries.length) {
+  if (!forearmRoot || !wristBone || !wrist || !elbow || !middle || !index || !pinky || !geometries.length) {
     mixer.stopAllAction();
     mixer.uncacheRoot(arms);
     arms.traverse((object) => { if (object instanceof T.SkinnedMesh) object.skeleton.dispose(); });
@@ -82,18 +85,35 @@ export async function loadCartLeftHand() {
     for (const material of materials) material.dispose();
     return null;
   }
-  const y = middle.clone().sub(wrist).normalize();
-  const z = new T.Vector3().crossVectors(index.sub(pinky), y).normalize();
-  const x = new T.Vector3().crossVectors(y, z).normalize();
-  const frame = new T.Matrix4().makeBasis(x, y, z).setPosition(wrist.lerp(middle, .52));
-  const targetY = new T.Vector3(.2, .88, -.42).normalize();
-  const targetX = new T.Vector3().crossVectors(targetY, new T.Vector3(1, 0, -.55)).normalize();
-  const targetZ = new T.Vector3().crossVectors(targetX, targetY);
-  const target = new T.Matrix4().makeBasis(targetX, targetY, targetZ);
+  function basis(up: T.Vector3, front: T.Vector3) {
+    const y = up.normalize();
+    const x = new T.Vector3().crossVectors(y, front).normalize();
+    const z = new T.Vector3().crossVectors(x, y);
+    return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
+  }
+  const fingers = middle.clone().sub(wrist);
+  const palmNormal = new T.Vector3().crossVectors(index.sub(pinky), fingers).normalize();
+  const forearm = basis(wrist.clone().sub(elbow), palmNormal);
+  const armTarget = basis(new T.Vector3(.22, .91, -.36), new T.Vector3(.82, 0, -.56));
+  const armRotation = armTarget.multiply(forearm.invert());
+  // First keep the forearm rising from the bottom of the screen. Then aim only
+  // the wrist/hand around the cup. Rotating the entire arm to align the fingers
+  // can put Alex’s elbow above the cup and cut it off visibly against the scene.
+  const palmBasis = basis(fingers, palmNormal);
+  const gripTarget = basis(new T.Vector3(.48, .48, .73), new T.Vector3(.88, 0, -.46));
+  const gripDelta = armRotation.clone().invert().multiply(gripTarget).multiply(palmBasis.invert());
+  const maxBend = T.MathUtils.degToRad(56);
+  const limitedGrip = new T.Quaternion().rotateTowards(gripDelta, maxBend);
+  const parentFrame = wristBone.parent?.getWorldQuaternion(new T.Quaternion()) ?? new T.Quaternion();
+  wristBone.quaternion.premultiply(parentFrame.clone().invert().multiply(limitedGrip).multiply(parentFrame));
+  arms.updateMatrixWorld(true);
+
+  const grip = wristBone.getWorldPosition(new T.Vector3()).lerp(at("DEF-f_middle.01.L") ?? middle, .57);
   const root = new T.Group();
   root.name = "coffee-cart-alex-left-hand";
   const mount = new T.Group();
-  target.multiply(frame.invert()).decompose(mount.position, mount.quaternion, mount.scale);
+  mount.quaternion.copy(armRotation);
+  mount.position.copy(grip.applyQuaternion(armRotation).negate());
   mount.add(arms);
   root.add(mount);
   root.visible = false;

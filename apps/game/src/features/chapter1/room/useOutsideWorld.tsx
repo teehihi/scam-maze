@@ -359,7 +359,7 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
         </p>
       )}
       {state.cart?.turn && (
-        <StreetCartDialogue locale={locale} turn={state.cart.turn} drink={state.cart.drink} insufficient={state.cart.insufficient} choose={state.chooseCart} />
+        <StreetCartDialogue locale={locale} turn={state.cart.turn} drink={state.cart.drink} inspectionPending={state.cart.inspectionPending} insufficient={state.cart.insufficient} choose={state.chooseCart} />
       )}
       {/* Normal street conversations yield while the vendor is speaking. */}
       {!state.cart?.turn && ((isSuperCubStopDialogue(state.storyDialogue) || state.storyDialogue?.npcId === "unverified_driver") ? (

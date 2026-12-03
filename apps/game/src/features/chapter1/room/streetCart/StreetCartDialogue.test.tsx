@@ -31,3 +31,15 @@ it("uses the chapter reply list with keyboard and click, preserving the receipt 
   fireEvent.keyDown(window, { code: "KeyE" });
   expect(choose).toHaveBeenLastCalledWith("cash-twice", undefined);
 });
+
+it("lets the vendor inspect the placard before putting up the cash choice", () => {
+  const choose = vi.fn();
+  const view = render(<StreetCartDialogue locale="en" turn="question" inspectionPending insufficient={false} choose={choose} />);
+  expect(screen.getByText(/another sticker over my code/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /pay cash/i })).toBeNull();
+  fireEvent.keyDown(window, { code: "Digit1" });
+  expect(choose).not.toHaveBeenCalled();
+  view.rerender(<StreetCartDialogue locale="en" turn="question" insufficient={false} choose={choose} />);
+  fireEvent.click(screen.getByRole("button", { name: /pay cash/i }));
+  expect(choose).toHaveBeenCalledWith("question", undefined);
+});

@@ -15,7 +15,8 @@ not a menu route, a quiz card, or a change to the bus or main story.
    The camera frame uses the actual street view. Walk with **WASD**, and drag or
    use the arrows to aim. Hold the printed plaque near the center to scan;
    **Esc** closes only the camera; **P** stows the whole phone. There is no permission prompt or real camera.
-2. Read the recipient information before deciding. The app does not announce
+2. Read the recipient information before deciding. In the mismatch dialogue
+   the vendor walks to the customer side of the cart and looks down at the placard. The app does not announce
    that the recipient and sign disagree.
 3. Put the phone away and press **E** to ask the vendor before transferring.
    Paying the vendor in cash costs 15,000 ₫ from Alex's in-game wallet.

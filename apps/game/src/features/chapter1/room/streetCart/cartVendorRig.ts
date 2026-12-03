@@ -6,16 +6,18 @@ export function rigCartVendor(source: T.Group) {
   const rig = new T.Group();
   const root = new T.Bone();
   const rightLeg = new T.Bone(), leftLeg = new T.Bone(), rightForearm = new T.Bone();
+  const head = new T.Bone();
+  head.position.set(0, 1.39, -.021);
   rightLeg.position.set(-.08, .73, 0);
   leftLeg.position.set(.08, .73, 0);
   rightForearm.position.set(-.218, 1.085, .011);
   const palm = new T.Object3D();
-  palm.position.set(.067, -.11, -.145);
+  palm.position.set(.062, -.122, -.149);
   rightForearm.add(palm);
-  root.add(rightLeg, leftLeg, rightForearm);
+  root.add(rightLeg, leftLeg, rightForearm, head);
   rig.add(root);
   rig.updateMatrixWorld(true);
-  const skeleton = new T.Skeleton([root, rightLeg, leftLeg, rightForearm]);
+  const skeleton = new T.Skeleton([root, rightLeg, leftLeg, rightForearm, head]);
   const geometries: T.BufferGeometry[] = [];
   source.updateMatrixWorld(true);
   const p = new T.Vector3();
@@ -33,12 +35,17 @@ export function rigCartVendor(source: T.Group) {
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(transform).toArray(pos, i * 3);
       const leg = 1 - T.MathUtils.smoothstep(p.y, .50, .67);
-      const arm = p.y > .87
-        ? (1 - T.MathUtils.smoothstep(p.y, 1.06, 1.20)) * (1 - T.MathUtils.smoothstep(p.x, -.17, -.125))
-        : 0;
+      const forearm = (1 - T.MathUtils.smoothstep(p.y, 1.06, 1.20)) *
+        (1 - T.MathUtils.smoothstep(p.x, -.17, -.125)) * T.MathUtils.smoothstep(p.y, .85, .92);
+      // The fingers already curl in the scan. Give the exposed hand the same
+      // full wrist motion as its cup socket, rather than leaving it half-bound to the torso.
+      const hand = T.MathUtils.smoothstep(p.y, .87, .93) * (1 - T.MathUtils.smoothstep(p.y, .996, 1.08)) *
+        (1 - T.MathUtils.smoothstep(p.x, -.119, -.088)) * (1 - T.MathUtils.smoothstep(p.z, -.098, -.065));
+      const pitch = T.MathUtils.smoothstep(p.y, 1.35, 1.46);
+      const moved = Math.max(forearm, hand, pitch);
       const side = T.MathUtils.smoothstep(p.x, -.029, .033);
-      indices.set([0, 1, 2, 3], i * 4);
-      weights.set([1 - leg - arm, leg * (1 - side), leg * side, arm], i * 4);
+      indices.set([0, 1, 2, pitch > 0 ? 4 : 3], i * 4);
+      weights.set([1 - leg - moved, leg * (1 - side), leg * side, moved], i * 4);
       if (normal && normals) p.fromBufferAttribute(normal, i).applyNormalMatrix(normalTransform).toArray(normals, i * 3);
     }
     geo.setAttribute("position", new T.BufferAttribute(pos, 3));
@@ -55,11 +62,12 @@ export function rigCartVendor(source: T.Group) {
   });
   return {
     rig, palm,
-    pose(gait: number, reach: number, bob: number) {
+    pose(gait: number, reach: number, bob: number, lookDown = 0) {
       rightLeg.rotation.x = gait * .32;
       leftLeg.rotation.x = -gait * .32;
-      rightForearm.rotation.x = reach * 1.02 - gait * .1;
+      rightForearm.rotation.x = reach * .81 - gait * .08;
       rightForearm.rotation.y = reach * .25;
+      head.rotation.x = -.50 * lookDown;
       root.position.y = bob;
     },
     release() {

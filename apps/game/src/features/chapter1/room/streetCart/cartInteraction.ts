@@ -5,7 +5,7 @@ export type CartHost = { payment: () => CartPaymentState | null; pay: (method: C
 export type CartPosition = { x: number; y: number; z: number };
 type CartPose = { x: number; y: number; z: number; yaw: number; pitch: number };
 export type CartScene = { near: boolean; counter: boolean; scan: boolean };
-export type CartView = { invitation?: string | null; turn: CartTurn | null; drink: CartDrink | null; bank: boolean; canScan: boolean; scanned: boolean; paid: boolean; insufficient: boolean };
+export type CartView = { invitation?: string | null; inspectionPending?: boolean; turn: CartTurn | null; drink: CartDrink | null; bank: boolean; canScan: boolean; scanned: boolean; paid: boolean; insufficient: boolean };
 // Chợ Lớn: east sidewalk, past the destination shelter but before the market crossing.
 export const CART_SITE = { x: 3.75, y: 0.147, z: -135.25, yaw: Math.PI / 2 };
 // Uniformly scale both 3 m carts to about 2.2 m; keep the vendor and plaque full-size.
