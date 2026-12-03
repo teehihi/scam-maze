@@ -21,6 +21,14 @@ export const CART_BODY = {
   z0: CART_SITE.z - 1.82 * CART_SCALE, z1: CART_SITE.z + 1.84 * CART_SCALE,
 };
 
+/** Customer pavement runs past both short ends as well as along the front. */
+export function isCartCustomerPavement({ x, z }: { x: number; z: number }) {
+  if (x <= .35) return false;
+  if (x < CART_BODY.x0) return true;
+  const pastEnd = z <= CART_BODY.z0 - .12 || z >= CART_BODY.z1 + .12;
+  return pastEnd && x <= CART_SITE.x + .15;
+}
+
 function facing(pose: CartPose, target: CartPosition, threshold: number) {
   const dx = target.x - pose.x, dy = target.y - pose.y - 1.62, dz = target.z - pose.z;
   const distance = Math.hypot(dx, dy, dz);
@@ -34,11 +42,11 @@ export function cartRange(pose: CartPose): CartScene {
   const sameLevel = Math.abs(pose.y - CART_SITE.y) < .65;
   const front = pose.x < CART_BODY.x0 && pose.x > .6;
   const signDistance = Math.hypot(pose.x - CART_SIGN.x, pose.z - CART_SIGN.z);
-  const near = sameLevel && front && signDistance <= 3.25;
+  const near = sameLevel && isCartCustomerPavement(pose) && signDistance <= 3.25;
   return {
     near,
     counter: near && facing(pose, { ...CART_VENDOR, y: CART_VENDOR.y + 1.5 }, .55),
-    scan: near && signDistance <= 2.25 && facing(pose, CART_SIGN, .988),
+    scan: near && front && signDistance <= 2.25 && facing(pose, CART_SIGN, .988),
   };
 }
 

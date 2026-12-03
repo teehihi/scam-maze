@@ -5,7 +5,9 @@ import { SaigonNavigation, useSaigonNavigation } from "./SaigonNavigation";
 import type { SaigonRadarData } from "./SaigonMinimap";
 import { createSaigonMinimapMap } from "./saigonMinimapMap";
 import { findSaigonRoute } from "./saigonRoutePlanner";
-import type { RoadEdge } from "../../testbus/openworld/traffic/types";
+import * as routePlanner from "./saigonRoutePlanner";
+import { SaigonRoadGraph } from "../../testbus/openworld/traffic/roadGraph";
+import type { RoadEdge, TurnArc } from "../../testbus/openworld/traffic/types";
 
 const east = {id:"e", streetName:"Đường 3/2 (Tây → Đông)", start:{x:0,z:-60},end:{x:168,z:-60},length:168,outgoingTurns:[]} as unknown as RoadEdge;
 const disconnected = {id:"other",streetName:"Pasteur",start:{x:-100,z:80},end:{x:100,z:80},length:200,outgoingTurns:[]} as unknown as RoadEdge;
@@ -106,11 +108,15 @@ describe("Saigon map waypoint",()=>{
     const [x,z,w,h]=box();
     const rx=.33,rz=.65;
     const cursor={x:x+rx*w,z:z+rz*h};
-    vi.stubGlobal("DOMPoint",class {matrixTransform(){return {x:cursor.x,y:cursor.z};}});
+    const rect=vi.spyOn(svg,"getBoundingClientRect").mockReturnValue(new DOMRect(20,30,660,610));
+    const atCursor={clientX:20+660*rx,clientY:30+610*rz};
+    const svgMatrix=vi.fn(()=>({inverse:()=>({})}));
     try {
-      Object.defineProperty(svg,"getScreenCTM",{value:()=>({inverse:()=>({})})});
-      fireEvent.wheel(svg,{deltaY:-50});
-      fireEvent.wheel(svg,{deltaY:-50});
+      Object.defineProperty(svg,"getScreenCTM",{value:svgMatrix});
+      fireEvent.wheel(svg,{deltaY:-50,...atCursor});
+      fireEvent.wheel(svg,{deltaY:-50,...atCursor});
+      expect(rect).toHaveBeenCalledTimes(1);
+      expect(svgMatrix).not.toHaveBeenCalled();
       expect(request).toHaveBeenCalledTimes(1);
       expect(box()[2]).toEqual(w);
       const tick=(time:number)=>act(()=>{const callback=nextFrame;nextFrame=undefined;callback!(time);});
@@ -134,8 +140,66 @@ describe("Saigon map waypoint",()=>{
     }
   });
 
+  it("coalesces pan events and only settles street labels on release",()=>{
+    const calculate=vi.spyOn(routePlanner,"mapStreetLabels");
+    let frame:FrameRequestCallback|undefined;
+    const request=vi.spyOn(window,"requestAnimationFrame").mockImplementation(callback=>{frame=callback;return 1;});
+    render(<StreetMap/>);
+    fireEvent.keyDown(window,{code:"KeyM"});
+    const svg=screen.getByLabelText(/Đường phố, vị trí người chơi/);
+    Object.defineProperty(svg,"getScreenCTM",{value:()=>({a:1})});
+    const box=()=>svg.getAttribute("viewBox")!.split(" ").map(Number);
+    const [x]=box();
+    const before=calculate.mock.calls.length;
+    const pointer=(type:string,clientX:number)=>fireEvent(svg,new MouseEvent(type,{clientX,clientY:30,button:0,bubbles:true}));
+    pointer("pointerdown",120);
+    pointer("pointermove",128);
+    pointer("pointermove",140);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(box()[0]).toBe(x);
+    act(()=>frame!(1000));
+    expect(box()[0]).toBeCloseTo(x-20);
+    expect(calculate).toHaveBeenCalledTimes(before);
+    pointer("pointerup",140);
+    expect(calculate).toHaveBeenCalledTimes(before+1);
+    expect(screen.queryByTestId("active-route")).toBeNull();
+  });
+
+  it("uses the short Lý Thái Tổ connection on foot at Chợ Lớn without changing the vehicle route",()=>{
+    const roads=new SaigonRoadGraph();
+    const start={x:2,z:-139}, goal={x:-4.4,z:-83.6};
+    const walk=findSaigonRoute(roads,start,goal,"walk");
+    const vehicle=findSaigonRoute(roads,start,goal,"vehicle");
+    expect(vehicle?.meters).toBeCloseTo(164.4,1);
+    expect(walk?.meters).toBeCloseTo(53.4,1);
+    expect(walk?.points.length).toBeGreaterThan(2);
+    expect(walk?.points.every(({x})=>Math.abs(x+3.2)<.01)).toBe(true);
+    expect(walk?.points[0].z).toBeCloseTo(-138.2);
+    expect(walk?.destination.z).toBeCloseTo(-84.8);
+  });
+
+  it("walks an authored turn backwards then takes an outgoing connection",()=>{
+    const a={id:"a",start:{x:0,z:0},end:{x:100,z:0},length:100,outgoingTurns:["ab","ac"]} as unknown as RoadEdge;
+    const b={id:"b",start:{x:105,z:5},end:{x:205,z:5},length:100,outgoingTurns:[]} as unknown as RoadEdge;
+    const c={id:"c",start:{x:100,z:-5},end:{x:100,z:-105},length:100,outgoingTurns:[]} as unknown as RoadEdge;
+    const arc=(to:RoadEdge,mid:RoadEdge["start"],length:number)=>({
+      fromEdgeId:a.id,toEdgeId:to.id,length,lut:[a.end,mid,to.start],
+    }) as TurnArc;
+    const roads={edges:new Map([a,b,c].map(e=>[e.id,e])),turns:new Map([
+      ["ab",arc(b,{x:104,z:1},Math.SQRT2*Math.sqrt(17))],["ac",arc(c,{x:100,z:-2},5)],
+    ])};
+    const start={x:185,z:5},goal={x:100,z:-90};
+    expect(findSaigonRoute(roads,start,goal,"vehicle")).toBeNull();
+    const walk=findSaigonRoute(roads,start,goal,"walk");
+    expect(walk?.points).toContainEqual({x:104,z:1});
+    expect(walk?.points).toContainEqual({x:100,z:-2});
+    expect(walk?.meters).toBeCloseTo(170+2*Math.sqrt(17));
+  });
+
   it("does not route against a one-way road or bridge disconnected roads",()=>{
     expect(findSaigonRoute(graph,{x:125,z:-60},{x:2,z:-60})).toBeNull();
     expect(findSaigonRoute(graph,{x:2,z:-60},{x:2,z:80})).toBeNull();
+    expect(findSaigonRoute(graph,{x:125,z:-60},{x:2,z:-60},"walk")?.meters).toBe(123);
+    expect(findSaigonRoute(graph,{x:2,z:-60},{x:2,z:80},"walk")).toBeNull();
   });
 });

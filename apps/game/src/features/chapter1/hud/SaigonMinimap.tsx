@@ -3,7 +3,7 @@
 // indoor "No Signal" disc the moment the player steps out of Room 6.07 onto Hẻm 462/14.
 import React, { useEffect, useRef } from "react";
 import type { StoryNpcRadarBlip } from "../../testbus/openworld/simulation/storyNpcs";
-import type { SaigonRoute } from "./saigonRoutePlanner";
+import type { NavigationMode, SaigonRoute } from "./saigonRoutePlanner";
 import { MAP_INK } from "./saigonMapPalette";
 import { SAIGON_ROADS } from "./saigonRoads";
 import type { MinimapLayer, SaigonMinimapMap } from "./saigonMinimapMap";
@@ -20,6 +20,7 @@ export interface SaigonRadarData {
   district?: string | null;
   /** Immutable street surface and building data for the current world mount. */
   map?: SaigonMinimapMap;
+  travelMode?: NavigationMode;
   navigation?: SaigonRoute | null;
 }
 

@@ -79,6 +79,7 @@ import {
 } from "./gtaRealism";
 import { buildSaigonStreetProps, createWetTireSpraySystem } from "./saigonProps";
 import { buildSaigonRiversideWorld } from "./saigonRiverside";
+import { createTrungNguyetFrontage, TRUNG_NGUYET_FASCIA_ASPECT, TRUNG_NGUYET_GROUND_TOP } from "./trungNguyetFrontage";
 import { buildChoLon, type ChoLonHandles } from "./choLon";
 
 import { mountSaigonCoffeeShop, type SaigonCoffeeShopHandle } from "./saigonCoffeeShop";
@@ -175,7 +176,7 @@ function imageSignMat(file: string, aspect: number, fill: string, glow: string) 
     emissive: new T.Color(glow).lerp(new T.Color(0xffe8cc), 0.35),
     emissiveIntensity: 0.85,
   });
-  new T.TextureLoader().load(asset(file), (texture) => {
+  new T.TextureLoader().load(file.startsWith("/") ? file : asset(file), (texture) => {
     texture.colorSpace = T.SRGBColorSpace;
     texture.anisotropy = 4;
     mat.map = texture;
@@ -406,17 +407,21 @@ export function buildSaigonDistricts(
   const haloMat = createSoftVolumetricLampHaloMaterial();
   haloMats.push(haloMat);
 
-  // Authentic illuminated Saigon ground-floor tower retail signage (Highlands, Vietcombank, GS36, Phở 24, FamilyMart, Trung Nguyên)
+  // Authentic illuminated Saigon ground-floor tower retail signage (Highlands, Vietcombank, GS36, Phở 24, FamilyMart, Trung Nguyệt)
+  const trungNguyetSign = imageSignMat("/assets/saigon/coffee/trung-nguyet-fascia.webp",
+    TRUNG_NGUYET_FASCIA_ASPECT, "#24231f", "#fff0d0");
+  const trungNguyet = createTrungNguyetFrontage(trungNguyetSign);
   const retailSignMats = [
     neonSignMat("HIGHLANDS COFFEE", "CÀ PHÊ · TRÀ SEN VÀNG", "#5a1414", "#fff4dc", "#ff5238"),
     neonSignMat("VIETCOMBANK", "PGD QUẬN 1 · ATM 24/7", "#0d4a26", "#f0ffe8", "#3ce878"),
     // Supplied artwork (signs/gs36.webp, 1459 x 198): the convenience store is GS36 now.
     imageSignMat("signs/gs36.webp", 1459 / 198, "#004ccc", "#44b8ff"),
     neonSignMat("PHỞ 24 · SÀI GÒN", "HƯƠNG VỊ TRUYỀN THỐNG", "#164632", "#fff6d8", "#48e090"),
-    neonSignMat("TRUNG NGUYÊN LEGEND", "CÀ PHÊ NĂNG LƯỢNG", "#2c1e16", "#f7e2b8", "#ffb648"),
+    trungNguyetSign,
     neonSignMat("FAMILYMART 24H", "MỞ CỬA SUỐT ĐÊM", "#0c4252", "#ecfff6", "#3ae8a6"),
   ];
   retailSignMats.forEach((m) => dynamicEmissives.push({ mat: m, base: 0.2, night: 1.85 }));
+  dynamicEmissives.push({ mat: trungNguyet.edgeLight, base: .18, night: 1.45 });
 
   // Real-Time 3D Parallax Interior Mapping Skyscraper Glass Shaders (3 realistic Saigon office/condo palettes)
   const interiorTowerHandles: InteriorTowerMaterialHandle[] = [
@@ -512,9 +517,15 @@ export function buildSaigonDistricts(
     const podiumH = 6.8;
     const pw = w + 0.8;
     const pd = d + 0.8;
+    const retailMat = retailSignMats[matIdx % retailSignMats.length];
 
     if (isSaigonCoffeeTower(options.cityExpansion === true, x, z)) {
       specialtyRetail.coffee = mountSaigonCoffeeShop(nearParent, software, potWind);
+    } else if (retailMat === trungNguyetSign) {
+      trungNguyet.mount(nearParent, x, z, pw, pd, canopySide, stoneMat);
+      box(nearParent, [x, (TRUNG_NGUYET_GROUND_TOP + podiumH) / 2, z],
+        [pw, podiumH - TRUNG_NGUYET_GROUND_TOP, pd], lobbyWarmInterior, false);
+      box(nearParent, [x, podiumH + .32, z], [pw + .35, .64, pd + .35], stoneMat);
     } else {
       // 1. Dark granite plinth + textured double-height glass retail/lobby podium (real depth, ZERO opaque cream slab!)
       box(nearParent, [x, 0.25, z], [pw + 0.25, 0.5, pd + 0.25], darkGranite, false);
@@ -539,7 +550,6 @@ export function buildSaigonDistricts(
 
       // Cantilevered brushed-steel & glass entrance canopy + illuminated Saigon ground-floor retail signage!
       const canDepth = 2.1;
-      const retailMat = retailSignMats[matIdx % retailSignMats.length];
       if (canopySide === "+z" || canopySide === "-z") {
         const s = canopySide === "+z" ? 1 : -1;
         box(nearParent, [x, 4.15, z + s * (pd * 0.5 + canDepth * 0.48)], [Math.min(w * 0.56, 8.0), 0.18, canDepth], bronzeMetal, false);
@@ -994,17 +1004,27 @@ export function buildSaigonDistricts(
     const stone = i % 2 === 0 ? travertine : stuccoColors[i % stuccoColors.length];
     const tm = towerMats[i % towerMats.length];
     const shopM = realShopMats[i % realShopMats.length];
-    box(chunkEastBlvd, [x, h * 0.5, z], [w, h, d], stone);
-    // Warm architectural window cladding on ALL 4 sides (ZERO blank grey boxes seen from Dãy Trọ balcony!)
-    box(chunkEastBlvd, [x, h * 0.56, z], [w + 0.14, h * 0.66, d + 0.14], i < 13 ? shopM : tm, false);
-    box(chunkEastBlvd, [x, h + 0.28, z], [w + 0.22, 0.56, d + 0.22], concrete, false);
-    box(chunkEastBlvd, [x, 0.24, z], [w + 0.16, 0.48, d + 0.16], darkGranite, false);
     const signM = retailSignMats[(i + 2) % retailSignMats.length];
-    const s = side === "+z" || side === "+x" ? 1 : -1;
-    if (side === "+z" || side === "-z") {
-      plane(chunkEastBlvd, [x, 3.8, z + s * (d * 0.5 + 0.08)], [Math.min(w * 0.62, 5.8), signHeight(signM, Math.min(w * 0.62, 5.8), 1.2)], signM, s > 0 ? 0 : Math.PI);
-    } else {
-      plane(chunkEastBlvd, [x + s * (w * 0.5 + 0.08), 3.8, z], [Math.min(d * 0.62, 5.8), signHeight(signM, Math.min(d * 0.62, 5.8), 1.2)], signM, s > 0 ? Math.PI / 2 : -Math.PI / 2);
+    const cafe = signM === trungNguyetSign;
+    const shellBottom = cafe ? TRUNG_NGUYET_GROUND_TOP : 0;
+    if (cafe) trungNguyet.mount(chunkEastBlvd, x, z, w, d, side, stone);
+    box(chunkEastBlvd, [x, (h + shellBottom) / 2, z], [w, h - shellBottom, d], stone);
+    // Preserve the upper facade while keeping the glass cladding out of the café opening.
+    const windowBottom = Math.max(h * .23, shellBottom);
+    const windowTop = h * .89;
+    box(chunkEastBlvd, [x, (windowBottom + windowTop) / 2, z],
+      [w + .14, windowTop - windowBottom, d + .14], i < 13 ? shopM : tm, false);
+    box(chunkEastBlvd, [x, h + .28, z], [w + .22, .56, d + .22], concrete, false);
+    if (!cafe) {
+      box(chunkEastBlvd, [x, .24, z], [w + .16, .48, d + .16], darkGranite, false);
+      const s = side === "+z" || side === "+x" ? 1 : -1;
+      if (side === "+z" || side === "-z") {
+        const sw = Math.min(w * .62, 5.8);
+        plane(chunkEastBlvd, [x, 3.8, z + s * (d * .5 + .08)], [sw, signHeight(signM, sw, 1.2)], signM, s > 0 ? 0 : Math.PI);
+      } else {
+        const sw = Math.min(d * .62, 5.8);
+        plane(chunkEastBlvd, [x + s * (w * .5 + .08), 3.8, z], [sw, signHeight(signM, sw, 1.2)], signM, s > 0 ? Math.PI / 2 : -Math.PI / 2);
+      }
     }
     solids.push(rect(x, z, w + 0.2, d + 0.2));
   });
