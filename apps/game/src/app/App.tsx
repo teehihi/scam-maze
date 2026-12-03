@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { LayeredMenuBackdrop, shouldUseMenuCapture } from "../features/menu/LayeredMenuBackdrop";
 import { MainMenuOverlay } from "../features/menu/MainMenuOverlay";
 import { MenuStartupLoading } from "../features/loading/MenuStartupLoading";
 import { ChapterLoadingFlow } from "../features/loading/ChapterLoadingFlow";
@@ -655,12 +656,15 @@ export const App: React.FC = () => {
       {/* Keep the menu for Cancel during loading, not for the whole gameplay session.
           A paused render loop still retains its WebGL context and resident GPU assets. */}
       {(screen.kind === "menu" || screen.kind === "chapter-loading") && <Suspense fallback={null}>
-        <GameCanvas
+        {checkBasicWebGLSupport() && shouldUseMenuCapture(settings.graphicsQuality,
+          typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse) and (hover: none)").matches)
+          ? <LayeredMenuBackdrop paused={screen.kind !== "menu"} motion={settings.reducedMotion} onReady={handleSceneReady} />
+          : <GameCanvas
           settings={settings}
           onSceneReady={handleSceneReady}
           onSceneError={handleSceneError}
           paused={screen.kind !== "menu"}
-        />
+        />}
       </Suspense>}
 
       {/* HTML / React Menu Overlay */}

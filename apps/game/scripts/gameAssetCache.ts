@@ -23,6 +23,8 @@ const frontDoorFiles = [
   "audio/ringtone.ogg",
   "audio/ringtone.mp3",
   "assets/ui/loading_bg.webp",
+  "assets/ui/menu/menu-street.webp",
+  "assets/ui/menu/menu-cart.webp",
   "assets/branding/scammaze-logo.webp",
 ];
 const cacheable = /\.(glb|webp|jpg|jpeg|png|mp3)$/i;
