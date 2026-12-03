@@ -1,7 +1,7 @@
 // Routes of the phone. Pure types shared by the overlay, the home screen and the notifications.
 
-/** The three phone apps that are not part of the shared device content. */
-export type PhoneAppId = "messages" | "calls" | "voicemail" | "browser";
+/** Phone apps that are not part of the shared device content. */
+export type PhoneAppId = "messages" | "calls" | "voicemail" | "browser" | "cart-bank";
 
 /** `device:<app>` routes open one of the shared device apps (mail, bank, map, calendar, housing, jobs, files). */
 export type PhoneRoute = "home" | PhoneAppId | `device:${string}`;

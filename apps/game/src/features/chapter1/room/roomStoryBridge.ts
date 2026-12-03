@@ -3,6 +3,7 @@
 // The engine calls the port methods; the layer attaches handlers while it is mounted. Before
 // `attach` and after `detach` every method returns a neutral default.
 // See .kiro/specs/chapter-01-double-deception/design.md, "RoomStoryBridge".
+import type { CartHost } from "./streetCart/cartInteraction";
 import type { RoomPropId, RoomStoryCommands, RoomStoryPort } from "../../roomv2/game/outside";
 
 /**
@@ -66,6 +67,8 @@ export interface RoomStoryHandlers extends Partial<RoomStoryPort> {
   superCubChoose?(choice: "walk" | "pay-extra"): boolean;
   superCubCancel?(): void;
   dogEncounter?: RoomDogEncounterHost;
+  streetCart?: CartHost;
+  cartPhoneStopsWalking?(): boolean;
   /** A street NPC reply selected by the player; may return the updated story flags synchronously. */
   onStoryReply?(npcId: string, replyId: string): StoryContextPatch | void;
   /** A street NPC conversation opened; may return the updated story flags synchronously. */
@@ -157,6 +160,15 @@ export class RoomStoryBridge implements RoomStoryPort {
 
   doorLocked(): boolean {
     return this.handlers?.doorLocked?.() ?? false;
+  }
+
+  readonly streetCart: CartHost = {
+    payment: () => this.handlers?.streetCart?.payment() ?? null,
+    pay: (method) => this.handlers?.streetCart?.pay(method) ?? false,
+  };
+
+  cartPhoneStopsWalking(): boolean {
+    return this.handlers?.cartPhoneStopsWalking?.() ?? false;
   }
 
   /** True while a chapter overlay is open. Hosts use it to skip their own Escape handling. */

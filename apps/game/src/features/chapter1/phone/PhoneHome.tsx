@@ -28,6 +28,8 @@ export interface PhoneHomeProps {
   showVoicemail?: boolean;
   /** Shows the Browser app. Default false. */
   showBrowser?: boolean;
+  /** A local gameplay payment app, present only while a cart order is active. */
+  showCartBank?: boolean;
   onOpenExtra?: (id: string) => void;
   /** Number of unread messages; shown on the Messages app. */
   unreadCount: number;
@@ -75,6 +77,7 @@ export const PhoneHome: React.FC<PhoneHomeProps> = ({
   onOpenExtra,
   showVoicemail = true,
   showBrowser = false,
+  showCartBank = false,
   time,
   weekday,
   onClose,
@@ -114,7 +117,10 @@ export const PhoneHome: React.FC<PhoneHomeProps> = ({
   const browserSlot: Slot[] = showBrowser
     ? [{ key: "browser", app: "browser", label: t("phone.home.browser"), badge: 0, badgeText: "", testId: "phone-app-browser", onOpen: () => onOpenApp("browser") }]
     : [];
-  const grid = [...extras.filter((slot) => slot !== mail), ...browserSlot];
+  const cartSlot: Slot[] = showCartBank
+    ? [{ key: "cart-bank", app: "cart-bank", label: t("phone.cartBank.title"), badge: 0, badgeText: "", testId: "phone-app-cart-bank", onOpen: () => onOpenApp("cart-bank") }]
+    : [];
+  const grid = [...cartSlot, ...extras.filter((slot) => slot !== mail), ...browserSlot];
 
   const tile = (slot: Slot, size: number) => (
     <button

@@ -234,6 +234,15 @@ export class OpenWorldEngine {
   public registerOutdoorLightSpecs(specs: readonly PooledLightSpec[]) {
     this.outdoorLightSpecs.push(...specs);
   }
+  private onStreetFixtureReady: (object: T.Object3D) => void = () => {};
+  public prepareStreetFixture(object: T.Object3D) { this.onStreetFixtureReady(object); }
+  public addStreetFixtureCollider(bounds: Solid) {
+    this.solidsGround.push(bounds);
+    return () => {
+      const index = this.solidsGround.indexOf(bounds);
+      if (index >= 0) this.solidsGround.splice(index, 1);
+    };
+  }
   private streetGroup = new T.Group();
   private busCastGroup = new T.Group();
   private roomLightsGroup = new T.Group();
@@ -706,6 +715,7 @@ export class OpenWorldEngine {
       }
       this.roomLightsGroup.visible = roomLightsWereOn;
     };
+    this.onStreetFixtureReady = onAssetLoaded;
     this.unsubPbrWarmup = onPbrTextureLoaded(enqueueTex);
 
     this.boardingHouse = buildBoardingHouse(extScene, onAssetLoaded);

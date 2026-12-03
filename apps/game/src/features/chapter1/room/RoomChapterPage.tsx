@@ -31,6 +31,7 @@ import { RoomChapterLayer } from "./RoomChapterLayer";
 import { consumeRoomPreload, discardRoomPreload, peekReadyRoom } from "./roomPreloader";
 import { RoomStoryBridge } from "./roomStoryBridge";
 import { OutsideHud, useOutsideWorld } from "./useOutsideWorld";
+import { StreetCartScanner } from "./streetCart/StreetCartScanner";
 
 const RoomV2Page = lazy(() => import("../../roomv2").then((module) => ({ default: module.RoomV2Page })));
 
@@ -136,6 +137,23 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     bridge,
     outsidePose,
   );
+  const [cartScannerActive, setCartScannerActive] = useState(false);
+  const scannerAligned = outside.cart?.canScan === true;
+  const scanCartRef = useRef(outside.scanCart);
+  scanCartRef.current = outside.scanCart;
+  useEffect(() => {
+    if (!cartScannerActive) return;
+    if (!outside.outdoors || paused || settingsOpen) { setCartScannerActive(false); return; }
+    // Keep the aiming window open if the geometry changes during the read.
+    if (!scannerAligned) return;
+    const scan = window.setInterval(() => {
+      if (scanCartRef.current?.()) setCartScannerActive(false);
+    }, 360);
+    return () => window.clearInterval(scan);
+  }, [cartScannerActive, outside.outdoors, paused, scannerAligned, settingsOpen]);
+  const openCartScanner = useCallback(() => setCartScannerActive(true), []);
+  const closeCartScanner = useCallback(() => setCartScannerActive(false), []);
+  const aimCartScanner = useCallback((dx: number, dy: number) => engineRef.current?.aimStreetScanner(dx, dy), []);
   const restoringStreet = Boolean(outsidePose && !outside.resumeSettled);
   const readyToPlay = engineReady && !restoringStreet;
   useEffect(() => {
@@ -226,7 +244,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     engineRef.current?.lock();
   }, [timeline]);
 
-  const inStreetDialogue = Boolean(outside.outdoors && outside.storyDialogue);
+  const inStreetDialogue = Boolean(outside.outdoors && (outside.storyDialogue || outside.cart?.turn));
 
   // Release pointer lock & free cursor cleanly while talking to a street Story NPC so the player
   // can both press [1]/[2]/[3] and hover/click replies without swinging the camera off the speaker.
@@ -245,7 +263,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   // Escape closes an active outdoor NPC conversation first; otherwise opens/closes the host pause menu.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || event.key !== "Escape") return;
+      if (event.repeat || event.key !== "Escape" || cartScannerActive) return;
       if (inStreetDialogue) {
         event.preventDefault();
         outside.closeStoryDialogue?.();
@@ -262,12 +280,12 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bridge, inStreetDialogue, openPause, outside, paused, playing, resume, settingsOpen]);
+  }, [bridge, cartScannerActive, inStreetDialogue, openPause, outside, paused, playing, resume, settingsOpen]);
 
   const showRoomLoading = !entryCurtain && (!showWarmNotice || !!entryError) &&
     ((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet);
   const cursorMode = !!roomUI?.cursorMode;
-  const showResume = playing && !mapToggle[0] && !paused && !inStreetDialogue && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
+  const showResume = playing && !mapToggle[0] && !paused && !inStreetDialogue && !cartScannerActive && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
 
   return (
     <div className="absolute inset-0 bg-black" data-testid="room-chapter-page">
@@ -285,7 +303,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
           onAdopted={consumeRoomPreload}
           onUI={setRoomUI}
           renderPrompt={(label, anchor) => <AnchoredPrompt label={label} anchor={anchor} />}
-          hideCrosshair={inStreetDialogue}
+          hideCrosshair={inStreetDialogue || cartScannerActive}
           onReady={handleReady}
           overlay={
             <RoomChapterLayer
@@ -304,7 +322,16 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               outsideRadar={outside.radar ?? null}
               streetMapState={mapToggle}
               outsideDog={outside.dog ?? null}
-              hideHud={inStreetDialogue}
+              cartTalking={Boolean(outside.cart?.turn)}
+              cartScannerActive={cartScannerActive}
+              onCloseCartScanner={closeCartScanner}
+              cartBank={(outside.cart?.bank || cartScannerActive) && outside.transferCart ? {
+                scanned: outside.cart?.scanned === true,
+                paid: outside.cart?.paid === true,
+                onOpenScanner: openCartScanner,
+                onTransfer: outside.transferCart,
+              } : undefined}
+              hideHud={inStreetDialogue || cartScannerActive}
               onIntroBegin={finishIntro}
               onStoryContext={setStoryContext}
             />
@@ -346,7 +373,10 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
         <PrologueHud objective={null} prompt={null} showResume={showResume} cursorMode={cursorMode} crosshair={false} mouseKeyHint={false} />
       )}
 
-      {playing && !paused && (
+      {playing && !paused && cartScannerActive && (
+        <StreetCartScanner vi={settings.language === "vi"} aligned={scannerAligned} onAim={aimCartScanner} onClose={closeCartScanner} />
+      )}
+      {playing && !paused && !cartScannerActive && (
         <OutsideHud
           state={outside}
           suppressPrompt={Boolean(roomUI?.prompt)}

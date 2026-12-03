@@ -403,6 +403,8 @@ export const LAST_SUBMISSION_NARRATIVE_VI: NarrativeOverlay = {
   "missions/m02.the-ride/paths/default/steps/arrive": "Gặp Cô Ba ở cửa chính văn phòng chợ Chợ Lớn",
   "ledger/saigon-stray-dog-escaped": "Thưởng thoát khỏi chó hoang",
   "ledger/saigon-stray-dog-bitten": "Chi phí do chó hoang cắn",
+  "ledger/street-cart-transfer": "Xe cà phê: chuyển khoản nhầm người nhận",
+  "ledger/street-cart-cash": "Xe cà phê: trả tiền mặt",
   "ledger/ledger.bus06-fare": "Cước xe buýt 06",
   "ledger/ledger.unofficial-ride": "Đã trả tiền mặt cho chuyến xe ở trạm",
   "ledger/ledger.unofficial-extra": "Khoản tiền mặt phát sinh tại điểm dừng không phải điểm gặp",
