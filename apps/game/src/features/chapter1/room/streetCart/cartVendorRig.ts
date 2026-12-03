@@ -19,8 +19,24 @@ export function rigCartVendor(source: T.Group) {
   rig.updateMatrixWorld(true);
   const skeleton = new T.Skeleton([root, rightLeg, leftLeg, rightForearm, head]);
   const geometries: T.BufferGeometry[] = [];
-  const gripSamples: { mesh: T.SkinnedMesh; vertices: number[] }[] = [];
+  const gripSamples: { mesh: T.SkinnedMesh; vertices: number[]; rest: Float32Array }[] = [];
   const fingerSample = new T.Vector3();
+  const gripVector = new T.Vector3();
+  const inverseHand = new T.Quaternion();
+  let conformed = false;
+  function resetFingers() {
+    if (!conformed) return;
+    conformed = false;
+    for (const { mesh, vertices, rest } of gripSamples) {
+      const positions = mesh.geometry.getAttribute("position");
+      for (let i = 0; i < vertices.length; i++) {
+        const at = i * 3;
+        positions.setXYZ(vertices[i], rest[at], rest[at + 1], rest[at + 2]);
+      }
+      if (positions instanceof T.BufferAttribute) positions.addUpdateRange(vertices[0] * 3, (vertices[vertices.length - 1] - vertices[0] + 1) * 3);
+      positions.needsUpdate = true;
+    }
+  }
   source.updateMatrixWorld(true);
   const p = new T.Vector3();
   source.traverse((node) => {
@@ -52,7 +68,7 @@ export function rigCartVendor(source: T.Group) {
       weights.set([1 - leg - moved, leg * (1 - side), leg * side, moved], i * 4);
       if (normal && normals) p.fromBufferAttribute(normal, i).applyNormalMatrix(normalTransform).toArray(normals, i * 3);
     }
-    geo.setAttribute("position", new T.BufferAttribute(pos, 3));
+    geo.setAttribute("position", new T.BufferAttribute(pos, 3).setUsage(gripVertices.length ? T.DynamicDrawUsage : T.StaticDrawUsage));
     if (normals) geo.setAttribute("normal", new T.BufferAttribute(normals, 3));
     geo.setAttribute("skinIndex", new T.BufferAttribute(indices, 4));
     geo.setAttribute("skinWeight", new T.BufferAttribute(weights, 4));
@@ -62,12 +78,17 @@ export function rigCartVendor(source: T.Group) {
     model.bind(skeleton, new T.Matrix4());
     model.frustumCulled = false;
     rig.add(model);
-    if (gripVertices.length) gripSamples.push({ mesh: model, vertices: gripVertices });
+    if (gripVertices.length) {
+      const rest = new Float32Array(gripVertices.length * 3);
+      gripVertices.forEach((index, i) => rest.set(pos.subarray(index * 3, index * 3 + 3), i * 3));
+      gripSamples.push({ mesh: model, vertices: gripVertices, rest });
+    }
     geometries.push(geo);
   });
   return {
     rig, palm,
     pose(gait: number, reach: number, bob: number, lookDown = 0) {
+      resetFingers();
       rightLeg.rotation.x = gait * .32;
       leftLeg.rotation.x = -gait * .32;
       rightForearm.rotation.x = reach * .81 - gait * .08;
@@ -102,6 +123,36 @@ export function rigCartVendor(source: T.Group) {
       }
       center.x += inwardX * offset;
       center.z += inwardZ * offset;
+    },
+    closeFingersAroundCup(center: T.Vector3, wallProfile: readonly number[], height: number) {
+      // A scan has no finger joints. Allow a small local fingertip adjustment
+      // while the cup is being held, so it can sit against the palm rather than float.
+      rightForearm.getWorldQuaternion(inverseHand).invert();
+      for (const { mesh, vertices, rest } of gripSamples) {
+        const positions = mesh.geometry.getAttribute("position");
+        let changed = false;
+        for (let i = 0; i < vertices.length; i++) {
+          const index = vertices[i];
+          mesh.getVertexPosition(index, fingerSample).applyMatrix4(mesh.matrixWorld);
+          const h = (fingerSample.y - center.y) / height;
+          if (h < 0 || h > 1) continue;
+          const slice = h * (wallProfile.length - 1);
+          const radius = T.MathUtils.lerp(wallProfile[Math.floor(slice)], wallProfile[Math.ceil(slice)], slice % 1);
+          const dx = fingerSample.x - center.x, dz = fingerSample.z - center.z;
+          const distance = Math.hypot(dx, dz);
+          if (distance >= radius || distance < 1e-4) continue;
+          const push = Math.min(.018, radius - distance + .0005);
+          gripVector.set(dx / distance * push, 0, dz / distance * push).applyQuaternion(inverseHand);
+          const at = i * 3;
+          positions.setXYZ(index, rest[at] + gripVector.x, rest[at + 1] + gripVector.y, rest[at + 2] + gripVector.z);
+          changed = true;
+        }
+        if (changed) {
+          if (positions instanceof T.BufferAttribute) positions.addUpdateRange(vertices[0] * 3, (vertices[vertices.length - 1] - vertices[0] + 1) * 3);
+          positions.needsUpdate = true;
+          conformed = true;
+        }
+      }
     },
     release() {
       skeleton.dispose();

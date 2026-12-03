@@ -37,3 +37,25 @@ it("keeps the tapered cup wall outside the posed grip vertices", () => {
   geo.dispose();
   mat.dispose();
 });
+
+it("conforms only the grip to the seated cup and restores the hand on release", () => {
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute([-.166, .95, -.125, 0, 1.52, 0], 3));
+  const mat = new T.MeshStandardMaterial();
+  const source = new T.Group().add(new T.Mesh(g, mat));
+  const vendor = rigCartVendor(source);
+  vendor.pose(0, 0, 0);
+  vendor.rig.updateMatrixWorld(true);
+  const skin = vendor.rig.children.find((child): child is T.SkinnedMesh => child instanceof T.SkinnedMesh)!;
+  const points = skin.geometry.getAttribute("position");
+  const original = points.getX(0);
+  const cup = new T.Vector3(-.201, .91, -.125);
+  vendor.closeFingersAroundCup(cup, [.045, .045], .13);
+  expect(points.getX(0) - original).toBeCloseTo(.0105);
+  expect(points.getY(0)).toBeCloseTo(.95);
+  expect(points.getX(1)).toBe(0);
+  vendor.pose(0, 0, 0);
+  expect(points.getX(0)).toBe(original);
+  vendor.release();
+  g.dispose(); mat.dispose();
+});
