@@ -139,11 +139,12 @@ export function createCartDeliveryVisual(
     if (!current.receivedAt) {
       const gripAngle = .90;
       vendor.keepCupOutsideFingers(palm, current.cup.wallProfile, current.cup.height, gripAngle);
-      // Close the final 16 mm along the approved horizontal grip axis.
-      // The vendor's fingers conform locally to the outside of the seated cup.
+      // Seat the lid under the thumb, on the same horizontal grip axis.
+      // Keep the fingertips curled around the outside of the cup.
+      const seatDepth = .055;
       const fitAngle = actor.rotation.y + gripAngle;
-      palm.x -= Math.cos(fitAngle) * .016;
-      palm.z += Math.sin(fitAngle) * .016;
+      palm.x -= Math.cos(fitAngle) * seatDepth;
+      palm.z += Math.sin(fitAngle) * seatDepth;
       vendor.closeFingersAroundCup(palm, current.cup.wallProfile, current.cup.height);
     }
     // The same cup is drawn throughout. It hands off from the vendor’s palm to a left-handed
