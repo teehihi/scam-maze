@@ -3,7 +3,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { StageCityAsset } from "./cityAssetReveal";
 import type { CityBuilding } from "./cityGen";
-import { hasMetroConstructionVisual, metroConstructionParts, type SitePart } from "./cityMetroConstructionPlan";
+import type { ConstructionFallback } from "./cityMetroConstruction";
+import { constructionOrientation, hasMetroConstructionVisual, metroConstructionParts, type SitePart } from "./cityMetroConstructionPlan";
 import { HOA_HUNG_MAPS, HOA_HUNG_MODELS, HOA_HUNG_QUIXEL_URL, HOA_HUNG_SURFACES, hoaHungMapFile, type HoaHungSurface } from "./cityMetroQuixelPack";
 
 declare const __HOA_HUNG_RUNTIME_PATH__: string;
@@ -76,14 +77,18 @@ function addScans(parent: T.Group, model: T.Group, placements: Placement[], soft
 }
 
 type QuixelReveal = { group: T.Group; dispose: () => void };
-async function loadQuixelSite(site: CityBuilding, software: boolean, signal: AbortSignal, source: {path: string; local: boolean}): Promise<QuixelReveal | null> {
+
+type QuixelPack = {
+  finishes: ReadonlyMap<HoaHungSurface,T.MeshStandardMaterial>;
+  models: ReadonlyMap<string,T.Group>;
+  dispose(): void;
+};
+async function loadQuixelPack(software: boolean, signal: AbortSignal, source: {path: string; local: boolean}): Promise<QuixelPack | null> {
   const base = import.meta.env.BASE_URL + source.path;
   if (source.local) {
     const ready = await fetch(base + "ready", {method: "HEAD", signal, cache: "no-store"});
     if (ready.status !== 204 || signal.aborted) return null;
   }
-  const group = new T.Group();
-  group.name = "metro-hoa-hung-quixel";
   const textures = new Set<T.Texture>(), materials = new Set<T.Material>(), geometry = new Set<T.BufferGeometry>();
   const trackMaterial = (material: T.Material) => {
     materials.add(material);
@@ -93,9 +98,6 @@ async function loadQuixelSite(site: CityBuilding, software: boolean, signal: Abo
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    group.removeFromParent();
-    group.traverse(node => { if (node instanceof T.InstancedMesh) node.dispose(); });
-    group.clear();
     const images = new Set<ImageBitmap>();
     for (const item of textures) {
       item.dispose();
@@ -106,7 +108,6 @@ async function loadQuixelSite(site: CityBuilding, software: boolean, signal: Abo
     for (const item of geometry) item.dispose();
   };
 
-  const parts = metroConstructionParts(site);
   const loader = new T.TextureLoader();
   const gltfLoader = new GLTFLoader();
   try {
@@ -137,9 +138,8 @@ async function loadQuixelSite(site: CityBuilding, software: boolean, signal: Abo
       return null;
     }
     const loaded = outcomes.flatMap(o => o.status === "fulfilled" ? [o.value] : []);
+    const finishes = new Map<HoaHungSurface,T.MeshStandardMaterial>();
     for (const kind of Object.keys(HOA_HUNG_SURFACES) as HoaHungSurface[]) {
-      const g = makeSiteGeometry(parts.filter(p => hoaHungSurface(p) === kind), kind);
-      geometry.add(g);
       const texture = (map: typeof HOA_HUNG_MAPS[number]) =>
         loaded.find(item => "map" in item && item.kind === kind && item.map === map);
       const t = (map: typeof HOA_HUNG_MAPS[number]) => {
@@ -151,15 +151,44 @@ async function loadQuixelSite(site: CityBuilding, software: boolean, signal: Abo
         aoMapIntensity: .70, roughness: 1, normalScale: new T.Vector2(.88, .88),
       });
       trackMaterial(material);
-      const mesh = new T.Mesh(g, material);
+      finishes.set(kind, material);
+    }
+    const models = new Map<string,T.Group>();
+    for (const item of loaded) if ("scene" in item) models.set(item.kind,item.scene);
+    return {finishes, models, dispose};
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
+
+function assembleQuixelSite(site: CityBuilding, pack: QuixelPack, software: boolean): QuixelReveal {
+  const parts = metroConstructionParts(site);
+  const group = new T.Group();
+  group.name = site.id + "-quixel-construction";
+  const ownGeometry = new Set<T.BufferGeometry>();
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    group.removeFromParent();
+    group.traverse(node => { if (node instanceof T.InstancedMesh) node.dispose(); });
+    for (const geometry of ownGeometry) geometry.dispose();
+    group.clear();
+  };
+  try {
+    for (const [kind,material] of pack.finishes) {
+      const geometry = makeSiteGeometry(parts.filter(p => hoaHungSurface(p) === kind),kind);
+      ownGeometry.add(geometry);
+      const mesh = new T.Mesh(geometry, material);
       mesh.castShadow = !software && kind !== "floor";
       mesh.receiveShadow = !software;
       group.add(mesh);
     }
-    const cx = (site.x0 + site.x1) * .5, cz = (site.z0 + site.z1) * .5;
-    const fit = Math.min(1, (site.x1 - site.x0) / 18, (site.z1 - site.z0) / 15);
+    const {cx,cz,w,d,yaw,point} = constructionOrientation(site);
+    const fit = Math.min(1, w / 18, d / 15);
     const fitPlacements = (values: Placement[]) => values.map(p => ({...p,
-      x: cx + (p.x - cx) * fit, z: cz + (p.z - cz) * fit, w: p.w * fit, d: p.d * fit}));
+      ...point((p.x - cx) * fit, (p.z - cz) * fit), y: p.y * (site.kind === "metro-site" ? 1 : Math.min(1,site.heightM/7)), w: p.w * fit, d: p.d * fit, yaw:(p.yaw ?? 0) + yaw}));
     const rubble: Placement[] = [
       {x: cx - 3.55, y: .221, z: cz + 4.59, w: 3.40, h: .26, d: 2.82, yaw: .28},
       {x: cx - .15, y: .221, z: cz + 5.72, w: 2.10, h: .22, d: 1, yaw: -.5},
@@ -169,11 +198,10 @@ async function loadQuixelSite(site: CityBuilding, software: boolean, signal: Abo
       return {x: cx - .4 - u * 6.73, y: .22, z: cz + 2.9 + v * 3.4,
         w: .25 + u * .20, h: .10 + v * .09, d: .25 + u * .15, yaw: u * 6};
     });
-    for (const item of loaded) {
-      if (!("scene" in item)) continue;
-      if (item.kind === "pillar") addScans(group, item.scene, parts.filter(p => p.quixel === "column"), software, true);
-      if (item.kind === "rubble") addScans(group, item.scene, fitPlacements(rubble), software, true);
-      if (item.kind === "fragment") addScans(group, item.scene, fitPlacements(fragment), software, false);
+    for (const [kind,model] of pack.models) {
+      if (kind === "pillar") addScans(group, model, parts.filter(p => p.quixel === "column"), software, true);
+      if (kind === "rubble") addScans(group, model, fitPlacements(rubble), software, true);
+      if (kind === "fragment") addScans(group, model, fitPlacements(fragment), software, false);
     }
     return {group, dispose};
   } catch (error) {
@@ -182,62 +210,84 @@ async function loadQuixelSite(site: CityBuilding, software: boolean, signal: Abo
   }
 }
 
-/** Stage only when the player approaches this parcel. Never block initial city construction. */
+/** Fetch and decode one pack per world, then stage only sites within reach. */
 export function mountCityMetroQuixel(
   root: T.Object3D, buildings: readonly CityBuilding[], software: boolean,
-  fallback: readonly T.Object3D[] | undefined, stage: StageCityAsset,
+  fallback: ConstructionFallback, stage: StageCityAsset,
 ) {
-  if (typeof window === "undefined" || !fallback?.length) return;
+  if (typeof window === "undefined" || !fallback.size) return;
   const source = hoaHungFinishSource(
     window.location.hostname, window.location.search, import.meta.env.DEV,
     typeof __HOA_HUNG_LOCAL_READY__ !== "undefined" && __HOA_HUNG_LOCAL_READY__,
     typeof __HOA_HUNG_RUNTIME_PATH__ === "undefined" ? "" : __HOA_HUNG_RUNTIME_PATH__,
   );
   if (!source) return;
-  const site = buildings.find(hasMetroConstructionVisual);
-  if (!site) return;
+  const sites = buildings.filter(b => fallback.has(b.id) && hasMetroConstructionVisual(b)).map(site =>
+    ({site, near:false, distanceSq:Infinity, attempted:false, pending:undefined as QuixelReveal | undefined,
+      mounted:undefined as QuixelReveal | undefined}));
   const controller = new AbortController();
-  let attempted = false, near = false, mounted: QuixelReveal | undefined;
-  const show = (visible: boolean) => {
-    if (!mounted) return;
-    mounted.group.visible = visible;
-    for (const mesh of fallback) mesh.visible = !visible;
+  let loading = false, pack: QuixelPack | null = null;
+  const show = (entry: typeof sites[number], visible: boolean) => {
+    if (!entry.mounted) return;
+    entry.mounted.group.visible = visible;
+    for (const mesh of fallback.get(entry.site.id) ?? []) mesh.visible = !visible;
+  };
+  const warn = (error: unknown) => {
+    if (!controller.signal.aborted) console.warn("[saigon] Optional construction finish unavailable", error);
+  };
+  const stageNearby = () => {
+    if (!pack || controller.signal.aborted || sites.some(s => s.pending)) return;
+    const entry = sites.filter(s => s.near && !s.attempted).sort((a,b) => a.distanceSq-b.distanceSq)[0];
+    if (!entry) return;
+    entry.attempted = true;
+    try {
+      const asset = assembleQuixelSite(entry.site, pack, software);
+      entry.pending = asset;
+      const discard = () => { entry.pending = undefined; asset.dispose(); };
+      try {
+        stage(asset.group, () => {
+          if (controller.signal.aborted) { discard(); return; }
+          entry.pending = undefined;
+          entry.mounted = asset;
+          root.add(asset.group);
+          show(entry, entry.near);
+        }, discard, () => entry.near);
+      } catch (error) { discard(); throw error; }
+    } catch (error) { warn(error); }
   };
   return {
     update(cameraX: number, cameraZ: number) {
-      const dx = Math.max(site.x0 - cameraX, cameraX - site.x1, 0);
-      const dz = Math.max(site.z0 - cameraZ, cameraZ - site.z1, 0);
-      const distanceSq = dx * dx + dz * dz;
-      near = distanceSq < LOAD_METERS ** 2;
-      if (mounted) {
-        const visible = distanceSq < (mounted.group.visible ? HIDE_METERS : LOAD_METERS) ** 2;
-        if (visible !== mounted.group.visible) show(visible);
-      }
-      if (attempted || !near || controller.signal.aborted) return;
-      attempted = true;
-      void loadQuixelSite(site, software, controller.signal, source).then(asset => {
-        if (!asset) return;
-        if (controller.signal.aborted) { asset.dispose(); return; }
-        try {
-          stage(asset.group, () => {
-            if (controller.signal.aborted) { asset.dispose(); return; }
-            mounted = asset;
-            root.add(asset.group);
-            show(near);
-          }, asset.dispose, () => near);
-        } catch (error) {
-          asset.dispose();
-          throw error;
+      for (const entry of sites) {
+        const {site} = entry;
+        const dx = Math.max(site.x0 - cameraX, cameraX - site.x1, 0);
+        const dz = Math.max(site.z0 - cameraZ, cameraZ - site.z1, 0);
+        entry.distanceSq = dx * dx + dz * dz;
+        entry.near = entry.distanceSq < LOAD_METERS ** 2;
+        if (entry.mounted) {
+          const visible = entry.distanceSq < (entry.mounted.group.visible ? HIDE_METERS : LOAD_METERS) ** 2;
+          if (visible !== entry.mounted.group.visible) show(entry, visible);
         }
-      }).catch(error => {
-        if (!controller.signal.aborted) console.warn("[saigon] optional Hòa Hưng finish unavailable", error);
-      });
+      }
+      if (!loading && !controller.signal.aborted && sites.some(s => s.near)) {
+        loading = true;
+        void loadQuixelPack(software,controller.signal,source).then(result => {
+          if (controller.signal.aborted) { result?.dispose(); return; }
+          pack = result;
+          stageNearby();
+        }).catch(warn);
+      }
+      stageNearby();
     },
     stop() {
       controller.abort();
-      show(false);
-      mounted?.dispose();
-      mounted = undefined;
+      for (const entry of sites) {
+        show(entry,false);
+        entry.pending?.dispose();
+        entry.mounted?.dispose();
+        entry.pending = entry.mounted = undefined;
+      }
+      pack?.dispose();
+      pack = null;
     },
   };
 }

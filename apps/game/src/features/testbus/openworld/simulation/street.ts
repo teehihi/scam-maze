@@ -1,3 +1,4 @@
+import { enableCityBroadleafPilot, HOA_HUNG_TREE_LIMIT, isMarketBroadleaf, type HoaHungTree } from "../../../citymap/cityHoaHungTrees";
 import { planNativeMarketHouse, type CityBuildingAssetSlot } from "../../../citymap/cityBuildingAssetPlan";
 import { atThdMouth, THD_LINK_HALF, THD_LINK_WALK, THD_LINK_Z } from "../world/tranHungDaoLink";
 import { planWestSkyline } from "../world/binhTaySite";
@@ -223,10 +224,12 @@ export function buildStreet(
   manager?: T.LoadingManager,
   onAssetLoaded?: (obj: T.Object3D) => void,
   trafficMgr?: SaigonTrafficManager,
-  opts: { lttSouthSetback?: boolean; thdLink?: boolean; missionHouses?: boolean } = {},
+  opts: { lttSouthSetback?: boolean; thdLink?: boolean; missionHouses?: boolean; broadleafMarketPilot?: boolean } = {},
 ) {
   const environment = new T.Group(); scene.add(environment);
   const solids: Solid[] = [];
+  const broadleafMarketPilot=opts.missionHouses && (opts.broadleafMarketPilot ?? enableCityBroadleafPilot(software,typeof window==="undefined" ? "" : window.location.search));
+  const nativeBroadleaf: {tree: HoaHungTree; fallback:T.Group}[] = [];
   const nativeMissionLots: { slot: CityBuildingAssetSlot; legacy: readonly [T.Group,T.Group] }[] = [];
   const layoutFootprints = new Map<Solid, Solid>();
   const setbacks = opts.lttSouthSetback === true;
@@ -426,19 +429,25 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
 
   function tree(g: T.Group, x: number, z: number, s: number) {
     box(g, [x, 0.165, z], [1.12, 0.02, 1.15], earth, false).receiveShadow = true;
+    const split=broadleafMarketPilot && g.parent===environment && isMarketBroadleaf(x,z) && nativeBroadleaf.length<HOA_HUNG_TREE_LIMIT;
+    const visual=split ? (g.userData.broadleafFallback ??= new T.Group()) as T.Group : g;
+    if (split) {
+      visual.name="classic-market-broadleaf";
+      nativeBroadleaf.push({tree:{x,y:.176,z,scale:s,heightM:7.05*s,yaw:x>0?-Math.PI/2:Math.PI/2,leanX:x>0?-.67:.45,halfX:3.25*s,halfZ:3.25*s},fallback:visual});
+    }
     const top: [number, number, number] = [x + 0.17, 4.65 * s, z + 0.20];
-    rod(g, [x, 0.16, z], [x - 0.08, 1.57 * s, z], 0.195 * s, bark, 0.129 * s, 12);
-    rod(g, [x - 0.08, 1.48 * s, z], top, 0.134 * s, bark, 0.063 * s, 11);
+    rod(visual, [x, 0.16, z], [x - 0.08, 1.57 * s, z], 0.195 * s, bark, 0.129 * s, 12);
+    rod(visual, [x - 0.08, 1.48 * s, z], top, 0.134 * s, bark, 0.063 * s, 11);
     for (let f = 0; f < 6; f++) {
       const angle = f * 2.38 + rng() * 0.28;
       const sink = 0.68 + rng() * 1.7;
       const tx = x + Math.cos(angle) * (2.0 + rng() * 0.42) * s, tz = z + Math.sin(angle) * (1.92 + rng() * 0.5) * s;
       const ty = (3.88 + rng() * 1.95) * s;
       const fork: [number, number, number] = [x + (tx - x) * 0.54, ty - 0.64 * s, z + (tz - z) * 0.50];
-      rod(g, [x, (sink + 1.2) * s, z + 0.08], fork, 0.085 * s, bark, 0.045 * s);
-      rod(g, fork, [tx, ty, tz], 0.046 * s, bark, 0.014 * s, 7);
+      rod(visual, [x, (sink + 1.2) * s, z + 0.08], fork, 0.085 * s, bark, 0.045 * s);
+      rod(visual, fork, [tx, ty, tz], 0.046 * s, bark, 0.014 * s, 7);
       for (let j = 0; j < 3; j++) {
-        const card = plane(g, [tx + Math.sin(angle + j) * 0.24 * s, ty + j * s * 0.25, tz + j * 0.16 * s], [(2.8 + rng() * 1.18) * s, (2.45 + rng() * 0.81) * s], leaves);
+        const card = plane(visual, [tx + Math.sin(angle + j) * 0.24 * s, ty + j * s * 0.25, tz + j * 0.16 * s], [(2.8 + rng() * 1.18) * s, (2.45 + rng() * 0.81) * s], leaves);
         card.rotation.set(-0.20 - rng() * 1.25, angle + j * 1.52, (rng() - 0.5) * 1.25, 'YXZ');
         if(x>0 && Math.abs(card.position.z+10)<6.2){card.position.y=Math.max(card.position.y,5.5);card.position.x+=.42;}
         card.castShadow = true;
@@ -643,6 +652,8 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     batch(far);far.visible=false;batch(block);
     const fallbacks = block.userData.missionFallbacks as { near: T.Group; far: T.Group }[] | undefined;
     if (fallbacks) for (const own of fallbacks) { block.add(own.near); far.add(own.far); }
+    const broadleafFallback = block.userData.broadleafFallback as T.Group | undefined;
+    if (broadleafFallback) { batch(broadleafFallback);block.add(broadleafFallback); }
     freezeStaticMatrices(block);freezeStaticMatrices(far);
   }
 
@@ -908,6 +919,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     // Bake the seed against the original authored footprints so the setback cannot reseed other parcels.
     layoutSolids: layoutFootprints.size ? solids.map(s=>layoutFootprints.get(s)??s) : solids,
     nativeMissionLots,
+    nativeBroadleaf,
     blocks,
     environment,
     setWind(strength: number) {

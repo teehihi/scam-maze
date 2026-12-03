@@ -91,6 +91,27 @@ describe("Lý Thái Tổ east frontage setback", () => {
     street.dispose();
   });
 
+  it("separates only the selected market-tree visuals without moving any solid or altering original blocks",()=>{
+    vi.spyOn(HTMLCanvasElement.prototype,"getContext").mockImplementation(((kind:string)=>kind==="2d"?makeCanvasContext():null) as typeof HTMLCanvasElement.prototype.getContext);
+    const opts={lttSouthSetback:true,thdLink:true,missionHouses:true,broadleafMarketPilot:true};
+    const street=buildStreet(new THREE.Scene(),true,undefined,undefined,undefined,opts);
+    try {
+      expect(street.nativeBroadleaf.length).toBeGreaterThanOrEqual(2);
+      expect(street.nativeBroadleaf.length).toBeLessThanOrEqual(4);
+      for (const {tree,fallback} of street.nativeBroadleaf) {
+        expect(tree.x>0||tree.x< -12.5).toBe(true);
+        expect(tree.z).toBeGreaterThanOrEqual(-151);
+        expect(tree.z).toBeLessThanOrEqual(-116);
+        expect(street.solids.some(r=>(r.x0+r.x1)/2===tree.x&&(r.z0+r.z1)/2===tree.z)).toBe(true);
+        expect(street.blocks.some(b=>b.group===fallback.parent)).toBe(true);
+        expect(fallback.children.length).toBeGreaterThan(0);
+      }
+    } finally {
+      street.dispose();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("limits the procedural mask to the new east frontage and keeps the Bus 06 path/stops and seam",()=>{
     const city=generateCity(undefined,{realWorld:true,urbanStandardization:true});
     const before=buildCitySurface(city,{coreAttached:true});

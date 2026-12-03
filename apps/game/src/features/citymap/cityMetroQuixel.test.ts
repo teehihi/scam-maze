@@ -48,7 +48,7 @@ describe("private Hòa Hưng Quixel finish", () => {
     vi.stubGlobal("fetch", fetch);
     const root = new T.Group(), fallback = new T.Group(), stage = vi.fn();
     root.add(fallback);
-    const finish = mountCityMetroQuixel(root, [lot], false, [fallback], stage);
+    const finish = mountCityMetroQuixel(root, [lot], false, new Map([[lot.id,[fallback]]]), stage);
     expect(finish).toBeDefined();
     finish?.update(-400, 50);
     expect(fetch).not.toHaveBeenCalled();
@@ -78,7 +78,7 @@ describe("private Hòa Hưng Quixel finish", () => {
     const root = new T.Group(), fallback = new T.Group();
     root.add(fallback);
     const stage = vi.fn<StageCityAsset>();
-    const finish = mountCityMetroQuixel(root, [lot], false, [fallback], stage)!;
+    const finish = mountCityMetroQuixel(root, [lot], false, new Map([[lot.id,[fallback]]]), stage)!;
     finish.update(-76.5, 28.5);
     await vi.waitFor(() => expect(stage).toHaveBeenCalledTimes(1));
     expect(loadTexture).toHaveBeenCalledTimes(12);
@@ -107,6 +107,41 @@ describe("private Hòa Hưng Quixel finish", () => {
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(fallback.visible).toBe(true);
     expect(root.children).toEqual([fallback]);
+  });
+
+  it("shares the pack between parcels without swapping either parcel's unfinished fallback early", async () => {
+    vi.stubGlobal("window", {location: { hostname: "localhost", search: "?hoaHung=quixel" }});
+    const fetch = vi.fn().mockResolvedValue({status: 204});
+    vi.stubGlobal("fetch", fetch);
+    const textures = vi.spyOn(T.TextureLoader.prototype, "loadAsync").mockImplementation(async () => new T.Texture());
+    vi.spyOn(GLTFLoader.prototype, "loadAsync").mockImplementation(async () => {
+      const scene = new T.Group();
+      scene.add(new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial()));
+      return {scene} as GLTF;
+    });
+    const root = new T.Group(), original = new T.Group(), other = new T.Group();
+    root.add(original,other);
+    const stage = vi.fn<StageCityAsset>();
+    const next = {...lot,id:"other-site",x0:130,x1:144,z0:35,z1:52,facing:"w" as const,kind:"neighborhood-construction",heightM:7};
+    const reveal = mountCityMetroQuixel(root,[lot,next],false,new Map([[lot.id,[original]],[next.id,[other]]]),stage)!;
+    reveal.update(-77,25);
+    await vi.waitFor(() => expect(stage).toHaveBeenCalledTimes(1));
+    stage.mock.calls[0][1]();
+    expect(original.visible).toBe(false);
+    expect(other.visible).toBe(true);
+    reveal.update(125,45);
+    expect(stage).toHaveBeenCalledTimes(2);
+    expect(other.visible).toBe(true);
+    expect(original.visible).toBe(true);
+    stage.mock.calls[1][1]();
+    expect(other.visible).toBe(false);
+    expect((stage.mock.calls[0][0].children[0] as T.Mesh).material)
+      .toBe((stage.mock.calls[1][0].children[0] as T.Mesh).material);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(textures).toHaveBeenCalledTimes(12);
+    reveal.stop();
+    expect(root.children).toEqual([original,other]);
+    expect(other.visible).toBe(true);
   });
 
 });

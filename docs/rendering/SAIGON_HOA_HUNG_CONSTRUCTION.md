@@ -75,7 +75,7 @@ pnpm --filter @scammaze/game exec vite --host 127.0.0.1 --port 5174 --strictPort
 ```
 
 Use the actual downloaded ZIP filename. The supplied `unfinished_building_low.zip` is 44,116,029 bytes and matches the checksum above. Open
-`http://127.0.0.1:5174/saigon?quality=high&t=-76.5,28.5&ty=.10&yaw=3.14159&pitch=.12`.
+`http://127.0.0.1:5174/saigon?debug=1&hud=0&quality=high&t=-76.5,28.5&ty=.10&yaw=3.14159&pitch=.12`.
 Add `&hoaHung=off` to compare the fallback from the same camera. Pack contents are twelve
 maps (Albedo = sRGB, Normal/Roughness/AO = data) for `ugiscdsew`, `ug3sbcady`, and `ugtmehro`,
 and three local FBX-to-GLB derivatives (pillar `ukigcctfa`, rubble `tgdtfg0da`, small fracture
@@ -93,8 +93,8 @@ playable with the authored fallback when the optional assets fail to load.
 need no readiness request, while loopback development verifies the local pack once. Missing/incomplete pack or failed decode leaves the original four city batches in place.
 The replacement is staged through the city's existing texture, geometry and shader reveal queue
 and swaps only after preparation. It switches back beyond 120 m; the warmed resources stay
-available for re-entry, then are released on city teardown. No other neighborhood requests the
-pack. With the verified Low ZIP and Blender 4.3.2, reusing the source JPEG in each scan rather than
+available for re-entry, then are released on city teardown. The same pack is shared by the surveyed neighborhood
+construction lots below. With the verified Low ZIP and Blender 4.3.2, reusing the source JPEG in each scan rather than
 Blender’s expanded roughness PNG reduced the pack from 3,316,258 to 2,573,138 bytes (22.4%).
 Independent decoded green-channel comparison was pixel-identical for all three scan roughness
 maps; all remaining buffer payloads and geometry were unchanged. No texture resolution was reduced.
@@ -109,3 +109,20 @@ the preparation queue; its longest single step was ~115 ms. This is not a hardwa
 frame-pacing result. Full `/saigon`, the MacBook M4 GPU and broader-device performance still
 require playtesting. If material upload stutter reproduces on hardware, profile the texture
 upload queue first; no texture resolution was reduced from the visually approved 1K pack here.
+
+## Neighborhood rollout
+
+Four reviewed empty lots now use the same construction kit: two across from the Hòa Hưng
+site on Hẻm 434, one on Hẻm 184, and one on Lý Thái Tổ south of the market approach. Each
+site has a scaled open concrete frame, corrugated perimeter, the existing red fence model,
+and the construction notice facing the street. Protected facilities, roads, sidewalks, and
+mission points take precedence; a site is skipped if those footprints change. These are
+closed construction lots, not new missions or enterable buildings.
+
+The existing optional 15-file pack is fetched and decoded once per mounted city. Sites have
+separate geometry and reveal states but share the maps and source models. Plain builds keep
+the textured fallback kit and do not request Megascans. No global changes to lighting or
+post-processing. Software WebGL was used for cropped scene review, not a whole-map FPS claim.
+
+Local review pose facing the two new lots (not the original site):
+`/saigon?debug=1&hud=0&hour=13&t=-78,32.3&ty=0.16&yaw=0&pitch=0.06`.

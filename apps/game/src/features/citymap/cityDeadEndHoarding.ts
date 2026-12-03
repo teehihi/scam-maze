@@ -60,7 +60,7 @@ export function planCityDeadEndCaps(city: Pick<City,"streets"> & { buildings?: r
     bounds:{x0:x-half-1.6,x1:capEnd,z0:z-.11,z1:z+.11}}];
 }
 
-const modelURL=new URL("./assets/chulong-user-fence.glb",import.meta.url).href;
+export const constructionFenceURL=new URL("./assets/chulong-user-fence.glb",import.meta.url).href;
 const FENCE_HEIGHT=1.98;
 const FENCE_DEPTH=.22;
 const boardURL=new URL("./assets/chulong-construction-reference.png",import.meta.url).href;
@@ -69,7 +69,7 @@ const SCREEN_HEIGHT=3.31;
 const SCREEN_OFFSET=.65;
 const ground=.016;
 
-function mountConstructionNotices(root:T.Object3D,positions:readonly number[],z:number,width=SIGN_WIDTH,height=2.65) {
+export function mountConstructionNotices(root:T.Object3D,positions:readonly number[],z:number,width=SIGN_WIDTH,height=2.65) {
   // Map the face of the supplied board, not its legs. The mask retains the
   // original metal rails and lets the backing show through the open spaces.
   const crop={x0:90,x1:819,y0:126,y1:570};
@@ -120,7 +120,7 @@ function mountConstructionNotices(root:T.Object3D,positions:readonly number[],z:
   }
 }
 
-export function instanceClosedRoadFence(scene:T.Group, bounds:CityRect,software:boolean) {
+export function instanceClosedRoadFence(scene:T.Group, bounds:CityRect,software:boolean, height = FENCE_HEIGHT) {
   const size=new T.Box3().setFromObject(scene).getSize(new T.Vector3());
   if (size.x<.2||size.y<.2||size.z<.002)return null;
   const model = scene.children.find((el):el is T.Mesh=>el instanceof T.Mesh);
@@ -128,7 +128,7 @@ export function instanceClosedRoadFence(scene:T.Group, bounds:CityRect,software:
   const dx=bounds.x1-bounds.x0, dz=bounds.z1-bounds.z0;
   const crosswise=dz>dx;
   const length=crosswise?dz:dx;
-  const count=Math.ceil(length/(size.x*FENCE_HEIGHT/size.y));
+  const count=Math.ceil(length/(size.x*height/size.y));
   const width=length/count;
   const mesh=new T.InstancedMesh(model.geometry,model.material,count);
   mesh.name="long-q9-model-fence";
@@ -137,7 +137,7 @@ export function instanceClosedRoadFence(scene:T.Group, bounds:CityRect,software:
   const pivot=(bounds.z0+bounds.z1)/2;
   const rotate=new T.Matrix4().makeRotationY(-Math.PI/2);
   for(let i=0;i<count;i++){
-    matrix.makeScale((width+.009)/size.x,FENCE_HEIGHT/size.y,FENCE_DEPTH/size.z);
+    matrix.makeScale((width+.009)/size.x,height/size.y,FENCE_DEPTH/size.z);
     if(crosswise){
       matrix.premultiply(rotate);
       matrix.setPosition((bounds.x0+bounds.x1)/2,ground,bounds.z0+width*(i+.5));
@@ -178,7 +178,7 @@ export function mountCityDeadEndCaps(parent:T.Object3D, caps:readonly CityDeadEn
     root.add(returnSheet);
     return [bounds,returnBounds];
   });
-  void new GLTFLoader().loadAsync(modelURL).then(({scene})=>{
+  void new GLTFLoader().loadAsync(constructionFenceURL).then(({scene})=>{
     if(!root.parent){disposeScene(scene);return;}
     for(const bounds of pending){
       const fence=instanceClosedRoadFence(scene,bounds,software);
