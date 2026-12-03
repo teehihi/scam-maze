@@ -36,6 +36,14 @@ Not included unless stated: domain registration and DNS (section 9), Vercel, any
 external database providers (for example Neon), taxes, and AWS services that are not part of the
 plan (for example NAT gateways, RDS, WAF, Secrets Manager); see section 11.
 
+The game client is hosted separately on Cloudflare Workers Static Assets and is not part of the
+AWS baseline. Cloudflare's published pricing says static asset requests are free and unlimited,
+with no separate asset storage charge. Dynamic Worker code would have separate Workers pricing
+and limits. The current build contains 963 files; its largest file is 24,192,268 bytes (about
+23.1 MiB), within the published Workers Free limits of 20,000 files per version and 25 MiB per
+file. Recheck these limits if the asset bundle grows. Sources: [static asset billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
+and [Workers limits](https://developers.cloudflare.com/workers/platform/limits/).
+
 ## 3. Monthly cost breakdown (baseline, supplied)
 
 | AWS service / category | Month 1 | Month 2 | Month 3 | 3-month total |
@@ -217,7 +225,7 @@ See section 8.
 | Eligible services | As listed in the credit terms. |
 | Excluded charges | AWS promotional credit terms exclude, among others, **Route 53 domain registration and transfer**, AWS Marketplace, some AWS Support plans, training and certification, and upfront fees for Savings Plans or Reserved Instances. AWS documentation states that credits cannot pay for [registering a domain with Route 53](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/domain-register.html). |
 | Taxes | Check whether tax is charged on top of usage in your billing country and whether the credit covers it. |
-| Non-AWS services | Vercel, Neon, any AI provider and any domain registrar are **not** covered. |
+| Non-AWS services | Cloudflare, Vercel, Neon, any AI provider and any domain registrar are **not** covered. Cloudflare static asset delivery currently has no separate request or storage charge under its published pricing. |
 
 **Billing controls (recommended before the first deployment):**
 
