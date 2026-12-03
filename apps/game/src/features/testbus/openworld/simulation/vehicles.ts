@@ -63,6 +63,7 @@ export function streetVehicles(
   parkedBikes: ParkedBikeSlot[] = [],
   onAssetLoaded?: (obj: T.Object3D) => void,
   onRigReady?: (index: number, info: LoadedVehicleRigInfo) => void,
+  managed = Boolean(onRigReady),
 ) {
   const load = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   let disposed = false;
@@ -92,7 +93,6 @@ export function streetVehicles(
     radius?: number,
     crewRoot?: T.Object3D,
   ) => {
-    const managed = Boolean(onRigReady);
     const fwd = hostForward(host, direction, managed);
     const signs = wheelSpinSigns(host, wheels, fwd);
     const rad = radius ?? (wheels[0] ? wheelRadius(wheels[0], fallbackRadius) : fallbackRadius);
@@ -112,7 +112,7 @@ export function streetVehicles(
         wheelRadius: rad,
         crewHead: findHeadBone(crewRoot),
       });
-      return;
+      if (managed) return;
     }
 
     moving.push({
@@ -154,7 +154,7 @@ export function streetVehicles(
         root.addLevel(new T.Object3D(), 68, 0.1);
         host.add(root);
         host.updateWorldMatrix(true, true);
-        const fwd = hostForward(host, traffic[index].direction, Boolean(onRigReady));
+        const fwd = hostForward(host, traffic[index].direction, managed);
         if (markLampParts(host, root, fwd).head) {
           addHeadlightBeam(host, root, fwd, "moto");
         }
@@ -187,7 +187,7 @@ export function streetVehicles(
         host.children.forEach((c) => (c.visible = false));
         host.add(root);
         host.updateWorldMatrix(true, true);
-        const fwd = hostForward(host, traffic[index].direction, Boolean(onRigReady));
+        const fwd = hostForward(host, traffic[index].direction, managed);
         const motoLamps = markLampParts(host, root, fwd);
         const { vehicle, crew } = await equipVehicle({
           host,
@@ -197,6 +197,7 @@ export function streetVehicles(
           variant: crewCount++,
           isDisposed: () => disposed,
         });
+        if (!crew) { vehicle.removeFromParent(); continue; }
         if (motoLamps.head) addHeadlightBeam(host, vehicle, fwd, "moto");
         onAssetLoaded?.(vehicle);
         if (crew) onAssetLoaded?.(crew.root);
@@ -235,7 +236,7 @@ export function streetVehicles(
     host.children.forEach((c) => (c.visible = false));
     host.add(vehicle);
     host.updateWorldMatrix(true, true);
-    const fwd = hostForward(host, direction, Boolean(onRigReady));
+    const fwd = hostForward(host, direction, managed);
     const lamps = markLampParts(host, vehicle, fwd);
     const { vehicle: placed, crew } = await equipVehicle({
       host,
@@ -245,7 +246,7 @@ export function streetVehicles(
       variant: crewCount++,
       isDisposed: () => disposed,
     });
-    if (disposed) return;
+    if (disposed || !crew) { placed.removeFromParent(); return; }
     const wheels: T.Object3D[] = [];
     placed.traverse((o) => {
       if (/^wheel_/i.test(o.name)) wheels.push(o);

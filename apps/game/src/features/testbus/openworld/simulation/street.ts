@@ -10,15 +10,17 @@ import {DISTRICT_START, DISTRICT_BLOCK} from './q10-plan';
 import {districtFinishes} from './q10-materials';
 import {makeSurveyKit,SURVEY} from './survey462';
 import {freezeStaticMatrices} from '../world/meshBatcher';
-import {streetVehicles, VAN_LENGTH, type ParkedBikeSlot} from './vehicles';
+import {streetVehicles, VAN_LENGTH, type ParkedBikeSlot, type LoadedVehicleRigInfo} from './vehicles';
 import { attachDynamicLamps } from './vehicleLights';
 import { type SaigonTrafficManager } from '../traffic';
+import { sampleEdge } from '../traffic/roadGraph';
+import { testOBBvsOBB, vehicleToOBB } from '../traffic/collisionSystem';
 import * as T from 'three';
 import { CURB_HEIGHT, rect, ROUTE_BOARD, STOP_SIGN, type Point, type Solid } from './boarding';
 import { ROUTE } from './transit';
 import { BUS_SHELTER_ROOF } from './busShelterRoof';
 import { BENCH_LOCAL_Z, BENCH_X } from './benchSeats';
-import { asset, batch, box, contact, contactMaterial, granular, label, lamp, material, mesh, orb, plane, polygon, random, rod, rounded, textLabel, tube, write } from './scene-kit';
+import { asset, batch, box, contact, contactMaterial, granular, label, lamp, material, mesh, plane, polygon, random, rod, rounded, textLabel, tube, write } from './scene-kit';
 
 const WIDTH = SURVEY.width;
 const X_ANGLE = -Math.PI / 2;
@@ -167,55 +169,6 @@ function stopEnvironment(parent: T.Group, solids: Solid[], stopZ: number, destin
   contact(g, 2.75, 0.173, centre, 3.85, 9.2, shade);
   g.position.z = stopZ;
   batch(g);
-}
-
-function scooter(parent: T.Group, paint: T.Material, rider: boolean, trim: ReturnType<typeof bikeMaterials>) {
-  const group = new T.Group(); parent.add(group);
-  const { rubber, gray, chrome, seat, headlight, brake, skin, cloth, pants, helmet } = trim;
-  for (const z of [-0.65, 0.64]) {
-    const wheel = mesh(group, new T.TorusGeometry(0.222, 0.055, 10, 24), rubber, [0, 0.278, z]); wheel.rotation.y = Math.PI / 2;
-    const rim = mesh(group, new T.TorusGeometry(0.165, 0.018, 6, 20), chrome, [0, 0.278, z]); rim.rotation.y = Math.PI / 2;
-    rod(group, [-0.064, 0.278, z], [0.065, 0.278, z], 0.085, gray);
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3;
-      rod(group, [0.007, 0.278, z], [0.0, 0.278 + Math.sin(a) * 0.17, z + Math.cos(a) * 0.17], 0.010, gray, 0.006, 5);
-    }
-  }
-  rounded(group, [0, 0.43, 0.005], [0.35, 0.14, 0.88], 0.062, gray);
-  const rear = rounded(group, [0, 0.65, 0.47], [0.42, 0.37, 0.84], 0.148, paint); rear.rotation.x = 0.09;
-  rounded(group, [0, 0.86, 0.37], [0.36, 0.105, 0.72], 0.049, seat);
-  const front = rounded(group, [0, 0.68, -0.55], [0.36, 0.52, 0.25], 0.12, paint); front.rotation.x = -0.28;
-  orb(group, [0, 0.48, -0.68], [0.106, 0.079, 0.225], paint);
-  for (const x of [-0.098, 0.098]) rod(group, [x, 0.28, -0.66], [x, 0.94, -0.48], 0.023, chrome);
-  rod(group, [-0.32, 1.02, -0.47], [0.32, 1.02, -0.47], 0.027, gray);
-  rounded(group, [0, 1.014, -0.51], [0.32, 0.154, 0.14], 0.06, paint);
-  rounded(group, [0, 1.014, -0.588], [0.19, 0.065, 0.021], 0.015, headlight);
-  for (const x of [-0.23, 0.23]) {
-    rod(group, [x, 1.02, -0.44], [x * 1.32, 1.17, -0.52], 0.012, chrome);
-    orb(group, [x * 1.32, 1.18, -0.52], [0.066, 0.035, 0.03], gray);
-  }
-  rounded(group, [0, 0.72, 0.861], [0.24, 0.086, 0.031], 0.022, brake);
-  box(group, [0, 0.47, 0.83], [0.18, 0.135, 0.015], chrome);
-  if (rider) {
-    const torso = rounded(group, [0, 1.10, 0.28], [0.38, 0.47, 0.22], 0.10, cloth); torso.rotation.x = 0.19;
-    orb(group, [0, 1.45, 0.20], [0.105, 0.136, 0.113], skin);
-    orb(group, [0, 1.52, 0.217], [0.125, 0.111, 0.134], helmet);
-    rounded(group, [0, 1.52, 0.092], [0.155, 0.038, 0.073], 0.016, gray);
-    for (const side of [-1, 1]) {
-      rod(group, [side * 0.14, 1.24, 0.22], [side * 0.24, 1.06, -0.13], 0.057, cloth, 0.045);
-      rod(group, [side * 0.24, 1.06, -0.13], [side * 0.27, 1.02, -0.45], 0.044, cloth, 0.032);
-      orb(group, [side * 0.27, 1.02, -0.45], [0.036, 0.04, 0.057], skin);
-      rod(group, [side * 0.13, 0.895, 0.29], [side * 0.23, 0.63, -0.14], 0.071, pants, 0.052);
-      rod(group, [side * 0.23, 0.63, -0.14], [side * 0.15, 0.456, 0.07], 0.056, pants, 0.043);
-      rounded(group, [side * 0.15, 0.465, 0.016], [0.1, 0.083, 0.20], 0.035, seat);
-    }
-  }
-  batch(group);
-  return group;
-}
-
-function bikeMaterials() {
-  return { rubber: material(0x171b1b, 0.92), gray: material(0x252929, 0.54, 0.30), chrome: material(0xa7abab, 0.44, 0.65), seat: material(0x242525, 0.84), headlight: lamp(0xe7e4cb, 0.35), brake: lamp(0x952f20, 0.45), skin: material(0xa76e50, 0.75), cloth: material(0x40574a), pants: material(0x2c3438), helmet: material(0xd3d1b5, 0.34, 0.15) };
 }
 
 export function buildStreet(
@@ -579,8 +532,6 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     solids.push(rect(x, z, 0.33, 0.33));
   }
 
-  const paintColors = [0x782e29, 0x52686c, 0xaab1a6, 0x5a4c37, 0x434748].map((color) => material(color, 0.34, 0.31));
-  const trim = bikeMaterials();
   const parkedBikeSlots: ParkedBikeSlot[] = [];
   const surveyStucco=driveTexture(loader,"stucco-map");const kit=makeSurveyKit(surveyStucco,shopfronts,finishes,software?null:driveTexture(loader,"stucco-normal",false));
   const blocks: { group: T.Group; far:T.Group; start: number }[] = [];
@@ -768,7 +719,9 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     root.add(chassis);
     environment.add(root);
 
-    const body = scooter(chassis, paintColors[i % paintColors.length], true, trim);
+    const body = new T.Group();
+    chassis.add(body);
+    root.visible = false;
     if (trafficMgr) {
       // In TrafficManager frame, +Z is forward -> flip host by PI so host(-Z) maps to chassis(+Z)!
       body.rotation.y = Math.PI;
@@ -776,7 +729,6 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
       root.position.set(sp.x, 0, [-112, -32, -54, -72, -3, -48, 21][i]);
       root.rotation.y = sp.direction > 0 ? Math.PI : 0;
     }
-    contact(chassis, 0, 0.007, 0, 1.1, 2.35, shade);
     return {
       id: `LTT_MOTO_${i}`,
       root,
@@ -798,6 +750,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   const carRoot = new T.Group();
   const carChassis = new T.Group();
   const car = new T.Group();
+  carRoot.visible = false;
   carRoot.add(carChassis);
   carChassis.add(car);
   environment.add(carRoot);
@@ -833,6 +786,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   const truckRoot = new T.Group();
   const truckChassis = new T.Group();
   const truck = new T.Group();
+  truckRoot.visible = false;
   truckRoot.add(truckChassis);
   truckChassis.add(truck);
   environment.add(truckRoot);
@@ -854,59 +808,58 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     laneIndex: 0,
   });
 
-  // Register all 9 Lý Thái Tổ vehicles into unified SaigonTrafficManager
-  if (trafficMgr) {
-    for (const slot of traffic) {
-      trafficMgr.spawnVehicle({
-        id: slot.id,
-        category: slot.category,
-        edgeId: slot.edgeId,
-        s: slot.s,
-        laneIndex: slot.laneIndex,
-        halfWidth: slot.halfWidth,
-        halfLength: slot.halfLength,
-        // Slots 0, 4 and 6 carry the Báo Thủ model (vehicles.ts, addRider("baothu", ...)).
-        reckless: /^LTT_MOTO_[046]$/.test(slot.id),
-        rig: {
-          root: slot.root,
-          chassis: slot.chassis,
-          wheels: [],
-          wheelRadius: slot.category === "moto" ? 0.28 : 0.34,
-          lights: null,
-        },
-      });
-    }
-  }
-
+  // Don't simulate invisible vehicles or show stand-ins while the GLBs stream.
+  // Successful GLB/crew preparation only queues work; use the current player and
+  // vehicle positions at insertion rather than the positions at request time.
+  const pendingTraffic = new Map<number, LoadedVehicleRigInfo>();
+  const active = new Set<number>();
   const fleet = streetVehicles(
-    traffic,
-    parkedMPV,
-    van,
-    truck,
-    parkedBikeSlots,
-    onAssetLoaded,
-    trafficMgr
-      ? (index, info) => {
-          const slot = traffic[index];
-          if (!slot) return;
-          const lights = attachDynamicLamps(
-            slot.chassis,
-            slot.halfWidth,
-            slot.halfLength,
-            slot.category === "moto",
-          );
-          trafficMgr.attachRig(slot.id, {
-            root: slot.root,
-            chassis: slot.chassis,
-            wheels: info.wheels,
-            wheelRadius: info.wheelRadius,
-            lights,
-            crewHead: info.crewHead,
-            crewHeadRestQ: info.crewHead ? info.crewHead.quaternion.clone() : undefined,
-          });
-        }
-      : undefined,
+    traffic, parkedMPV, van, truck, parkedBikeSlots, onAssetLoaded,
+    (index, rig) => pendingTraffic.set(index, rig),
+    Boolean(trafficMgr),
   );
+  let nextAdmission = 0;
+  const admitReadyTraffic = (player: Point, time: number) => {
+    if (!pendingTraffic.size || time < nextAdmission) return;
+    nextAdmission = time + 0.3;
+    for (const [index, info] of pendingTraffic) {
+      const slot = traffic[index];
+      if (!slot) { pendingTraffic.delete(index); continue; }
+      if (trafficMgr) {
+        const edge = trafficMgr.graph.edges.get(slot.edgeId);
+        if (!edge) { pendingTraffic.delete(index); continue; }
+        const latOffset = slot.category === "moto" ?
+          edge.motoLatRange[0] + (edge.motoLatRange[1] - edge.motoLatRange[0]) * (0.4 + (index % 4) * 0.12) :
+          edge.carLaneOffsets[Math.min(slot.laneIndex, edge.carLaneOffsets.length - 1)];
+        const s = [0, -8, 8, -16, 16].map(delta => slot.s + delta).find(candidate => {
+          if (candidate < 7 || candidate > edge.length - 8 ||
+              (edge.busStopS !== undefined && Math.abs(candidate - edge.busStopS) < 13)) return false;
+          const p = sampleEdge(edge, candidate, latOffset);
+          if (Math.hypot(player.x - p.x, player.z - p.z) < 14) return false;
+          const bounds = { x:p.x, z:p.z, fx:p.tx, fz:p.tz, rx:p.rx, rz:p.rz,
+            halfWidth:slot.halfWidth, halfLength:slot.halfLength };
+          return !trafficMgr.collisions.ambientSpawnHitsStatic(bounds) &&
+            !trafficMgr.vehicles.some(v => Math.abs(v.x-p.x)<18 && Math.abs(v.z-p.z)<18 &&
+              testOBBvsOBB(bounds, vehicleToOBB(v, .18, 2)).hit);
+        });
+        if (s === undefined) continue;
+        trafficMgr.spawnVehicle({
+          id:slot.id, category:slot.category, edgeId:slot.edgeId, s, latOffset, laneIndex:slot.laneIndex,
+          halfWidth:slot.halfWidth, halfLength:slot.halfLength,
+          reckless:/^LTT_MOTO_[046]$/.test(slot.id),
+          rig:{
+            root:slot.root, chassis:slot.chassis, wheels:info.wheels, wheelRadius:info.wheelRadius,
+            lights:attachDynamicLamps(slot.chassis,slot.halfWidth,slot.halfLength,slot.category === "moto"),
+            crewHead:info.crewHead, crewHeadRestQ:info.crewHead?.quaternion.clone(),
+          },
+        });
+      }
+      active.add(index);
+      slot.root.visible = true;
+      pendingTraffic.delete(index);
+      break; // Spread ready vehicle insertions over successive frames.
+    }
+  };
   const velocities = traffic.map((t) => t.speed);
   // Pre-bind emissiveMap at build time so street.wet() NEVER triggers runtime shader recompilation!
   for (const m of [...shopNames, ...choLonSigns, ...shopfronts, periodFacade]) {
@@ -952,6 +905,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
       balconyGlass.emissiveIntensity = 0.45;
     },
     update(dt: number, player: Point, time: number, skipBlockCull = false) {
+      admitReadyTraffic(player, time);
       if (!trafficMgr) fleet.update();
       sway.value = time;
       if (rotor instanceof T.MeshStandardMaterial) rotor.map!.rotation = time * 5;
@@ -970,12 +924,13 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
       const signal = tick < 10 ? 2 : tick < 12 ? 1 : 0;
 
       for (const [i, slot] of traffic.entries()) {
+        if (!active.has(i)) continue;
         const { root, direction, speed } = slot;
         const ahead = (player.z - root.position.z) * direction;
         const giveWay = Math.abs(player.x - root.position.x) < 1.0 && ahead > -0.7 && ahead < 3.8;
         let gap = Infinity;
-        for (const other of traffic) {
-          if (other === slot || other.direction !== direction || Math.abs(other.x - slot.x) > 1) continue;
+        for (const [otherIndex, other] of traffic.entries()) {
+          if (!active.has(otherIndex) || other === slot || other.direction !== direction || Math.abs(other.x - slot.x) > 1) continue;
           const d = (other.root.position.z - root.position.z) * direction;
           if (d > 0) gap = Math.min(gap, d - other.halfLength - slot.halfLength - 0.8);
         }

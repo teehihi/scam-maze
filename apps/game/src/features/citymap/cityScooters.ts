@@ -3,6 +3,7 @@ import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { mountAtlasVehicleLamps } from "./cityVehicleAtlasLamps";
 import { addCrew, type SeatSpec } from "../testbus/openworld/simulation/vehicleCrew";
+import { fitCityStandingHelmet } from "./cityRiderHelmets";
 import { MTP_SCOOTER_ASSET, mountCityMtpScooterRider } from "./cityMtpScooterRider";
 
 const SCOOTER_NAMES = ["vario", "vision"] as const;
@@ -57,9 +58,10 @@ export interface CityScooterTemplate {
   mtpChassis?: THREE.Group;
 }
 
-export async function loadCityScooters(loader: GLTFLoader, cancelled: () => boolean): Promise<CityScooterTemplate[]> {
-  const mtpSource = loader.loadAsync(MTP_SCOOTER_ASSET).then(gltf => gltf.scene, () => null);
-  const results = await Promise.all(SCOOTER_NAMES.map(async (name): Promise<CityScooterTemplate | null> => {
+export async function loadCityScooters(loader: GLTFLoader, cancelled: () => boolean, compatibility = false): Promise<CityScooterTemplate[]> {
+  const mtpSource = compatibility ? Promise.resolve(null) : loader.loadAsync(MTP_SCOOTER_ASSET).then(gltf => gltf.scene, () => null);
+  const names = compatibility ? (["vision"] as const) : SCOOTER_NAMES;
+  const results = await Promise.all(names.map(async (name): Promise<CityScooterTemplate | null> => {
     try {
       const { scene } = await loader.loadAsync(`/assets/saigon/scooters/${name}.glb`);
       if (cancelled() || cityScooterWheels(scene).length !== 2) return null;
@@ -76,6 +78,8 @@ export async function loadCityScooters(loader: GLTFLoader, cancelled: () => bool
       const seat = cityScooterSeat(name);
       const [rider, source] = await Promise.all([addCrew(chassis, seat, "moto", LANDMARKS[name].riderVariant, cancelled), mtpSource]);
       if (!rider || cancelled()) return null;
+      // Fit once on this seated template; instances clone its correct bone-local pose.
+      fitCityStandingHelmet(rider.root, LANDMARKS[name].riderVariant);
       const mtpChassis = new THREE.Group();
       mtpChassis.add(scene.clone(true));
       try {
@@ -85,7 +89,7 @@ export async function loadCityScooters(loader: GLTFLoader, cancelled: () => bool
       }
       return { name, chassis };
     } catch (error) {
-      console.warn(`[saigon] could not prepare ${name}; retaining the original scooter`, error);
+      console.warn(`[saigon] could not prepare ${name}; skipping that model without a seated rider`, error);
       return null;
     }
   }));

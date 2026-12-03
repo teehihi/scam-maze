@@ -3,7 +3,7 @@ import * as T from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { buildSaigonLayout } from "./cityLayoutData";
 import { buildCitySurface } from "./citySurface";
-import { extendTrafficGraph, prepareCityVehicleVisual, spawnCityVehicles } from "./cityTraffic";
+import { extendTrafficGraph, spawnCityVehicles } from "./cityTraffic";
 import { CITY_TRAFFIC_BUDGET, CITY_TRAFFIC_DISTRICTS, cityTrafficSlot, spawnSpotClear, trafficCityCategory } from "./cityTrafficSupply";
 import { SaigonTrafficManager } from "../testbus/openworld/traffic";
 import { testOBBvsOBB,vehicleToOBB } from "../testbus/openworld/traffic/collisionSystem";
@@ -13,18 +13,31 @@ vi.mock("../testbus/openworld/simulation/vehicleLights",()=>({
   addHeadlightBeam:()=>{}, markLampParts:()=>({head:false}), mountRoundLamp:()=>({geometry:new T.BufferGeometry()}),
   attachDynamicLamps:()=>({setBrake:()=>{},setBlinker:()=>{}}),
 }));
-vi.mock("./cityScooters",()=>({loadCityScooters:vi.fn(async()=>[]),selectCityScooter:()=>undefined,cloneCityScooter:vi.fn()}));
+vi.mock("./cityScooters",()=>({
+  loadCityScooters:vi.fn(async()=>[{name:"vision",chassis:new T.Group()}]),
+  cloneCityScooter:()=> {
+    const chassis = new T.Group();
+    const crew = new T.Mesh(new T.BufferGeometry());
+    crew.name = "VehicleCrew";
+    chassis.add(crew);
+    return {chassis,wheels:[new T.Group(),new T.Group()]};
+  },
+}));
+vi.mock("../testbus/openworld/simulation/vehicleCrew",()=>({
+  findSeat:()=>({}),
+  addCrew:async()=>{ const root = new T.Group(); root.name="VehicleCrew"; return {root}; },
+  wheelRadius:()=>.27,
+  wheelSpinSigns:()=>[],
+}));
 
 afterEach(()=>vi.restoreAllMocks());
 describe("budgeted Saigon route traffic",()=>{
-  it("interleaves the same 72/20/8 vehicle mix and uses the real median-detail ridden mesh",()=>{
+  it("interleaves the same 72/20/8 vehicle mix for eligible modeled vehicles",()=>{
     const seq=Array.from({length:25},(_,i)=>trafficCityCategory(i));
     expect(seq.filter(c=>c==="moto")).toHaveLength(18);
     expect(seq.filter(c=>c==="car")).toHaveLength(5);
     expect(seq.filter(c=>c==="van")).toHaveLength(2);
-    const model=new T.Group(),high=new T.Group(),mid=new T.Group();
-    high.name="BikeRider_LOD0";mid.name="BikeRider_LOD1";model.add(high,mid);
-    expect(prepareCityVehicleVisual(model,"moto").children.map(o=>o.name)).toEqual(["BikeRider_LOD1"]);
+
   });
 
   it("rejects stops, junctions, nearby players, standing vehicles and authored solids before placing a new rig",()=>{
@@ -52,10 +65,7 @@ describe("budgeted Saigon route traffic",()=>{
     traffic.setStaticObstacles(city.buildings.filter(b=>!b.walkable));
     const busEdges=BUS06_ROUTE_EDGES.map(id=>traffic.graph.edges.get(id));
     traffic.registerBus06(-6,-146,0);
-    vi.spyOn(GLTFLoader.prototype,"loadAsync").mockImplementation(async ()=>{
-      const scene=new T.Group();const proxy=new T.Group();proxy.name="BikeRider_LOD1";scene.add(proxy);
-      return {scene} as GLTF;
-    });
+    vi.spyOn(GLTFLoader.prototype,"loadAsync").mockImplementation(async ()=>({scene:new T.Group()}) as GLTF);
     const run=await spawnCityVehicles(traffic,extension,new T.Group(),{compatibility});
     const cap=CITY_TRAFFIC_BUDGET[compatibility?"compatibility":"standard"];
     expect(run.spawned).toBe(cap.total);
@@ -64,6 +74,7 @@ describe("budgeted Saigon route traffic",()=>{
     expect(Object.values(run.priority).every(n=>n<=cap.priorityPerDistrict)).toBe(true);
     expect(BUS06_ROUTE_EDGES.map(id=>traffic.graph.edges.get(id))).toEqual(busEdges);
     const fleet=traffic.vehicles.filter(v=>v.id.startsWith("CITY_VEH_"));
+    expect(fleet.every(v=>v.rig?.chassis.getObjectByName("VehicleCrew"))).toBe(true);
     for(let i=0;i<fleet.length;i++)for(let j=0;j<i;j++){
       const a=fleet[i],b=fleet[j];
       if((a.x-b.x)**2+(a.z-b.z)**2<=60)expect(testOBBvsOBB(vehicleToOBB(a),vehicleToOBB(b)).hit).toBe(false);

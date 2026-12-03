@@ -13,12 +13,13 @@ import { mountAtlasVehicleLamps } from "./cityVehicleAtlasLamps";
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { City, CityStreet } from './cityGen';
-import { cloneCityScooter, loadCityScooters, selectCityScooter } from './cityScooters';
+import { cloneCityScooter, loadCityScooters } from './cityScooters';
 import { isCityMtpScooterSlot } from './cityMtpScooterRider';
 import { sampleCityTurnaround, trafficStopLineInset, type SaigonRoadGraph } from '../testbus/openworld/traffic/roadGraph';
 import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
-import { wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
+import { addCrew, findSeat, wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
 import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X, CITY_MEDIAN_END_CLEARANCE_M, sidewalkWidthOf, urbanRoadProfile } from './roadSpec';
 import { isLttSurveyTailAsphalt, LTT_SEAM_LANE_WIDTH, LTT_SEAM_NORTHBOUND_X, LTT_SEAM_SOUTHBOUND_X, LTT_SOUTH_SEAM_APPROACH_ID, LTT_SOUTH_SEAM_IN, LTT_SOUTH_SEAM_OUT } from "./cityLttSouthSeam";
 import { buildUrbanStreetPlan } from "./cityUrbanNetwork";
@@ -844,18 +845,18 @@ const CAR_MODELS = [
   '/assets/testbus/ow/models/vehicles/savanna.glb',
   '/assets/testbus/ow/models/vehicles/mula_van.glb',
 ];
-const MOTO_MODEL = '/assets/testbus/ow/models/bike-rider.optimized.glb';
 
 type LoadedCityVehicle = {
-  category: 'moto' | 'car' | 'van';
+  category: 'car' | 'van';
   url: string;
   chassis: THREE.Group;
+  driver: THREE.Group;
 };
 
 /** Rotate a model's measured front axle onto the graph's +Z vehicle-forward axis. */
 export function cityVehicleYawCorrection(
   model: THREE.Object3D,
-  category: LoadedCityVehicle['category'],
+  category: CityTrafficCategory,
 ): number {
   model.updateWorldMatrix(true, true);
   const front: THREE.Vector3[] = [];
@@ -880,14 +881,10 @@ export function cityVehicleYawCorrection(
 /** Assemble once per asset; clones share lamp geometry and independent controls are bound per vehicle. */
 export function prepareCityVehicleVisual(
   source: THREE.Group,
-  category: LoadedCityVehicle["category"],
+  category: CityTrafficCategory,
 ): THREE.Group {
   const chassis = new THREE.Group();
-  // The authored/mission bikes retain their native 3-tier rig. The mass fleet uses
-  // the original medium bike+rider mesh instead of duplicating LOD0 on every street.
-  const detailed = category === "moto" ? (source.getObjectByName("BikeRider_LOD1") ?? source.getObjectByName("BikeRider_LOD0")) : undefined;
-  const model = (detailed ?? source).clone(true);
-  if (category === "moto") model.scale.setScalar(1.9);
+  const model = source.clone(true);
   model.rotation.y += cityVehicleYawCorrection(model, category);
   chassis.add(model);
   if (category === "moto") mountAtlasVehicleLamps(model, "bike-rider");
@@ -912,7 +909,7 @@ export function prepareCityVehicleVisual(
 
 /** Bind and tune only generated fleet lamps; authored TestBus vehicles keep their original rigs. */
 export function bindCityMovingVehicleLamps(
-  chassis: THREE.Group, halfWidth: number, halfLength: number, category: LoadedCityVehicle["category"],
+  chassis: THREE.Group, halfWidth: number, halfLength: number, category: CityTrafficCategory,
 ) {
   const lights = attachDynamicLamps(chassis, halfWidth, halfLength, category === "moto");
   const amber = new Set<THREE.MeshStandardMaterial>();
@@ -963,29 +960,32 @@ export async function spawnCityVehicles(
   if (options.isCancelled?.() || !extension.edgeIds.length || target === 0) return result;
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const [loadedCars, loadedMoto, cityScooters] = await Promise.all([
-    Promise.all(CAR_MODELS.map((url) => loader.loadAsync(url).catch(() => null))),
-    loader.loadAsync(MOTO_MODEL).catch(() => null),
-    options.compatibility ? Promise.resolve([]) : loadCityScooters(loader, () => options.isCancelled?.() === true),
+  const cancelled = () => options.isCancelled?.() === true;
+  const [fourWheelers, cityScooters] = await Promise.all([
+    Promise.all(CAR_MODELS.map(async (url, i): Promise<LoadedCityVehicle | null> => {
+      try {
+        const { scene } = await loader.loadAsync(url);
+        if (cancelled()) return null;
+        const category = /mula_van/i.test(url) ? "van" : "car";
+        const chassis = prepareCityVehicleVisual(scene, category);
+        const seat = findSeat(chassis, chassis.children[0], "car");
+        const crew = seat && await addCrew(chassis, seat, "car", i % 2, cancelled);
+        if (!crew || cancelled()) return null;
+        crew.root.removeFromParent();
+        return { category, url, chassis, driver:crew.root };
+      } catch (error) {
+        if (!cancelled()) console.warn("[citymap] Could not prepare car with driver", url, error);
+        return null;
+      }
+    })),
+    loadCityScooters(loader, cancelled, options.compatibility),
   ]);
-  if (options.isCancelled?.()) return result;
-  const models: LoadedCityVehicle[] = [];
-  loadedCars.forEach((gltf, i) => {
-    if (!gltf) return;
-    const url = CAR_MODELS[i];
-    const category = /mula_van/i.test(url) ? 'van' : 'car';
-    models.push({ category, url, chassis: prepareCityVehicleVisual(gltf.scene, category) });
-  });
-  if (loadedMoto) models.push({ category: 'moto', url: MOTO_MODEL, chassis: prepareCityVehicleVisual(loadedMoto.scene, 'moto') });
-  if (!models.length) {
-    console.warn('[citymap] không tải được model xe của map chuẩn', [...CAR_MODELS, MOTO_MODEL].join(', '));
-    return result;
-  }
-
+  if (cancelled()) return result;
+  const models = fourWheelers.filter((model): model is LoadedCityVehicle => model !== null);
+  if (!cityScooters.length && !models.length) return result;
   const byCategory = {
-    moto: models.filter((model) => model.category === 'moto'),
-    car: models.filter((model) => model.category === 'car'),
-    van: models.filter((model) => model.category === 'van'),
+    car: models.filter(model => model.category === "car"),
+    van: models.filter(model => model.category === "van"),
   };
   const categoryIndex = { moto: 0, car: 0, van: 0 };
   const broad=extension.edgeIds.flatMap(id=>{
@@ -1000,31 +1000,42 @@ export async function spawnCityVehicles(
   const priority=cityPriorityCandidates(traffic.graph.edges.values(),edge=>
     !noSeed.has(edge.id)&&(extensionIds.has(edge.id)||/^(LTT_|D32_)/.test(edge.id)));
   const acceptedPerEdge=new Map<string,number>();
+  const available = (category: CityTrafficCategory) => category === "moto" ? cityScooters.length > 0 : byCategory[category].length > 0;
+  const categoryAt = (ordinal: number) => {
+    const requested = trafficCityCategory(ordinal);
+    return available(requested) ? requested : (["moto", "car", "van"] as const).find(available)!;
+  };
   const motoBudget=Math.ceil(target*.72);
   const namedRiders=new Map<string,number>();
   const hitsStatic=(bounds:Parameters<typeof traffic.collisions.ambientSpawnHitsStatic>[0])=>traffic.collisions.ambientSpawnHitsStatic(bounds);
   let attempts=0;
   const trySpawn=(edge:Parameters<typeof cityTrafficSlot>[0],s:number,requestedCategory:CityTrafficCategory,district?:string):boolean=>{
     if((acceptedPerEdge.get(edge.id)??0)>=3)return false;
-    const pool=byCategory[requestedCategory].length?byCategory[requestedCategory]:byCategory.car.length?byCategory.car:models;
-    const selected=pool[categoryIndex[requestedCategory]%pool.length];
-    const category=selected.category;
+    const pool = requestedCategory === "moto" ? [] : byCategory[requestedCategory];
+    const selected = pool[categoryIndex[requestedCategory] % pool.length];
+    const category = requestedCategory;
+    const { spawned, motorcycles } = result;
+    const template = category === "moto" ? cityScooters[motorcycles % cityScooters.length] : undefined;
+    // Never create an invisible mover or substitute a primitive/unoccupied model.
+    if (!template && !selected) return false;
     const spot=cityTrafficSlot(edge,s,category,attempts++,district,keepClear);
     if(!spot||!spawnSpotClear(spot,traffic.vehicles,hitsStatic,options.player?.()))return false;
     const {halfWidth,halfLength}=spot;
-    const {spawned,motorcycles}=result;
     categoryIndex[requestedCategory]++;
     const root = new THREE.Group();
     root.name = `city-vehicle-${spawned}`;
-    // Focused routes reuse a few extra pre-rigged Vario/Vision drivers, not a new download.
-    const showcase=Boolean(district&&!options.compatibility&&cityScooters.length&&motorcycles%2===0);
-    const template=category==="moto" ?
-      (showcase ? cityScooters[Math.floor(motorcycles/2)%cityScooters.length] : selectCityScooter(cityScooters,motorcycles)) : undefined;
-    if (import.meta.env.DEV) root.userData.renderAsset = template?.name ?? selected.url.split("/").at(-1);
+    if (import.meta.env.DEV) root.userData.renderAsset = template?.name ?? selected?.url.split("/").at(-1);
     const withMtp = Boolean(template?.mtpChassis && isCityMtpScooterSlot(motorcycles, motoBudget) && (namedRiders.get(template.name) ?? 0) < 2);
     const custom = template ? cloneCityScooter(template, withMtp) : null;
-    const chassis = custom?.chassis ?? selected.chassis.clone(true);
+    const chassis = custom?.chassis ?? selected!.chassis.clone(true);
     const wheels = [...(custom?.wheels ?? [])];
+    if (selected) {
+      // No need to skin a seated driver at a distance where the cabin is only a few pixels.
+      const driverDetail = new THREE.LOD();
+      driverDetail.addLevel(cloneSkinned(selected.driver), 0);
+      driverDetail.addLevel(new THREE.Object3D(), 25, .12);
+      chassis.add(driverDetail);
+    }
     if (!custom) {
       chassis.traverse((node) => {
         if (wheels.length < 4 && /wheel|banh|tire/i.test(node.name)) wheels.push(node);
@@ -1062,6 +1073,7 @@ export async function spawnCityVehicles(
             baseYaw: node.rotation.y,
           })),
           wheelRadius: radius,
+          renderDistance: category === "moto" ? (options.compatibility ? 66 : 92) : undefined,
           lights, crewHead, crewHeadRestQ:crewHead?.quaternion.clone(),
         },
       });
@@ -1095,13 +1107,13 @@ export async function spawnCityVehicles(
       const next=priorityQueue[group++ % priorityQueue.length];
       if (next && next.cursor<next.items.length&&(result.priority[next.id]??0)<profile.priorityPerDistrict) {
         const {edge,s}=next.items[next.cursor++];
-        trySpawn(edge,s,trafficCityCategory(ord++),next.id);
+        trySpawn(edge,s,categoryAt(ord++),next.id);
         continue;
       }
       if(priorityQueue.some(q=>q.cursor<q.items.length&&(result.priority[q.id]??0)<profile.priorityPerDistrict))continue;
       const candidate=broad[orderedBroad[broadCursor++]];
       if(!candidate){done=true;break;}
-      trySpawn(candidate.edge,candidate.s,trafficCityCategory(ord++));
+      trySpawn(candidate.edge,candidate.s,categoryAt(ord++));
     }
     return done||options.isCancelled?.()||result.spawned>=target;
   };
