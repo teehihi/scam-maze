@@ -22,6 +22,7 @@ import { BRAND } from "../theme";
 import {
   SCREEN_HEIGHT_M,
   SCREEN_WIDTH_M,
+  cartReceiptLayout,
   computeCallLayout,
   heldPhoneLayout,
   solveScreenPose,
@@ -81,7 +82,7 @@ export interface PhoneModel3DProps {
   openedAt: number;
   screenSink: PhoneScreenSink;
   /** `call` (default): the call framing with the room dimmed. `held`: the phone brought up with P, low on the right, no dimming. */
-  placement?: "call" | "held";
+  placement?: "call" | "held" | "receipt";
   besideLaptop?: boolean;
 }
 
@@ -195,9 +196,11 @@ export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMoti
     if (viewport.width <= 0 || viewport.height <= 0) return;
     const fov = camera instanceof THREE.PerspectiveCamera ? camera.fov : DEFAULT_FOV_DEG;
 
-    const layout = props.placement === "held" ? heldPhoneLayout(viewport, props.besideLaptop) : computeCallLayout(viewport);
-    // The held phone leaves the room as it is; only a call dims it.
-    dimming.visible = props.placement !== "held";
+    const held = props.placement !== "call";
+    const layout = props.placement === "receipt" ? cartReceiptLayout(viewport) :
+      held ? heldPhoneLayout(viewport, props.besideLaptop) : computeCallLayout(viewport);
+    // The held phone and the receipt leave the world as it is; only a call dims it.
+    dimming.visible = !held;
     const motion = {
       elapsedMs: now - firstFrameAtRef.current,
       animateEntry: animateEntryRef.current,
@@ -207,7 +210,6 @@ export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMoti
       viewport,
     };
     // The held phone rises from below into the hand; the call phone slides in from the right.
-    const held = props.placement === "held";
     const offset = held ? 0 : phoneMotionOffset(motion);
     const rise = held ? heldPhoneRiseOffset(motion) : 0;
     const target: Rect = { ...layout.screen, left: layout.screen.left + offset, top: layout.screen.top + rise };
@@ -221,7 +223,7 @@ export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMoti
     rig.translateZ(pose.z - SCREEN_FRONT_OFFSET_M);
     // The held phone turns its face in toward the view center, so its outer side does not show
     // (owner); the call keeps its own turn.
-    if (props.placement === "held") {
+    if (held) {
       rig.rotateY(HELD_TILT_Y);
       rig.rotateZ(HELD_ROLL_Z);
     } else {
@@ -264,8 +266,8 @@ export const PhoneModel3D: FC<PhoneModel3DProps> = ({ live, ringing, reducedMoti
       <group rotation={[0, Math.PI, 0]}>
         <primitive object={model} />
       </group>
-      {/* The hand that holds the phone brought up with P; it loads on its own and never holds back the phone. */}
-      {placement === "held" && (
+      {/* P and the cart receipt both use the same handset grip. */}
+      {placement !== "call" && (
         <Suspense fallback={null}>
           <HeldHand />
         </Suspense>

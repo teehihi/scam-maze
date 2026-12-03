@@ -92,11 +92,11 @@ describe("the fictional cart bank inside the in-game phone", () => {
     render(phone({ scanned: true, paid: false, price: 15_000, onOpenScanner: vi.fn(), onTransfer }));
     openBank();
     fireEvent.click(button("Confirm transfer"));
-    fireEvent.click(button("Use demo code"));
+    fireEvent.click(button("Auto fill"));
     fireEvent.click(button("Back to transfer"));
     expect(heading("Review transfer")).toBeTruthy();
     fireEvent.click(button("Confirm transfer"));
-    expect(button("Use demo code")).toBeTruthy();
+    expect(button("Auto fill")).toBeTruthy();
     expect(onTransfer).not.toHaveBeenCalled();
   });
 

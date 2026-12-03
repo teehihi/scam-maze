@@ -122,7 +122,6 @@ describe("direct room entry loading gate", () => {
     expect(screen.queryByTestId("loading-screen")).toBeNull();
     expect(onEnterChapter).not.toHaveBeenCalled();
     await advance(NEW_GAME_DISCLAIMER_MIN_MS);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await advance(0);
     expect(onEnterChapter).not.toHaveBeenCalled();
     view.rerender(flow({ phase: "ready", error: null }));
@@ -130,7 +129,7 @@ describe("direct room entry loading gate", () => {
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
   });
 
-  it("waits for reading time and explicit continuation even if New Game already rendered", async () => {
+  it("automatically opens after reading time even if New Game already rendered", async () => {
     const onEnterChapter = vi.fn(), onStageResume = vi.fn();
     const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, { getChapter });
     render(<ChapterLoadingFlow request={newGame} prepareRoom={room}
@@ -146,15 +145,12 @@ describe("direct room entry loading gate", () => {
     expect(screen.getByTestId("new-game-disclaimer")).toBeTruthy();
     expect(onEnterChapter).not.toHaveBeenCalled();
     await advance(NEW_GAME_DISCLAIMER_MIN_MS);
-    const button = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(onEnterChapter).not.toHaveBeenCalled();
     await act(async () => reportNoticePaint());
     await advance(NEW_GAME_DISCLAIMER_MIN_MS - 1);
-    expect(button.disabled).toBe(true);
-    await advance(1);
-    expect(button.disabled).toBe(false);
     expect(onEnterChapter).not.toHaveBeenCalled();
-    fireEvent.click(button);
+    await advance(1);
     await advance(0);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(onStageResume.mock.lastCall?.[0]);
   });

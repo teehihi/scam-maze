@@ -13,7 +13,8 @@ import { createCartInteraction } from "./cartInteraction";
 
 vi.mock("../RoomPhoneModelLayer", () => ({
   detectPhoneModelSupport: () => true,
-  RoomPhoneModelLayer: ({ active }: { active: boolean }) => <div data-testid="room-phone-model-layer" data-active={String(active)} />,
+  RoomPhoneModelLayer: ({ active, placement }: { active: boolean; placement: string }) =>
+    <div data-testid="room-phone-model-layer" data-active={String(active)} data-placement={placement} />,
 }));
 vi.mock("../../../../game/narrative/activeScenario", async (importOriginal) => importOriginal());
 vi.mock("../../../../i18n/narrative/lastSubmission.vi", async (importOriginal) => importOriginal());
@@ -28,14 +29,18 @@ it("lets a street Continue use P and saves the actual phone and cash debits", ()
   const scenario = LAST_SUBMISSION_SCENARIO;
   const started = chapterReducer(createInitialState(scenario), { type: "START_CHAPTER" }, scenario).state;
   let readCash = () => started.resources.cash;
+  let setShowingReceipt: (value: boolean) => void = () => undefined;
   function Layer() {
     const [scanned, setScanned] = useState(false);
     const [scannerActive, setScannerActive] = useState(false);
-    return <RoomChapterLayer bridge={bridge} outdoors settings={DEFAULT_SETTINGS} clockPaused modelAllowed
+    const [receipt, setReceipt] = useState(false);
+    setShowingReceipt = setReceipt;
+    return <RoomChapterLayer bridge={bridge} outdoors settings={DEFAULT_SETTINGS} clockPaused={!receipt} modelAllowed
       session={{ chapterId: "chapter-1", chapterNumber: 1, sceneId: "apartment", origin: "saved-game", restored: { state: started, pose: null } }}
       saveSource={{ read: () => ({ status: "none" }), write: save, clear: () => true }}
       onStoreReady={(store) => { readCash = () => store.getState().resources.cash; }}
       cartScannerActive={scannerActive} onCloseCartScanner={() => setScannerActive(false)}
+      cartTalking={receipt} cartReceipt={receipt}
       cartBank={{ scanned, paid: false, onOpenScanner: () => {
         if (scannerActive) return;
         if (scene.scan) setScanned(cart.onScan(scene));
@@ -77,7 +82,7 @@ it("lets a street Continue use P and saves the actual phone and cash debits", ()
   fireEvent.click(screen.getByRole("button", { name: /confirm transfer/i }));
   expect(bridge.streetCart.payment()).toBe("unpaid");
   expect(readCash()).toBe(started.resources.cash);
-  fireEvent.click(screen.getByRole("button", { name: /use demo code/i }));
+  fireEvent.click(screen.getByRole("button", { name: /auto fill/i }));
   expect(readCash()).toBe(started.resources.cash);
   fireEvent.click(screen.getByRole("button", { name: /verify transfer/i }));
   expect(bridge.streetCart.payment()).toBe("cash-owed");
@@ -87,7 +92,16 @@ it("lets a street Continue use P and saves the actual phone and cash debits", ()
   expect(screen.queryByRole("dialog", { name: "Phone" })).toBeNull();
   expect(bridge.cartPhoneStopsWalking()).toBe(false);
   expect(cart.hold(scene, true, bridge.overlayOpen())).toBe(true);
-  act(() => { cart.choose(); cart.choose(); });
+  expect(screen.queryByTestId("cart-held-receipt")).toBeNull();
+  act(() => { cart.choose("call-back"); setShowingReceipt(cart.view(scene).turn === "check-payment"); });
+  expect(readCash()).toBe(started.resources.cash - CART_PRICE);
+  expect(screen.getByTestId("room-phone-model-layer").dataset.placement).toBe("receipt");
+  expect(screen.getByTestId("room-phone-model-layer").dataset.active).toBe("true");
+  expect(screen.getByTestId("cart-held-receipt")).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Phone" })).toBeNull();
+  act(() => { cart.choose("check-payment"); setShowingReceipt(false); });
+  expect(screen.getByTestId("room-phone-model-layer").dataset.active).toBe("false");
+  expect(screen.queryByTestId("cart-held-receipt")).toBeNull();
   expect(bridge.streetCart.payment()).toBe("settled");
   expect(readCash()).toBe(started.resources.cash - 2 * CART_PRICE);
   expect(save).toHaveBeenCalled();

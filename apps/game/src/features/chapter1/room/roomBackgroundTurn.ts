@@ -9,9 +9,9 @@ interface RoomWorkState {
 const QUIET_RETRY_MS = 72;
 const MAX_BUSY_WAIT_MS = 2600;
 
-/** Wait for a shared, post-paint scheduler turn. Never start room-first work under
- * the entry curtain, and let walking/looking take priority for a bounded time. */
-export function waitForRoomBackgroundTurn(room: RoomWorkState, signal?: AbortSignal): Promise<boolean> {
+/** Wait for a shared, post-paint scheduler turn. New Game can opt in to
+ * work under its notice; indoor Continue still yields until the room is revealed. */
+export function waitForRoomBackgroundTurn(room: RoomWorkState, signal?: AbortSignal, allowCovered = false): Promise<boolean> {
   if (signal?.aborted) return Promise.resolve(false);
   return new Promise(resolve => {
     let cancel: (() => void) | undefined;
@@ -27,12 +27,12 @@ export function waitForRoomBackgroundTurn(room: RoomWorkState, signal?: AbortSig
       const id = window.setTimeout(advance, QUIET_RETRY_MS);
       cancel = () => window.clearTimeout(id);
     };
-    const canRun = () => !document.hidden && !room.isEntryCovered && (
+    const canRun = () => !document.hidden && (allowCovered || !room.isEntryCovered) && (
       room.outdoors || !room.streetPreparationBusy || performance.now() - (eligibleSince ?? performance.now()) >= MAX_BUSY_WAIT_MS
     );
     function advance() {
       cancel = undefined;
-      if (document.hidden || room.isEntryCovered) {
+      if (document.hidden || (!allowCovered && room.isEntryCovered)) {
         eligibleSince = undefined;
         retry();
         return;

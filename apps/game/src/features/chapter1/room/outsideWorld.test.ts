@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   furniture: vi.fn(),
   constructor: vi.fn(),
   mount: vi.fn(),
+  prepareCity: vi.fn(),
   update: vi.fn(),
   disposeCity: vi.fn(),
   startAmbientLife: vi.fn(),
@@ -37,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../khupho/world/streetFurniture", () => ({ loadStreetFurniture: mocks.furniture }));
 vi.mock("./streetCart/mountStreetCart", () => ({ mountStreetCart: mocks.mountStreetCart }));
 vi.mock("./chapterSuperCub", () => ({ mountChapterSuperCub: mocks.mountCub }));
-vi.mock("../../citymap/mountSaigonCity", () => ({ mountSaigonCity: mocks.mount, prepareSaigonCityLayout: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("../../citymap/mountSaigonCity", () => ({ mountSaigonCity: mocks.mount, prepareSaigonCityLayout: mocks.prepareCity }));
 vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
   OpenWorldEngine: class {
     atmosphere = { state: { nightFactor: .4, rainIntensity: .1 } };
@@ -94,6 +95,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     vi.resetModules();
     vi.clearAllMocks();
     mocks.furniture.mockResolvedValue(undefined);
+    mocks.prepareCity.mockResolvedValue(undefined);
     mocks.mount.mockReturnValue({ update: mocks.update, dispose: mocks.disposeCity, startAmbientLife: mocks.startAmbientLife });
     mocks.stepPlay.mockReturnValue({ moved: .3, inRoom: false, position: new Vector3() });
     outsideWorld = await import("./outsideWorld");
@@ -190,6 +192,35 @@ describe("Chapter 1 embedded Saigon map", () => {
       fixture.view().stepPlay(.02, { ...sampleLens, keys: new Set(), yaw: 0, pitch: 0, door: 1 });
       expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
       expect(mocks.startOptionalLife).toHaveBeenCalledOnce();
+      host.dispose();
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it("prepares New Game’s canonical window behind the curtain without waking ambient life", async () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    try {
+      const fixture = makeRoom();
+      fixture.room.isEntryCovered = true;
+      const onOpeningWindowReady = vi.fn();
+      const pending = fixture.attach({ onSnapshot: vi.fn(), roomFirst: true, onOpeningWindowReady });
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(150);
+      const host = (await pending)!;
+      const pose = { ...sampleLens, position: new Vector3(), quaternion: new Quaternion(),
+        yaw: 0, pitch: 0, door: 0, window: 0, backdrop: false, windowInView: false };
+      fixture.view().stepView(.016, pose);
+      expect(mocks.stepView).toHaveBeenLastCalledWith(.016, { ...pose, windowInView: true });
+      expect(mocks.prepareCity).not.toHaveBeenCalled(); // The optional expansion must not contend with entry.
+      expect(mocks.mount).not.toHaveBeenCalled();
+      expect(onOpeningWindowReady).not.toHaveBeenCalled();
+      host.world.windowFrameId++;
+      fixture.view().stepView(.016, pose);
+      fixture.view().stepView(.016, pose);
+      expect(onOpeningWindowReady).toHaveBeenCalledOnce();
+      expect(fixture.view().windowFrame?.()).toBe(1);
+      expect(mocks.stepView).toHaveBeenLastCalledWith(.016, pose);
+      expect(mocks.startAmbientLife).not.toHaveBeenCalled();
+      expect(mocks.startOptionalLife).not.toHaveBeenCalled();
       host.dispose();
     } finally { vi.restoreAllMocks(); }
   });

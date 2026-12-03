@@ -116,17 +116,20 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const savedPose = session.origin === "saved-game" && isPlacedPlayerPose(session.restored?.pose)
     ? session.restored.pose : undefined;
   const outsidePose = savedPose?.placement.space === "saigon" ? savedPose : undefined;
-  // An outdoor checkpoint keeps its existing fast path under the curtain.
-  // An indoor entry retains its first-room gate. Prepare the street asynchronously after
-  // the room is visible, independent of when the player dismisses Alex’s monologue.
-  // engineReady for an indoor entry is published after a room frame was composited.
-  // Begin preparing the window during the monologue; input and ambient crowds retain
-  // their own gates rather than holding the visible exterior hostage.
+  // For New Game, use the notice as the exterior's work window. Indoor
+  // Continue still presents the restored room first; outdoor Continue is unchanged.
+  const [prepareOpeningWindow] = useState(() => session.origin === "new-game" && (entryCurtain || warmNewGame));
+  useEffect(() => {
+    if (!prepareOpeningWindow) return;
+    // Share the same downloads with attachOutsideWorld. Don't wait for the
+    // room renderer to finish before beginning the exterior's module/asset I/O.
+    void import("./outsideWorld").then(({ prewarmOpeningWindow }) => prewarmOpeningWindow()).catch(() => {});
+  }, [prepareOpeningWindow]);
   const roomPresented = !entryCovered && engineReady;
   const roomStarted = roomPresented && !!roomUI?.started && introFinished;
   const outside = useOutsideWorld(
     roomEngine,
-    Boolean(outsidePose) || roomPresented,
+    Boolean(outsidePose) || roomPresented || (prepareOpeningWindow && engineReady),
     storyContext,
     (event) => bridge.transit(event),
     (npcId, replyId) => bridge.storyReply(npcId, replyId),
@@ -136,6 +139,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     timeline,
     bridge,
     outsidePose,
+    prepareOpeningWindow,
   );
   const [cartScannerActive, setCartScannerActive] = useState(false);
   const scannerAligned = outside.cart?.canScan === true;
@@ -155,10 +159,10 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const closeCartScanner = useCallback(() => setCartScannerActive(false), []);
   const aimCartScanner = useCallback((dx: number, dy: number) => engineRef.current?.aimStreetScanner(dx, dy), []);
   const restoringStreet = Boolean(outsidePose && !outside.resumeSettled);
-  const readyToPlay = engineReady && !restoringStreet;
+  const readyToPlay = engineReady && !restoringStreet && (!prepareOpeningWindow || outside.openingWindowReady === true);
   useEffect(() => {
-    onEntryStatus?.({ phase: readyToPlay ? "ready" : engineReady && restoringStreet ? "street" : "room", error: entryError });
-  }, [engineReady, entryError, onEntryStatus, readyToPlay, restoringStreet]);
+    onEntryStatus?.({ phase: readyToPlay ? "ready" : engineReady ? "street" : "room", error: entryError });
+  }, [engineReady, entryError, onEntryStatus, readyToPlay]);
   const returnToMenu = useCallback(() => {
     bridge.saveCheckpoint?.();
     onReturnToMenu();
@@ -171,6 +175,14 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     setEntryError(createLoadingError(error instanceof AssetLoadError ? error.code : "webgl-init",
       error instanceof Error ? error.message : undefined));
   }, []);
+
+  useEffect(() => {
+    if (!prepareOpeningWindow || !engineReady || outside.openingWindowReady || entryError) return;
+    const timer = window.setTimeout(() => {
+      handleEntryError(new AssetLoadError("stalled", "The opening street view did not render in time."));
+    }, 60_000); // Failure guard only. A ready window releases the notice immediately after reading time.
+    return () => window.clearTimeout(timer);
+  }, [engineReady, entryError, handleEntryError, prepareOpeningWindow, outside.openingWindowReady]);
 
   const handleReady = useCallback(
     (engine: RoomEngine) => {
@@ -283,7 +295,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   }, [bridge, cartScannerActive, inStreetDialogue, openPause, outside, paused, playing, resume, settingsOpen]);
 
   const showRoomLoading = !entryCurtain && (!showWarmNotice || !!entryError) &&
-    ((!engineReady && (entryError || !preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet);
+    (Boolean(entryError) || (!engineReady && (!preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet);
   const cursorMode = !!roomUI?.cursorMode;
   const showResume = playing && !mapToggle[0] && !paused && !inStreetDialogue && !cartScannerActive && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
 
@@ -323,6 +335,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               streetMapState={mapToggle}
               outsideDog={outside.dog ?? null}
               cartTalking={Boolean(outside.cart?.turn)}
+              cartReceipt={outside.cart?.showReceipt === true}
               cartScannerActive={cartScannerActive}
               onCloseCartScanner={closeCartScanner}
               cartBank={(outside.cart?.bank || cartScannerActive) && outside.transferCart ? {
@@ -354,6 +367,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
             onRetry={() => {
               firstFrameScope.current?.abort();
               setEntryError(null);
+              setEngineReady(false);
+              setRoomEngine(null);
               setEntryAttempt((value) => value + 1);
             }}
           />
@@ -363,7 +378,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
       {showWarmNotice && !entryError && (
         <SceneTransition visible={!(readyToPlay && warmNoticeAccepted)} fadeIn={false} durationMs={280}
           className="z-50" onHidden={finishWarmNotice}>
-          <NewGameDisclaimer onContinue={markWarmNoticeAccepted}
+          <NewGameDisclaimer onRead={markWarmNoticeAccepted}
             onCancel={readyToPlay && warmNoticeAccepted ? undefined : returnToMenu} />
         </SceneTransition>
       )}

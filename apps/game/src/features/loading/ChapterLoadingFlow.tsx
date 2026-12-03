@@ -220,7 +220,7 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
     <SceneTransition visible={visible} fadeIn={false} onHidden={handleHidden} className="z-50"
       durationMs={showContinueEstimate ? 340 : undefined}>
       {showNotice ? (
-        <NewGameDisclaimer onContinue={markNoticeAccepted} onCancel={visible && !leavingToMenu ? handleBack : undefined} />
+        <NewGameDisclaimer onRead={markNoticeAccepted} onCancel={visible && !leavingToMenu ? handleBack : undefined} />
       ) : (
         <LoadingScreen
           eyebrow={eyebrow}

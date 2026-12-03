@@ -24,7 +24,7 @@ const SECONDARY = `${BASE_BUTTON} border border-[#3b4b5c] bg-[#152234] text-[#e5
 const LABEL = "text-[11px] leading-snug text-[#afbecc]";
 const PANEL = "rounded-xl border border-[#3b4b5c]/70 bg-[#162334]/90";
 
-export function CartBankApp({ context }: { context: CartBankContext }) {
+export function CartBankApp({ context, receiptOnly = false }: { context: CartBankContext; receiptOnly?: boolean }) {
   const { t } = useTranslation("chapter1");
   const locale = useGameLocale();
   const { paid, scanned, price, onOpenScanner, onTransfer } = context;
@@ -35,12 +35,12 @@ export function CartBankApp({ context }: { context: CartBankContext }) {
   const commitLock = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const verifyButton = useRef<HTMLButtonElement>(null);
-  const step = paid || committed ? "receipt" : !scanned ? "home" : authorizing ? "otp" : "review";
+  const step = receiptOnly || paid || committed ? "receipt" : !scanned ? "home" : authorizing ? "otp" : "review";
   const amount = formatNumber(locale, price, { style: "currency", currency: "VND", maximumFractionDigits: 0 });
 
   useEffect(() => {
-    heading.current?.focus();
-  }, [step]);
+    if (!receiptOnly) heading.current?.focus();
+  }, [step, receiptOnly]);
   useEffect(() => {
     if (step === "otp" && codeReady) verifyButton.current?.focus();
   }, [codeReady, step]);

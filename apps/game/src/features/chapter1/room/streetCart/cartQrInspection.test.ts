@@ -34,4 +34,24 @@ describe("vendor's inspection of the cart", () => {
     expect(rig.position.x).toBe(CART_VENDOR.x);
     expect(rig.position.z).toBe(CART_VENDOR.z);
   });
+  it("faces Alex's phone before turning back to the cart and releasing the line", () => {
+    const rig = new T.Group();
+    const pose = vi.fn();
+    const inspection = createCartQrInspection({ rig, pose }, []);
+    const phone = { x: CART_SIGN.x - 3, z: CART_SIGN.z + 1 };
+    const alignment = (target: { x: number; z: number }) =>
+      Math.cos(rig.rotation.y - Math.atan2(rig.position.x - target.x, rig.position.z - target.z));
+    let facedPhone = false;
+    for (let i = 0; i < 65 && !inspection.receiptRead; i++) {
+      inspection.step(true, .1, phone);
+      expect(inspection.ready).toBe(false);
+      facedPhone ||= !inspection.receiptRead && pose.mock.lastCall?.[3] === .32 && alignment(phone) > .98;
+    }
+    expect(facedPhone).toBe(true);
+    expect(inspection.receiptRead).toBe(true);
+    expect(inspection.ready).toBe(false);
+    for (let i = 0; i < 10 && !inspection.ready; i++) inspection.step(true, .1, phone);
+    expect(inspection.ready).toBe(true);
+    expect(alignment(CART_SIGN)).toBeGreaterThan(.98);
+  });
 });

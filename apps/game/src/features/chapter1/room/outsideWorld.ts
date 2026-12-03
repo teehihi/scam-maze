@@ -1,7 +1,7 @@
 import { CART_VENDOR_INVITATION, createCartVendorCallout } from "./streetCart/cartVendorCallout";
 import { CART_VENDOR_CALL_MS, CART_VENDOR_SERVICE_SECONDS } from "./streetCart/cartVendorVoice";
 import { isCartInspectionTurn } from "./streetCart/cartQrInspection";
-import { mountCartReceipt } from "./streetCart/cartReceiptPresentation";
+import { aimAtCartReceipt } from "./streetCart/cartReceiptPresentation";
 import { CART_SITE, cartRange, cartReturnLook, createCartInteraction, type CartView } from "./streetCart/cartInteraction";
 import type { CartDrink, CartTurn } from "./streetCart/cartDialogue";
 import { mountStreetCart } from "./streetCart/mountStreetCart";
@@ -47,6 +47,8 @@ export interface OutsideWorldHooks {
   resumePose?: PlacedPlayerPose;
   /** New Game and indoor Continue only; outdoor restores still require a complete street. */
   roomFirst?: boolean;
+  /** New Game only: a canonical opening window frame is part of the entry gate. */
+  onOpeningWindowReady?: () => void;
   signal?: AbortSignal;
   cubBridge?: RoomStoryBridge;
   /** Bus 06 events from the route controller, for the chapter store. */
@@ -81,6 +83,10 @@ const loadNativeStreet = () => Promise.all([
 ] as const);
 
 /** Start downloads and decoding while the room renderer warms; do not mount another scene. */
+export function prewarmOpeningWindow(): Promise<unknown> {
+  return Promise.all([loadNativeStreet(), loadCheckpointFurniture()]);
+}
+
 export function prewarmStreetCheckpoint(): Promise<unknown> {
   return Promise.all([loadNativeStreet(), loadCheckpointFurniture(), import("../../citymap/mountSaigonCity")]);
 }
@@ -91,6 +97,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   if (!container) return null;
   let world: OpenWorldEngine;
   const roomFirst = hooks.roomFirst === true && !hooks.resumePose;
+  const prepareOpeningWindow = roomFirst && !!hooks.onOpeningWindowReady;
   let radarMap: SaigonMinimapMap | undefined;
   const cart = hooks.cubBridge ? createCartInteraction(hooks.cubBridge.streetCart) : null;
   const vendorCallout = createCartVendorCallout();
@@ -98,7 +105,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   let cartInviteUntil = 0;
   let serving: { elapsed: number; putAway: boolean } | null = null;
   const cartLocale = () => i18n.language?.startsWith("vi") ? "vi" : "en";
-  let cartReceipt: ReturnType<typeof mountCartReceipt> = null;
+  const cartReceiptLookTarget = { x: 0, z: 0 };
   let streetCart: ReturnType<typeof mountStreetCart> = null;
   const cartPose = () => ({ x: world.feet.x, y: world.feet.y, z: world.feet.z, yaw: world.yaw, pitch: world.pitch });
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
@@ -118,7 +125,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     ]);
     ({ checkpointStreetFeet, restoreStreetFeet } = checkpoint);
     if (room.disposed || hooks.signal?.aborted) return null;
-    if (roomFirst && !await waitForRoomBackgroundTurn(room, hooks.signal)) return null;
+    if (roomFirst && !await waitForRoomBackgroundTurn(room, hooks.signal, prepareOpeningWindow)) return null;
     if (room.disposed || hooks.signal?.aborted) return null;
     world = new World(container, (snap) => {
       const canFastForwardRide = snap.onBus && ride?.canFastForward() === true;
@@ -153,6 +160,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
             ? `[P] ${cartLocale() === "vi" ? "Mở điện thoại để quét mã" : "Open phone to scan the code"}` : null;
           hooks.onSnapshot({ ...snapshot, prompt: view.turn ? null : prompt ?? phoneHint }, true, dog?.hud, canFastForwardRide, radarMap, {
             ...view, invitation, inspectionPending: isCartInspectionTurn(view.turn) && !streetCart.inspectedQr,
+            showReceipt: view.turn === "check-payment" && view.paid && !streetCart.receiptRead,
           });
           return;
         }
@@ -232,6 +240,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   // An expansion mount must not briefly hide those same windows again.
   let windowFrameAtSettle: number | undefined = roomFirst ? world.windowFrameId : undefined;
   const settleWindow = () => { if (!roomFirst) windowFrameAtSettle = world.windowFrameId; };
+  let openingWindowReported = false;
   let citySeconds = 0;
   let ambientPending = true;
   const startVisibleLife = () => {
@@ -251,7 +260,12 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   room.setOutside({
     stepView: (dt, pose) => {
       const delta = activeDelta(dt);
-      world.stepView(delta, pose);
+      const preparingWindow = prepareOpeningWindow && !openingWindowReported;
+      world.stepView(delta, preparingWindow ? { ...pose, windowInView: true } : pose);
+      if (preparingWindow && windowFrameAtSettle !== undefined && world.windowFrameId > windowFrameAtSettle) {
+        openingWindowReported = true;
+        hooks.onOpeningWindowReady?.();
+      }
       stopBoards?.update();
       startVisibleLife();
       if (delta > 0) updateCity(delta);
@@ -301,18 +315,15 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         serving.putAway ||= delivery?.canPay === true;
         if (serving.putAway && serving.elapsed >= CART_VENDOR_SERVICE_SECONDS[cartLocale()]) cart?.finishHandoff();
       }
-      const inspection = streetCart?.stepQrInspection(isCartInspectionTurn(order?.turn), delta);
+      const receipt = order?.turn === "check-payment" && order.paid
+        ? aimAtCartReceipt(cartReceiptLookTarget, world.feet, input.yaw)
+        : undefined;
+      const inspection = streetCart?.stepQrInspection(isCartInspectionTurn(order?.turn), delta, receipt);
       const cartHold = cartScene && !world.onBus && !cub?.active && !world.storyNpcs.getActiveDialogue()
         && cart?.hold(cartScene, hasWalkingInput(input.keys) || !cartScene.counter, hooks.cubBridge?.overlayOpen() === true);
       const mounted = cub?.step(delta, input.yaw, input.pitch);
       const talkYaw = cub?.updateDialogue(delta, mounted?.yaw ?? input.yaw);
       const camera = (cartHold && pose ? cartReturnLook(pose, delta, order?.turn === "serve" ? delivery?.target : isCartInspectionTurn(order?.turn) ? inspection ?? undefined : undefined) : null) ?? mounted ?? (talkYaw != null ? { yaw: talkYaw, pitch: input.pitch * Math.exp(-delta * 6) } : null);
-      if (cartScene && cart && streetCart?.ready) {
-        const shown = cart.view(cartScene).turn === "check-payment";
-        if (shown && !cartReceipt) cartReceipt = mountCartReceipt(world.outdoorRoot);
-        const receipt = cartReceipt?.step(world.feet, camera?.yaw ?? input.yaw, delta, shown) ?? null;
-        streetCart.lookAtReceipt(receipt);
-      }
       const phoneLocksWalking = hooks.cubBridge?.cartPhoneStopsWalking() === true;
       const playInput = camera ? { ...input, yaw: camera.yaw, pitch: camera.pitch, keys: EMPTY_KEYS } :
         phoneLocksWalking ? { ...input, keys: EMPTY_KEYS } : input;
@@ -358,6 +369,9 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   // Attach the original room/street bridge first. The city can load after the
   // room is interactive, and a slow/failed city asset never blocks the chapter.
   const cityReady = import("../../citymap/mountSaigonCity").then(async ({ mountSaigonCity: mount, prepareSaigonCityLayout }) => {
+    // The first room camera only needs the native window skyline. Keep the
+    // optional city expansion's layout and activation off the covered entry.
+    if (prepareOpeningWindow && !await waitForRoomBackgroundTurn(room, cityLayoutSignal)) return;
     if (disposed || room.disposed || cityLayoutSignal.aborted) return;
     const preparedCity = await prepareSaigonCityLayout(world, cityLayoutSignal);
     if (disposed || room.disposed || cityLayoutSignal.aborted) return;
@@ -449,7 +463,6 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       cityLayoutAbort.abort();
       cancelCityMount?.();
       if (!room.disposed) room.setOutside(null);
-      cartReceipt?.dispose();
       streetCart?.dispose();
       dog?.dispose();
       city?.dispose();

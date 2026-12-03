@@ -42,7 +42,7 @@ function mountLayer() {
     setCursorMode: vi.fn(),
   } satisfies RoomStoryCommands;
   let store: ChapterStore | null = null;
-  render(
+  const panel = (cartTalking = false) => (
     <RoomChapterLayer
       session={SESSION}
       settings={DEFAULT_SETTINGS}
@@ -50,14 +50,18 @@ function mountLayer() {
       saveSource={SAVE_SOURCE}
       ringSettleMs={0}
       clockPaused
+      cartTalking={cartTalking}
+      hideHud={cartTalking}
       onStoreReady={(s) => {
         store = s;
       }}
-    />,
+    />
   );
+  const view = render(panel());
   for (let i = 0; i < 12 && screen.queryByTestId("chapter-intro"); i += 1) fireEvent.click(screen.getByTestId("chapter-intro"));
   return {
     bridge,
+    showCart: () => view.rerender(panel(true)),
     store: () => {
       if (!store) throw new Error("store not ready");
       return store;
@@ -105,6 +109,20 @@ beforeEach(() => {
 });
 
 describe("the Banking app: figures from the game", () => {
+  it("keeps the same cash HUD and animates each coffee debit without the dialogue total", () => {
+    const rig = mountLayer();
+    const topBar = screen.getByTestId("chapter-top-bar");
+    rig.showCart();
+    expect(screen.getByTestId("chapter-top-bar")).toBe(topBar);
+    expect(screen.queryByTestId("objective-tracker-slot")).toBeNull();
+    play(rig, [{ type: "PAY_STREET_CART", method: "transfer" }]);
+    const firstLoss = screen.getByTestId("chapter-cash-loss");
+    expect(firstLoss.textContent?.replace(/,/g, "")).toBe("−15000");
+    play(rig, [{ type: "PAY_STREET_CART", method: "cash" }]);
+    expect(screen.getByTestId("chapter-cash-loss")).not.toBe(firstLoss);
+    expect(rig.store().getState().resources.cash).toBe(2_470_000);
+  });
+
   it("shows the balance, the finance summary and the ledger exactly as the game state has them", () => {
     const rig = mountLayer();
     play(rig, TO_PAID);

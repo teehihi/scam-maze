@@ -1,6 +1,6 @@
 // The held phone (P): low on the right, clear of the chip row, the same screen shape as in a call.
 import { describe, expect, it } from "vitest";
-import { HELD_BOTTOM_INSET, HELD_CENTER_X_RATIO, SCREEN_ASPECT, computeCallLayout, heldPhoneLayout } from "./callLayout";
+import { HELD_BOTTOM_INSET, HELD_CENTER_X_RATIO, SCREEN_ASPECT, cartReceiptLayout, computeCallLayout, heldPhoneLayout } from "./callLayout";
 import { ENTRY_DURATION_MS, heldPhoneRiseOffset } from "./phoneMotion";
 
 describe("heldPhoneLayout", () => {
@@ -41,3 +41,14 @@ describe("heldPhoneLayout", () => {
     expect(heldPhoneLayout(viewport).screen).toEqual(computeCallLayout(viewport).screen);
   });
 });
+
+it.each([{ width: 1536, height: 864 }, { width: 640, height: 360 }, { width: 390, height: 844 }])(
+  "keeps the raised receipt on the right and above the dialogue at $width × $height",
+  (viewport) => {
+    const { screen } = cartReceiptLayout(viewport);
+    expect(screen.left).toBeGreaterThan(viewport.width * .6);
+    expect(screen.left + screen.width).toBeLessThan(viewport.width);
+    expect(screen.top + screen.height).toBeLessThan(viewport.height * .6);
+    expect(screen.width / screen.height).toBeCloseTo(SCREEN_ASPECT);
+  },
+);

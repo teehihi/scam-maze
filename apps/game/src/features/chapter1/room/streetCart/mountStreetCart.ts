@@ -38,20 +38,9 @@ export function mountStreetCart(world: OpenWorldEngine) {
     .catch(() => loader.loadAsync(BASE + "coffee-cart.glb"));
   let started = false, ready = false, disposed = false;
   const releaseColliders: Array<() => void> = [];
-  let vendorRoot: T.Object3D | undefined;
   let vendorRig: ReturnType<typeof rigCartVendor> | undefined;
   let delivery: ReturnType<typeof createCartDeliveryVisual> | undefined;
   let qrInspection: ReturnType<typeof createCartQrInspection> | undefined;
-  let vendorHeading = CART_SITE.yaw;
-  let lastTurn = 0;
-
-  function faceGuest(target: { x: number; z: number } | null) {
-    vendorHeading = CART_SITE.yaw;
-    if (!target || target.x >= CART_VENDOR.x - .1) return;
-    const heading = Math.atan2(CART_VENDOR.x - target.x, CART_VENDOR.z - target.z);
-    const delta = heading - CART_SITE.yaw;
-    vendorHeading += T.MathUtils.clamp(delta, -.27, .27);
-  }
   const load = async () => {
     const hasLocalAsset = import.meta.env.DEV && new URLSearchParams(location.search).get("cartAsset") === "local";
     const cartAsset = hasLocalAsset
@@ -79,7 +68,6 @@ export function mountStreetCart(world: OpenWorldEngine) {
     const person = vendorRig.rig;
     delivery = createCartDeliveryVisual(root, loader, BASE, vendorRig, existingSolids);
     qrInspection = createCartQrInspection(vendorRig, existingSolids);
-    vendorRoot = person;
     person.rotation.y = CART_SITE.yaw;
     person.position.set(CART_VENDOR.x, CART_VENDOR.y, CART_VENDOR.z);
     sign.value.colorSpace = T.SRGBColorSpace;
@@ -166,32 +154,23 @@ export function mountStreetCart(world: OpenWorldEngine) {
   };
   return {
     get ready() { return ready; },
-    lookAtReceipt: faceGuest,
     takeOrder(drink: CartDrink, guest: CartPosition) { delivery?.begin(drink, guest); },
     stepDelivery(dt: number, yaw: number) { return delivery?.step(dt, yaw) ?? null; },
     get inspectedQr() { return qrInspection?.ready ?? false; },
-    stepQrInspection(active: boolean, dt: number) {
-      return delivery?.active ? null : qrInspection?.step(active, dt) ?? null;
+    get receiptRead() { return qrInspection?.receiptRead ?? false; },
+    stepQrInspection(active: boolean, dt: number, receipt?: { x: number; z: number }) {
+      return delivery?.active ? null : qrInspection?.step(active, dt, receipt) ?? null;
     },
     step(playerOutdoor: boolean) {
       const distanceSq = (world.feet.x - CART_SITE.x) ** 2 + (world.feet.z - CART_SITE.z) ** 2;
       if (!started && playerOutdoor && distanceSq < 64 ** 2) { started = true; void load(); }
       root.visible = ready && distanceSq < 72 ** 2;
-      if (vendorRoot && root.visible && !delivery?.active && !qrInspection?.active && Math.abs(vendorRoot.rotation.y - vendorHeading) > .001) {
-        const now = performance.now();
-        const dt = lastTurn ? Math.min(.1, (now - lastTurn) / 1000) : 1 / 60;
-        vendorRoot.rotation.y = T.MathUtils.damp(vendorRoot.rotation.y, vendorHeading, 8, dt);
-        lastTurn = now;
-      } else {
-        lastTurn = 0;
-      }
     },
     dispose() {
       disposed = true;
       for (const release of releaseColliders) release();
       delivery?.dispose();
       vendorRig?.release();
-      vendorRoot = undefined;
       root.removeFromParent();
       disposeScene(root);
     },

@@ -45,6 +45,7 @@ export interface CallsAppProps {
   answeredCallId?: string | null;
   dialogueHost?: HTMLElement | null;
   onCallScreenChange?: (open: boolean) => void;
+  onCallActiveChange?: (active: boolean) => void;
   callSettings?: DeviceCallSettings;
 }
 
@@ -63,6 +64,7 @@ export const CallsApp: React.FC<CallsAppProps> = ({
   answeredCallId = null,
   dialogueHost,
   onCallScreenChange,
+  onCallActiveChange,
   callSettings,
 }) => {
   const { t: translate } = useTranslation("chapter1");
@@ -82,7 +84,8 @@ export const CallsApp: React.FC<CallsAppProps> = ({
   if (callee !== null && onUseItem !== undefined) {
     const answered = callee.id === answeredCallId;
     return <CallScreen key={callee.id} contact={callee} onUseItem={onUseItem} onLeave={() => setCalling(null)}
-      ringMs={ringMs} answered={answered} dialogueHost={dialogueHost} settings={callSettings} />;
+      ringMs={ringMs} answered={answered} dialogueHost={dialogueHost} settings={callSettings}
+      onCallActiveChange={onCallActiveChange} />;
   }
 
   const startCall = (item: DeviceItemView) => {

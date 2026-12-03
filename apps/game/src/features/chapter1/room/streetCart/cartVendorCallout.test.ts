@@ -20,7 +20,7 @@ describe("Chợ Lớn cart vendor", () => {
     expect(callout.step({ ...face, yaw: 0, nowMs: 700 }).canInteract).toBe(false);
   });
 
-  it("does not bark again until Alex leaves and returns after a cooldown", () => {
+  it("uses a shorter cooldown when Alex leaves and returns", () => {
     const callout = createCartVendorCallout();
     const at = { position: aligned, yaw: 0, available: true };
     const far = { ...at, position: { x, z: CART_SITE.z + 10 } };
@@ -49,6 +49,16 @@ describe("Chợ Lớn cart vendor", () => {
     expect(step(aligned, 11_950)).toBe(false);
     expect(step(aligned, 12_000)).toBe(true);
     expect(step(aligned, 12_100)).toBe(false);
+  });
+
+  it("calls again after a pause if Alex is still nearby and not in an order", () => {
+    const callout = createCartVendorCallout();
+    const at = { position: aligned, yaw: 0, available: true };
+    expect(callout.step({ ...at, nowMs: 0 }).showInvitation).toBe(true);
+    expect(callout.step({ ...at, nowMs: 25_999 }).showInvitation).toBe(false);
+    expect(callout.step({ ...at, nowMs: 26_000, available: false }).showInvitation).toBe(false);
+    expect(callout.step({ ...at, nowMs: 26_010 }).showInvitation).toBe(true);
+    expect(callout.step({ ...at, nowMs: 26_020 }).showInvitation).toBe(false);
   });
 
   it("stays silent across the roadway, behind the cart, and while unavailable", () => {
