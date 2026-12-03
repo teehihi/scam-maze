@@ -119,19 +119,40 @@ export function mountStreetCart(world: OpenWorldEngine) {
         brand.position.set(CART_SITE.x - .368, CART_SITE.y + 2.103, CART_SITE.z + .01);
         brand.rotation.y = -Math.PI / 2;
         brand.receiveShadow = true;
-        // Pin the face of the cutout itself, not the separate timber backing.
-        const finish = new T.MeshStandardMaterial({ color: 0xbb9261, metalness: .41, roughness: .44 });
+        // Short steel cladding nails: pointed shafts buried in the board and flat,
+        // hammered heads standing about 2 mm proud of the print.
+        const finish = new T.MeshStandardMaterial({ vertexColors: true, metalness: .37, roughness: .77 });
         const head = new T.LatheGeometry([
-          new T.Vector2(0, 0), new T.Vector2(.015, 0), new T.Vector2(.015, .003),
-          new T.Vector2(.0115, .007), new T.Vector2(0, .008),
-        ], 14);
+          new T.Vector2(0, -.023), new T.Vector2(.00145, -.020),
+          new T.Vector2(.00145, 0), new T.Vector2(.0066, 0),
+          new T.Vector2(.0072, .00045), new T.Vector2(.00695, .0015),
+          new T.Vector2(.0059, .00185), new T.Vector2(.0026, .00195),
+          new T.Vector2(0, .0018),
+        ], 16);
+        const points = head.getAttribute("position");
+        const colors = new Float32Array(points.count * 3);
+        const edge = new T.Color(0x55504a);
+        const face = new T.Color(0x747779);
+        const tint = new T.Color();
+        for (let i = 0; i < points.count; i++) {
+          const x = points.getX(i), z = points.getZ(i);
+          const angle = Math.atan2(z, x);
+          const faceWeight = T.MathUtils.smoothstep(points.getY(i), .0005, .00192);
+          const irregularity = 1 + .045 * Math.sin(angle * 5) + .016 * Math.cos(angle * 9);
+          points.setX(i, x * irregularity);
+          points.setZ(i, z * irregularity);
+          tint.copy(edge).lerp(face, faceWeight).multiplyScalar(.91 + .09 * Math.cos(angle * 4 + 1.6));
+          tint.toArray(colors, i * 3);
+        }
+        head.computeVertexNormals();
+        head.setAttribute("color", new T.BufferAttribute(colors, 3));
         const fasteners = new T.InstancedMesh(head, finish, 2);
         fasteners.name = "coffee-cart-phin-nho-fasteners";
         const placement = new T.Object3D();
         placement.rotation.x = Math.PI / 2;
         // Two clear points on the cream trim of the supplied 640 × 304 artwork.
         for (const [i, u] of [35 / 640, 605 / 640].entries()) {
-          placement.position.set((u - .5) * 1.30, (.5 - 165 / 304) * .618, .001);
+          placement.position.set((u - .5) * 1.30, (.5 - 165 / 304) * .618, .00015);
           placement.updateMatrix();
           fasteners.setMatrixAt(i, placement.matrix);
         }
