@@ -130,10 +130,13 @@ export function createCartDeliveryVisual(
     actor.rotation.y += Math.atan2(Math.sin(offset), Math.cos(offset)) * (1 - Math.exp(-dt * 10));
     vendor.pose(frame.gait, frame.reach * (1 - frame.stow), frame.walking ? .022 * Math.abs(frame.gait) : 0);
     vendor.palm.getWorldPosition(palm);
-    palm.x -= Math.sin(actor.rotation.y) * current.cup.radius * .38;
-    palm.z -= Math.cos(actor.rotation.y) * current.cup.radius * .38;
+    // Set the cup farther back into the hand, in the ground plane only.
+    // The contact height and the wrist pose are independent of this depth offset.
+    const depth = current.cup.radius * .60;
+    palm.x += Math.sin(actor.rotation.y) * depth;
+    palm.z += Math.cos(actor.rotation.y) * depth;
     palm.y += .009 - current.cup.gripY;
-    if (!current.receivedAt) vendor.keepCupOutsideFingers(palm, current.cup.wallProfile, current.cup.height);
+    if (!current.receivedAt) vendor.keepCupOutsideFingers(palm, current.cup.wallProfile, current.cup.height, .90);
     // The same cup is drawn throughout. It hands off from the vendor’s palm to a left-handed
     // first-person grip, then moves below the view before the phone is allowed to open.
     const { guest, arrival } = current.plan;

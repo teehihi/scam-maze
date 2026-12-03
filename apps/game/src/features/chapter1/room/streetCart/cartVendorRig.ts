@@ -75,12 +75,15 @@ export function rigCartVendor(source: T.Group) {
       head.rotation.x = -.50 * lookDown;
       root.position.y = bob;
     },
-    keepCupOutsideFingers(center: T.Vector3, wallProfile: readonly number[], height: number) {
+    keepCupOutsideFingers(center: T.Vector3, wallProfile: readonly number[], height: number, gripAngle = 0) {
       // Slide the cup axis along the inside edge of the palm until the wall is
       // tangent to the posed finger geometry, not buried inside the mesh.
       rig.parent?.updateWorldMatrix(true, false);
       rig.updateMatrixWorld(true);
-      const inwardX = Math.cos(rig.rotation.y), inwardZ = -Math.sin(rig.rotation.y);
+      // The idle scan grips diagonally across the finger pad, not directly
+      // toward the torso. Keep the clearance correction in that horizontal plane.
+      const angle = rig.rotation.y + gripAngle;
+      const inwardX = Math.cos(angle), inwardZ = -Math.sin(angle);
       let offset = 0;
       for (const { mesh, vertices } of gripSamples) {
         for (const i of vertices) {
