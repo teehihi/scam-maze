@@ -1,4 +1,5 @@
 import { CART_VENDOR_INVITATION, createCartVendorCallout } from "./streetCart/cartVendorCallout";
+import { CART_VENDOR_CALL_MS, CART_VENDOR_SERVICE_SECONDS } from "./streetCart/cartVendorVoice";
 import { mountCartReceipt } from "./streetCart/cartReceiptPresentation";
 import { CART_SITE, cartRange, cartReturnLook, createCartInteraction, type CartView } from "./streetCart/cartInteraction";
 import type { CartDrink, CartTurn } from "./streetCart/cartDialogue";
@@ -94,6 +95,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   const vendorCallout = createCartVendorCallout();
   const vendorMayInvite = () => hooks.cubBridge?.streetCart.payment() === "unpaid";
   let cartInviteUntil = 0;
+  let serving: { elapsed: number; putAway: boolean } | null = null;
+  const cartLocale = () => i18n.language.startsWith("vi") ? "vi" : "en";
   let cartReceipt: ReturnType<typeof mountCartReceipt> = null;
   let streetCart: ReturnType<typeof mountStreetCart> = null;
   const cartPose = () => ({ x: world.feet.x, y: world.feet.y, z: world.feet.z, yaw: world.yaw, pitch: world.pitch });
@@ -139,7 +142,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           !view.bank && !view.turn && !dialogue && !hooks.cubBridge?.overlayOpen();
         const now = performance.now();
         const invitation = available && now < cartInviteUntil
-          ? CART_VENDOR_INVITATION[i18n.language.startsWith("vi") ? "vi" : "en"] : null;
+          ? CART_VENDOR_INVITATION[cartLocale()] : null;
         // Use the live counter hit for E; a prior invitation or an unrelated street prompt must not gate it.
         const canTalk = !dialogue && !cub?.active && !hooks.cubBridge?.overlayOpen() && cart.canInteract(scene);
         if (view.turn || view.bank || invitation || canTalk) {
@@ -278,12 +281,23 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
             !cub?.active && !hooks.cubBridge?.overlayOpen() && !view.bank && !view.turn &&
             vendorMayInvite() && !world.storyNpcs.getActiveDialogue(),
         });
-        if (invite.showInvitation) cartInviteUntil = now + 2700;
+        if (invite.showInvitation) cartInviteUntil = now + CART_VENDOR_CALL_MS[cartLocale()];
       }
       const order = cartScene && cart?.view(cartScene);
-      if (pose && order?.turn === "serve" && order.drink) streetCart?.takeOrder(order.drink, pose);
+      if (pose && order?.turn === "serve" && order.drink) {
+        if (!serving) {
+          serving = { elapsed: 0, putAway: false };
+          streetCart?.takeOrder(order.drink, pose);
+        }
+        serving.elapsed += Math.min(.10, delta);
+      } else {
+        serving = null;
+      }
       const delivery = streetCart?.stepDelivery(delta, input.yaw);
-      if (delivery?.canPay && order?.turn === "serve") cart?.finishHandoff();
+      if (serving) {
+        serving.putAway ||= delivery?.canPay === true;
+        if (serving.putAway && serving.elapsed >= CART_VENDOR_SERVICE_SECONDS[cartLocale()]) cart?.finishHandoff();
+      }
       const cartHold = cartScene && !world.onBus && !cub?.active && !world.storyNpcs.getActiveDialogue()
         && cart?.hold(cartScene, hasWalkingInput(input.keys) || !cartScene.counter, hooks.cubBridge?.overlayOpen() === true);
       const mounted = cub?.step(delta, input.yaw, input.pitch);

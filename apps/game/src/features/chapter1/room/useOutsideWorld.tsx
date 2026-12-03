@@ -1,4 +1,5 @@
 import type { CartDrink, CartTurn } from "./streetCart/cartDialogue";
+import { cartVendorVoiceUrl, type CartVendorCue } from "./streetCart/cartVendorVoice";
 import { StreetCartDialogue } from "./streetCart/StreetCartDialogue";
 import type { CartView } from "./streetCart/cartInteraction";
 import { MinhChapterDialogue } from "./MinhChapterDialogue";
@@ -300,6 +301,7 @@ export function useStreetVoice(
   ambientBark: AmbientStreetBark | null,
   locale: GameLocale,
   voice: StreetVoiceSettings | undefined,
+  vendorCue: CartVendorCue | null = null,
 ): void {
   const soundOn = voice?.soundEnabled ?? true;
   const englishFallback = voice?.englishFallback ?? false;
@@ -307,16 +309,21 @@ export function useStreetVoice(
   const dialogueVoiceId = dialogue?.currentVoiceId ?? null;
   const barkVoiceId = dialogue === null ? (ambientBark?.voiceId ?? null) : null;
 
+  const voiceId = lineKey === null ? barkVoiceId : dialogueVoiceId;
+  const clipUrl = vendorCue ? cartVendorVoiceUrl(vendorCue, locale) :
+    mission02VoiceUrl(voiceId, locale, englishFallback) ?? mission01LinhVoiceUrl(voiceId, locale, englishFallback);
+  const key = vendorCue ? `street-cart:${vendorCue}` :
+    lineKey === null ? `street-bark:${voiceId}` : `street-line:${lineKey}`;
+
   useEffect(() => {
-    if (!soundOn) return undefined;
-    if (lineKey === null && barkVoiceId === null) return undefined;
-    const voiceId = lineKey === null ? barkVoiceId : dialogueVoiceId;
-    const clipUrl = mission02VoiceUrl(voiceId, locale, englishFallback) ?? mission01LinhVoiceUrl(voiceId, locale, englishFallback);
-    if (clipUrl === null) return undefined;
-    const key = lineKey === null ? `street-bark:${voiceId}` : `street-line:${lineKey}`;
-    void playLineVoice(key, "", locale, clipUrl, { synthetic: false });
-    return () => { if (lineVoiceKey() === key) stopLineVoice(); };
-  }, [soundOn, englishFallback, locale, lineKey, dialogueVoiceId, barkVoiceId]);
+    if (!soundOn || clipUrl === null) return undefined;
+    const scope = new AbortController();
+    void playLineVoice(key, "", locale, clipUrl, { synthetic: false, signal: scope.signal });
+    return () => {
+      scope.abort();
+      if (lineVoiceKey() === key) stopLineVoice();
+    };
+  }, [soundOn, locale, key, clipUrl]);
 }
 
 /** Street prompt, cinematic district arrival banner, ambient/bump whispers, and cinema Story NPC dialogue while outside. */
@@ -325,7 +332,9 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
   const { t: streetText } = useTranslation("worlds");
   const language = useGameLocale();
   const locale: GameLocale = language === "vi" ? "vi" : "en";
-  useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice);
+  const vendorInvite = !state.storyDialogue && !suppressPrompt && state.cart?.invitation;
+  const vendorCue = state.outdoors ? state.cart?.turn ?? (vendorInvite ? "callout" : null) : null;
+  useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice, vendorCue);
   if (!state.outdoors) return null;
   const dog = state.dog;
   const prompt = state.canFastForwardRide

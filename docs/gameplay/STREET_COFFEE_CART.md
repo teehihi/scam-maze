@@ -58,4 +58,6 @@ any actual contribution feature is separate.
   and `lycfstb2.glb` with Meshopt, WebP maps up to 256 px and mesh simplification.
   They stream only in the cart area; missing cups have a low-poly fallback.
   The first-person hand reuses the game's arms model. Alex is text-only.
-  Vendor captions are bilingual and no new recordings are bundled.
+  All eight vendor cues have the owner’s separate Vietnamese and English recordings.
+  The mono MP3 derivatives under `public/audio/chapter1/phin-nho` are fetched
+  only as needed; they share the regular street voice channel and sound settings.

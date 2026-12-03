@@ -107,11 +107,13 @@ export function mountStreetCart(world: OpenWorldEngine) {
         if (disposed) { texture.dispose(); return; }
         texture.colorSpace = T.SRGBColorSpace;
         texture.anisotropy = Math.min(4, world.renderer.capabilities.getMaxAnisotropy());
-        const brand = new T.Mesh(new T.PlaneGeometry(.94, .397), new T.MeshStandardMaterial({
+        // Rays across the front fascia hit z offsets [-.64, .66]. Keep the art’s
+        // aspect ratio and raise it slightly so the scallops stay above the counter opening.
+        const brand = new T.Mesh(new T.PlaneGeometry(1.30, .618), new T.MeshStandardMaterial({
           map: texture, alphaTest: .46, roughness: .86,
         }));
         brand.name = "coffee-cart-phin-nho-fascia";
-        brand.position.set(CART_SITE.x - .368, CART_SITE.y + 2.013, CART_SITE.z);
+        brand.position.set(CART_SITE.x - .368, CART_SITE.y + 2.103, CART_SITE.z + .01);
         brand.rotation.y = -Math.PI / 2;
         brand.receiveShadow = true;
         root.add(brand);
