@@ -4,7 +4,7 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { buildSaigonLayout } from "./cityLayoutData";
 import { buildCitySurface } from "./citySurface";
 import { extendTrafficGraph, spawnCityVehicles } from "./cityTraffic";
-import { CITY_TRAFFIC_BUDGET, CITY_TRAFFIC_DISTRICTS, cityTrafficSlot, spawnSpotClear, trafficCityCategory } from "./cityTrafficSupply";
+import { CITY_PICKUP_SIZE, CITY_TRAFFIC_BUDGET, CITY_TRAFFIC_DISTRICTS, cityTrafficSlot, spawnSpotClear, trafficCityCategory } from "./cityTrafficSupply";
 import { SaigonTrafficManager } from "../testbus/openworld/traffic";
 import { testOBBvsOBB,vehicleToOBB } from "../testbus/openworld/traffic/collisionSystem";
 import { BUS06_ROUTE_EDGES } from "../testbus/openworld/traffic/busCircuit";
@@ -55,6 +55,22 @@ describe("budgeted Saigon route traffic",()=>{
     expect(spawnSpotClear(slot,[],b=>traffic.collisions.ambientSpawnHitsStatic(b))).toBe(false);
   });
 
+  it("checks the larger pickup bumper before admitting it into a sedan-sized gap",()=>{
+    const traffic=new SaigonTrafficManager(),edge=traffic.graph.edges.get("LTT_S_SB")!;
+    const clean={...edge,busStopS:undefined,curbObstructions:[]};
+    const origin=clean.length*.46;
+    const sedan=cityTrafficSlot(clean,origin,"car",0)!;
+    const pickup=cityTrafficSlot(clean,origin,"car",0,undefined,undefined,CITY_PICKUP_SIZE)!;
+    const b=sedan.bounds;
+    const ahead=origin+2.43;
+    traffic.spawnVehicle({id:"tiny-queue-gap",edgeId:edge.id,s:ahead+2.95,latOffset:sedan.latOffset,category:"moto",halfWidth:.15,halfLength:.15});
+    expect(pickup.halfLength).toBeGreaterThan(sedan.halfLength);
+    expect(pickup.halfWidth).toBeGreaterThan(sedan.halfWidth);
+    expect(spawnSpotClear(sedan,traffic.vehicles,()=>false)).toBe(true);
+    expect(spawnSpotClear(pickup,traffic.vehicles,()=>false)).toBe(false);
+    expect(pickup.bounds.x).toBe(b.x);
+  });
+
   it.each([false,true])("gives actual gameplay districts a safe share without changing the Bus 06 graph (compatibility=%s)",async compatibility=>{
     const city=buildSaigonLayout([]);
     const surface=buildCitySurface(city,{coreAttached:true});
@@ -75,6 +91,7 @@ describe("budgeted Saigon route traffic",()=>{
     expect(BUS06_ROUTE_EDGES.map(id=>traffic.graph.edges.get(id))).toEqual(busEdges);
     const fleet=traffic.vehicles.filter(v=>v.id.startsWith("CITY_VEH_"));
     expect(fleet.every(v=>v.rig?.chassis.getObjectByName("VehicleCrew"))).toBe(true);
+    expect(fleet.some(v=>v.halfLength===CITY_PICKUP_SIZE.halfLength && v.wheelBase===3.2)).toBe(true);
     for(let i=0;i<fleet.length;i++)for(let j=0;j<i;j++){
       const a=fleet[i],b=fleet[j];
       if((a.x-b.x)**2+(a.z-b.z)**2<=60)expect(testOBBvsOBB(vehicleToOBB(a),vehicleToOBB(b)).hit).toBe(false);

@@ -21,6 +21,7 @@ const SIZE: Record<CityTrafficCategory,{halfWidth:number;halfLength:number}> = {
   car: {halfWidth:.92,halfLength:2.2},
   van: {halfWidth:.98,halfLength:1.95},
 };
+export const CITY_PICKUP_SIZE = { halfWidth: 1.12, halfLength: 2.68 } as const;
 export type CityTrafficSlot = {
   edge:RoadEdge; s:number; latOffset:number; laneIndex:0|1; category:CityTrafficCategory;
   halfWidth:number;halfLength:number; district?:string; bounds:OBB2D;
@@ -39,8 +40,8 @@ export function trafficCityCategory(ordinal:number):CityTrafficCategory {
 }
 
 export function cityTrafficSlot(edge:RoadEdge, s:number, category:CityTrafficCategory, sequence:number, district?:string,
-  keepClear?: (edge:RoadEdge,s:number)=>boolean):CityTrafficSlot|undefined {
-  const {halfWidth,halfLength}=SIZE[category];
+  keepClear?: (edge:RoadEdge,s:number)=>boolean, dimensions = SIZE[category]):CityTrafficSlot|undefined {
+  const {halfWidth,halfLength}=dimensions;
   if (!edge.carLaneOffsets.length || !edge.outgoingTurns.length || s<halfLength+6 || s>edge.length-halfLength-9 ||
       keepClear?.(edge,s) || (edge.busStopS!==undefined && Math.abs(s-edge.busStopS)<16+halfLength)) return;
   const laneIndex:0|1=edge.carLaneOffsets.length>1 && ((sequence%2===1)||category==="moto")?1:0;
