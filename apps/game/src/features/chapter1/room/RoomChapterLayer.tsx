@@ -1,3 +1,4 @@
+import { CART_PRICE, cartPaymentState } from "../../../game/narrative/streetCartLedger";
 import { chapterStreetPeers, isChapterStreetPeer, isChapterStreetPeerReply, STREET_PEER_ITEM } from "../../../game/narrative/chapter1/chapterStreetPeers";
 import { chapterTransit } from "./chapterTransit";
 /**
@@ -234,6 +235,10 @@ export interface RoomChapterLayerProps {
   /** Shared with the host so the pointer-lock hint does not overlay the map. */
   streetMapState?: readonly [boolean, React.Dispatch<React.SetStateAction<boolean>>];
   outsideDog?: DogEncounterHud | null;
+  cartTalking?: boolean;
+  cartScannerActive?: boolean;
+  onCloseCartScanner?: () => void;
+  cartBank?: { scanned: boolean; paid: boolean; onOpenScanner: () => void; onTransfer: () => boolean };
   /** Hides room HUD overlays (mission list, bottom chips, top bar) during immersive street conversations. */
   hideHud?: boolean;
   /** Publishes live narrative state to the surrounding Saigon 3D Story NPCs. */
@@ -392,6 +397,10 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   outsideRadar = null,
   streetMapState,
   outsideDog = null,
+  cartBank,
+  cartScannerActive = false,
+  onCloseCartScanner,
+  cartTalking = false,
   hideHud = false,
   onStoryContext,
 }) => {
@@ -616,6 +625,9 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   const cacheRef = useRef<PortCache>(EMPTY_CACHE);
   const latestRef = useRef({ text, scenario, outsideDoor });
   latestRef.current = { text, scenario, outsideDoor };
+
+  const cartPhoneInputRef = useRef({ active: false, scanning: false });
+  cartPhoneInputRef.current = { active: Boolean(cartBank), scanning: cartScannerActive };
 
   const rebuildCache = useCallback(() => {
     const state = store.getState();
@@ -842,6 +854,19 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       superCubCanChoose: (choice) => chapterReducer(store.getState(), { type: "RESOLVE_SUPER_CUB_STOP", choice }, scenario).accepted,
       superCubChoose: (choice) => store.dispatch({ type: "RESOLVE_SUPER_CUB_STOP", choice }).accepted,
       superCubCancel: () => { cubStart.current = null; },
+      cartPhoneStopsWalking: () => cartPhoneInputRef.current.active && !cartPhoneInputRef.current.scanning
+        && isOpen(overlaysRef.current, "phone"),
+      streetCart: {
+        payment: () => {
+          const state = store.getState();
+          return state.status === "playing" && state.outcome === null ? cartPaymentState(state) : null;
+        },
+        pay: (method) => {
+          const result = store.dispatch({ type: "PAY_STREET_CART", method });
+          if (result.accepted) saveNow();
+          return result.accepted;
+        },
+      },
       dogEncounter: {
         available() {
           const state = store.getState();
@@ -901,7 +926,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       },
     });
     return () => bridge.detach();
-  }, [bridge, openOverlay, scenario, store, timeline, updateOverlays]);
+  }, [bridge, openOverlay, saveNow, scenario, store, timeline, updateOverlays]);
 
   // --- Presentation commands (diffs) --------------------------------------------------------
   const sinkRef = useRef<PresentationSink | null>(null);
@@ -1000,7 +1025,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   // --- Rings: only while the room is free ---------------------------------------------------
   const ringableSelector = useCallback((state: ChapterState) => selectRingableCall(state, scenario), [scenario]);
   const ringable = useChapterState(store, ringableSelector);
-  const free = engineReady && !introOpen && overlays.length === 0 && inspecting === null && !blocking;
+  const free = engineReady && !introOpen && !cartTalking && overlays.length === 0 && inspecting === null && !blocking;
   const [writingActive, setWritingActive] = useState(false);
   const laptopOpen = isOpen(overlays, "laptop");
   // The writing scene represents one in-fiction work session. Its clock advances only when the
@@ -1284,7 +1309,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     // Capture phase: the layer sees Escape before the laptop overlay's own handler and before the
     // engine, and stops it, so one press closes exactly one overlay.
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || introOpenRef.current) return;
+      if (event.key !== "Escape" || introOpenRef.current || cartScannerActive) return;
       const current = top(overlaysRef.current);
       if (!current) return;
       event.preventDefault();
@@ -1295,8 +1320,17 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
       if (current.kind === "laptop" && laptopEscapeRef.current?.()) return;
       closeTop();
     };
+    const onScannerPhoneKey = (event: KeyboardEvent) => {
+      if (!cartScannerActive || !phoneCarried || event.code !== "KeyP" ||
+          event.ctrlKey || event.metaKey || event.altKey || top(overlaysRef.current)?.kind !== "phone") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      onCloseCartScanner?.();
+      closeTop();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || isTypingTarget(event.target) || introOpenRef.current) return;
+      if (event.repeat || isTypingTarget(event.target) || introOpenRef.current || cartTalking || cartScannerActive) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.code === "KeyT") {
         event.preventDefault();
@@ -1326,15 +1360,17 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     };
     window.addEventListener("keydown", onEscape, true);
     window.addEventListener("keydown", onDeskPhoneKey, true);
+    window.addEventListener("keydown", onScannerPhoneKey, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keydown", onTab);
     return () => {
       window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("keydown", onDeskPhoneKey, true);
+      window.removeEventListener("keydown", onScannerPhoneKey, true);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onTab);
     };
-  }, [canClose, closeTop, incomingRinging, phoneCarried, togglePhone, toggleTasks]);
+  }, [canClose, cartScannerActive, cartTalking, closeTop, incomingRinging, onCloseCartScanner, phoneCarried, togglePhone, toggleTasks]);
 
   // Focus returns to the element that opened the overlay when it closes (Requirement 22.1).
   const previousOverlaysRef = useRef<OverlayStack>(EMPTY_OVERLAYS);
@@ -1564,8 +1600,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
         );
       case "phone":
         return (
+          <div key="phone" className={cartScannerActive ? "invisible pointer-events-none" : "contents"} inert={cartScannerActive}>
           <PhoneOverlay
-            key="phone"
             records={phoneRecords}
             messages={phoneMessages}
             onInspectEvidence={(evidenceId: EvidenceId) => dispatchVoid({ type: "INSPECT_EVIDENCE", evidenceId })}
@@ -1573,6 +1609,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             onCallSavedContact={(claimId: ClaimId) => dispatchVoid({ type: "VERIFY_CLAIM", claimId, method: "saved-official-contact" })}
             device={{ view: phoneDevice, onOpenItem: openDeviceItem, onUseItem: useDeviceItem, onView: setDeviceView }}
             mobile={legacyLaptop ? undefined : { blocked: blockedTransfers, bank: bankFacts, portal: portalFacts }}
+            cartBank={cartBank ? { ...cartBank, price: CART_PRICE } : undefined}
             browserState={phoneBrowserRef.current}
             onBrowserState={handlePhoneBrowser}
             onClose={closePhone}
@@ -1581,6 +1618,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             held={phoneCarried ? { screenSink: callSink, mode: modelAllowed ? "model" : "fallback", besideLaptop: laptopOpen } : undefined}
             incomingCall={incomingRinging && incomingCaller ? { caller: incomingCaller, onAccept: incoming.answer, onDecline: declineIncoming } : undefined}
           />
+          </div>
         );
       case "tasks":
         return (
@@ -1977,7 +2015,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
         <div ref={overlayLayerRef} onMouseDown={stopMouseDown}>
           <RoomPhoneModelLayer
-            active={callOpen || phoneUp}
+            active={callOpen || (phoneUp && !cartScannerActive)}
             placement={callOpen ? "call" : "held"}
             besideLaptop={laptopOpen && !callOpen}
             modelAllowed={modelAllowed}

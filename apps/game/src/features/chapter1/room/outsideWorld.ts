@@ -1,3 +1,7 @@
+import { CART_VENDOR_INVITATION, createCartVendorCallout } from "./streetCart/cartVendorCallout";
+import { mountCartReceipt } from "./streetCart/cartReceiptPresentation";
+import { CART_SITE, cartRange, cartReturnLook, createCartInteraction, type CartView } from "./streetCart/cartInteraction";
+import { mountStreetCart } from "./streetCart/mountStreetCart";
 import { waitForRoomBackgroundTurn } from "./roomBackgroundTurn";
 /**
  * Chapter 1 host for the Saigon open world and its city expansion around Room 6.07.
@@ -33,7 +37,7 @@ const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 export interface OutsideWorldHooks {
   /** HUD data (about 8 times a second). `outdoors` is true while the player is out of the room. */
-  onSnapshot: (snap: OpenWorldSnapshot, outdoors: boolean, dog?: DogEncounterHud, canFastForwardRide?: boolean, map?: SaigonMinimapMap) => void;
+  onSnapshot: (snap: OpenWorldSnapshot, outdoors: boolean, dog?: DogEncounterHud, canFastForwardRide?: boolean, map?: SaigonMinimapMap, cart?: CartView) => void;
   /** Only Chapter 1 supplies its wallet; no dog challenge in the standalone preview. */
   dogEncounterHost?: DogEncounterHost;
   timeline?: ChapterTimeline;
@@ -56,6 +60,7 @@ export interface OutsideWorldHandle {
   dispose(): void;
   selectStoryReply?(index: number): void;
   closeStoryDialogue?(): void;
+  cartActions?: { choose(): void; scan(): boolean; transfer(): boolean };
 }
 
 let checkpointFurniture: Promise<void> | undefined;
@@ -84,6 +89,14 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   let world: OpenWorldEngine;
   const roomFirst = hooks.roomFirst === true && !hooks.resumePose;
   let radarMap: SaigonMinimapMap | undefined;
+  const cart = hooks.cubBridge ? createCartInteraction(hooks.cubBridge.streetCart) : null;
+  const vendorCallout = createCartVendorCallout();
+  const vendorMayInvite = () => hooks.cubBridge?.streetCart.payment() === "unpaid";
+  let cartInviteUntil = 0;
+  let vendorFacing = false;
+  let cartReceipt: ReturnType<typeof mountCartReceipt> = null;
+  let streetCart: ReturnType<typeof mountStreetCart> = null;
+  const cartPose = () => ({ x: world.feet.x, y: world.feet.y, z: world.feet.z, yaw: world.yaw, pitch: world.pitch });
   let dog: ReturnType<typeof mountGameplayDogEncounter> | undefined;
   let ride: ReturnType<typeof installChapterBusRide> = null;
   let cub: ReturnType<typeof mountChapterSuperCub> | null = null;
@@ -119,6 +132,24 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         { ...driver, turn: { ...driver.turn, replies: shownDriverChoices } } : native);
       const snapshot = dialogue ? { ...snap, prompt: null, storyDialogue: dialogue } :
         cub?.active ? { ...snap, prompt: null } : prompt === snap.prompt ? snap : { ...snap, prompt };
+      if (cart && streetCart?.ready && room.outdoors && !world.onBus) {
+        const scene = cartRange(cartPose());
+        const view = cart.view(scene);
+        const available = hooks.cubBridge?.streetCart.payment() === "unpaid" &&
+          !view.bank && !view.turn && !dialogue && !hooks.cubBridge?.overlayOpen();
+        const now = performance.now();
+        const invitation = available && now < cartInviteUntil
+          ? CART_VENDOR_INVITATION[i18n.language.startsWith("vi") ? "vi" : "en"] : null;
+        const canTalk = scene.counter && (view.bank || vendorFacing) && cart.canInteract(scene);
+        if (view.turn || view.bank || invitation || !snapshot.prompt && !dialogue && canTalk) {
+          const prompt = snapshot.prompt ?? (canTalk
+            ? `[E] ${i18n.language.startsWith("vi") ? "Nói chuyện với cô bán cà phê" : "Talk to the coffee vendor"}` : null);
+          const phoneHint = view.bank && !view.paid && !prompt
+            ? `[P] ${i18n.language.startsWith("vi") ? "Mở điện thoại để quét mã" : "Open phone to scan the code"}` : null;
+          hooks.onSnapshot({ ...snapshot, prompt: view.turn ? null : prompt ?? phoneHint }, true, dog?.hud, canFastForwardRide, radarMap, { ...view, invitation });
+          return;
+        }
+      }
       hooks.onSnapshot(snapshot, room.outdoors, dog?.hud, canFastForwardRide, radarMap);
     }, {
       renderer: room.renderer,
@@ -136,6 +167,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     console.error("Outside world failed to start, keeping the built-in city:", error);
     return null;
   }
+  if (cart && world.street?.solids && world.outdoorRoot) streetCart = mountStreetCart(world);
   const authoredRadarBuildings = [
     ...(world.boardingHouse?.solidsGround ?? []),
     ...(world.boardingHouse?.solidsUpper ?? []),
@@ -232,10 +264,36 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           driverResponse = null;
         }
       }
+      streetCart?.step(!world.onBus && room.outdoors);
+      const pose = streetCart?.ready ? { ...cartPose(), yaw: input.yaw, pitch: input.pitch } : null;
+      const cartScene = pose ? cartRange(pose) : null;
+      if (pose && cartScene && cart && !world.onBus) {
+        const now = performance.now();
+        const nearCart = Math.abs(pose.x - CART_SITE.x) < 5 && Math.abs(pose.z - CART_SITE.z) < 7;
+        const view = nearCart ? cart.view(cartScene) : null;
+        const invite = vendorCallout.step({
+          position: pose, yaw: pose.yaw, nowMs: now,
+          available: view !== null && delta > 0 && Math.abs(pose.y - CART_SITE.y) < .65 && room.outdoors &&
+            !cub?.active && !hooks.cubBridge?.overlayOpen() && !view.bank && !view.turn &&
+            vendorMayInvite() && !world.storyNpcs.getActiveDialogue(),
+        });
+        vendorFacing = invite.canInteract;
+        if (invite.showInvitation) cartInviteUntil = now + 2700;
+      }
+      const cartHold = cartScene && !world.onBus && !cub?.active && !world.storyNpcs.getActiveDialogue()
+        && cart?.hold(cartScene, hasWalkingInput(input.keys) || !cartScene.counter, hooks.cubBridge?.overlayOpen() === true);
       const mounted = cub?.step(delta, input.yaw, input.pitch);
       const talkYaw = cub?.updateDialogue(delta, mounted?.yaw ?? input.yaw);
-      const camera = mounted ?? (talkYaw != null ? { yaw: talkYaw, pitch: input.pitch * Math.exp(-delta * 6) } : null);
-      const playInput = camera ? { ...input, yaw: camera.yaw, pitch: camera.pitch, keys: EMPTY_KEYS } : input;
+      const camera = (cartHold && pose ? cartReturnLook(pose, delta) : null) ?? mounted ?? (talkYaw != null ? { yaw: talkYaw, pitch: input.pitch * Math.exp(-delta * 6) } : null);
+      if (cartScene && cart && streetCart?.ready) {
+        const shown = cart.view(cartScene).turn === "check-payment";
+        if (shown && !cartReceipt) cartReceipt = mountCartReceipt(world.outdoorRoot);
+        const receipt = cartReceipt?.step(world.feet, camera?.yaw ?? input.yaw, delta, shown) ?? null;
+        streetCart.lookAtReceipt(receipt);
+      }
+      const phoneLocksWalking = hooks.cubBridge?.cartPhoneStopsWalking() === true;
+      const playInput = camera ? { ...input, yaw: camera.yaw, pitch: camera.pitch, keys: EMPTY_KEYS } :
+        phoneLocksWalking ? { ...input, keys: EMPTY_KEYS } : input;
       const playStep = () => world.stepPlay(delta, playInput);
       const out = stableCamera ? stableCamera.step(delta <= 0 || !hasWalkingInput(playInput.keys), playStep) : playStep();
       stopBoards?.update();
@@ -249,6 +307,11 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       // Repeated E in a driver conversation must never pick a paid option on the player's behalf.
       const active = cub ? world.storyNpcs.getActiveDialogue() : null;
       if (cub && active?.npcId === "unverified_driver" && !active.closing) return;
+      if (cart && streetCart?.ready && !world.onBus && !world.hudPrompt && !hooks.cubBridge?.overlayOpen()
+        && !world.storyNpcs.getActiveDialogue()) {
+        const scene = cartRange(cartPose());
+        if ((vendorFacing || cart.view(scene).bank) && cart.interact(scene)) return;
+      }
       if (world.hudPrompt !== null || !dog?.interact()) world.interact();
     },
     confirm: () => {
@@ -344,7 +407,13 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       }
       world.selectStoryReply(index);
     },
+    cartActions: cart ? {
+      choose: () => cart.choose(),
+      scan: () => !!(streetCart?.ready && room.outdoors && !world.onBus && cart.onScan(cartRange(cartPose()))),
+      transfer: () => streetCart?.ready && room.outdoors && !world.onBus ? cart.transfer(cartRange(cartPose())) : false,
+    } : undefined,
     closeStoryDialogue() {
+      cart?.close();
       driverResponse = null;
       if (cub?.dialogue) cub.closeDialogue();
       else world.closeStoryDialogue();
@@ -355,6 +424,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       cityLayoutAbort.abort();
       cancelCityMount?.();
       if (!room.disposed) room.setOutside(null);
+      cartReceipt?.dispose();
+      streetCart?.dispose();
       dog?.dispose();
       city?.dispose();
       cub?.dispose();

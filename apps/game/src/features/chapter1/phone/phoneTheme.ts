@@ -61,6 +61,7 @@ export const PHONE_APP_THEMES: Readonly<Record<string, PhoneAppTheme>> = {
   browser: fromLaptop("browser", "#1d2229", "#12161b"),
   mail: fromLaptop("device-mail", "#102448", "#0b1830"),
   bank: fromLaptop("device-bank", "#0b2c24", "#081d18"),
+  "cart-bank": { accent: "#d3f376", tileFrom: "#397f62", tileTo: "#18354a", headerBg: "#10293a", bodyBg: "#081322" },
   calendar: fromLaptop("device-calendar", "#33171a", "#220f12"),
   files: fromLaptop("device-files", "#32230f", "#21170a"),
   housing: fromLaptop("device-housing", "#13353d", "#0d2227"),

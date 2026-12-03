@@ -993,6 +993,13 @@ export class Engine implements RoomStoryCommands {
     window.addEventListener('resize', this.onResize);
   }
 
+  /** A carried camera can be aimed by dragging the live game view without browser camera permissions. */
+  aimStreetScanner(dx: number, dy: number) {
+    if (!this.outdoors || !this.live || this.entryCovered || this.callHeld() || !Number.isFinite(dx + dy)) return;
+    this.yaw -= THREE.MathUtils.clamp(dx, -200, 200) * .004;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - THREE.MathUtils.clamp(dy, -200, 200) * .004, -1.45, 1.45);
+  }
+
   /** Shows (true) or hides (false) the cursor. While shown the camera does not turn; moving and interacting still work. */
   setCursorMode(on: boolean) {
     this.checkpointPointerPending = false;

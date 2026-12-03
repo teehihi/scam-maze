@@ -24,6 +24,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   browser: Globe,
   mail: Mail,
   bank: Landmark,
+  "cart-bank": Landmark,
   map: MapPin,
   calendar: CalendarDays,
   housing: Home,

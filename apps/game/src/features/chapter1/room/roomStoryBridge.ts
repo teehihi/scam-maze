@@ -38,6 +38,12 @@ interface RoomDogEncounterHost {
   settle(outcome: "escaped" | "bitten", amount: number): number | null;
 }
 
+/** Coffee-cart wallet port, independent of the street implementation. */
+interface RoomCartHost {
+  payment(): "unpaid" | "cash-owed" | "settled" | null;
+  pay(method: "cash" | "transfer"): boolean;
+}
+
 /**
  * What the layer provides while it is mounted. Every member is optional; a missing member uses the
  * same default as "not attached".
@@ -66,6 +72,8 @@ export interface RoomStoryHandlers extends Partial<RoomStoryPort> {
   superCubChoose?(choice: "walk" | "pay-extra"): boolean;
   superCubCancel?(): void;
   dogEncounter?: RoomDogEncounterHost;
+  streetCart?: RoomCartHost;
+  cartPhoneStopsWalking?(): boolean;
   /** A street NPC reply selected by the player; may return the updated story flags synchronously. */
   onStoryReply?(npcId: string, replyId: string): StoryContextPatch | void;
   /** A street NPC conversation opened; may return the updated story flags synchronously. */
@@ -157,6 +165,15 @@ export class RoomStoryBridge implements RoomStoryPort {
 
   doorLocked(): boolean {
     return this.handlers?.doorLocked?.() ?? false;
+  }
+
+  readonly streetCart: RoomCartHost = {
+    payment: () => this.handlers?.streetCart?.payment() ?? null,
+    pay: (method) => this.handlers?.streetCart?.pay(method) ?? false,
+  };
+
+  cartPhoneStopsWalking(): boolean {
+    return this.handlers?.cartPhoneStopsWalking?.() ?? false;
   }
 
   /** True while a chapter overlay is open. Hosts use it to skip their own Escape handling. */

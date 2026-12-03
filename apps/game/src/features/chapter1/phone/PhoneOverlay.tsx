@@ -38,6 +38,7 @@ import { CALL_GLASS_BACKGROUND } from "./calls/callAppearance";
 import { PhoneReplyLayer } from "./messages/PhoneReplyLayer";
 import { MessagesHub } from "./messages/MessagesHub";
 import { PhoneAppTile } from "./PhoneAppIcon";
+import { CartBankApp, type CartBankContext } from "./CartBankApp";
 import { PhoneCloseButton, PhoneCloseHiddenContext, PhoneHomeIndicator } from "./PhoneChrome";
 import { PhoneHome } from "./PhoneHome";
 import { PhoneLockScreen } from "./PhoneLockScreen";
@@ -94,6 +95,8 @@ export interface PhoneOverlayProps {
   callSettings?: DeviceCallSettings;
   /** Turns on the phone's Mail, Bank, Files and Browser (they share the laptop's apps and the game state). */
   mobile?: PhoneMobileFacts;
+  /** Temporary in-world cart purchase. No real payment capabilities. */
+  cartBank?: CartBankContext;
   /** The browser's tabs, bookmarks and history, kept by the layer while the phone is put down. */
   browserState?: BrowserState;
   onBrowserState?: (state: BrowserState) => void;
@@ -146,6 +149,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   callRingMs,
   callSettings,
   mobile,
+  cartBank,
   browserState,
   onBrowserState,
   onDecide,
@@ -155,7 +159,12 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   const { t } = useTranslation("chapter1");
   const viewport = useViewport();
   const heldLayout = useMemo(() => heldPhoneLayout(viewport, held?.besideLaptop), [viewport, held?.besideLaptop]);
-  const [route, setRoute] = useState<PhoneRoute>(initialRoute);
+  const [requestedRoute, setRoute] = useState<PhoneRoute>(initialRoute);
+  const cartBankAvailable = cartBank !== undefined;
+  const route = requestedRoute === "cart-bank" && !cartBankAvailable ? "home" : requestedRoute;
+  useEffect(() => {
+    if (requestedRoute === "cart-bank" && !cartBankAvailable) setRoute("home");
+  }, [requestedRoute, cartBankAvailable]);
   const [locked, setLocked] = useState<boolean>(startLocked ?? initialRoute === "home");
   const [openItems, setOpenItems] = useState<Readonly<Record<string, string | null>>>({});
   const [folders, setFolders] = useState<Readonly<Record<string, string>>>({});
@@ -219,6 +228,8 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
       ? tx(`device.apps.${deviceApp}`)
       : route === "browser"
         ? tx("phone.routes.browser")
+        : route === "cart-bank"
+        ? tx("phone.cartBank.title")
         : route === "voicemail"
         ? tx("room.records.tabs.voicemail")
         : tx(`phone.routes.${route}`);
@@ -258,7 +269,9 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
       : null;
 
   let content: ReactNode;
-  if (route === "messages") {
+  if (route === "cart-bank" && cartBank) {
+    content = <CartBankApp context={cartBank} />;
+  } else if (route === "messages") {
     content = (
       <MessagesHub
         replyHost={replyHost}
@@ -326,7 +339,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   // The phone's Mail, Bank, Files and Browser draw their own surface edge to edge and scroll inside.
   const messagesOpen = route === "messages" && !locked && !incomingCall;
   const deviceCallOpen = route === "calls" && !locked && !incomingCall && callScreenOpen;
-  const fullBleed = deviceCallOpen || messagesOpen || (device !== undefined && mobile !== undefined && (route === "browser" || deviceApp === "mail" || deviceApp === "bank" || deviceApp === "files"));
+  const fullBleed = route === "cart-bank" || deviceCallOpen || messagesOpen || (device !== undefined && mobile !== undefined && (route === "browser" || deviceApp === "mail" || deviceApp === "bank" || deviceApp === "files"));
   const phoneBackground = deviceCallOpen ? CALL_GLASS_BACKGROUND : messagesOpen ? "#000" : PHONE_COLORS.wallpaper;
   let screen: ReactNode;
   if (incomingCall) {
@@ -370,6 +383,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
           onOpenApp={setRoute}
           showVoicemail={!device || records.voicemail !== null || records.summaries.length > 0}
           showBrowser={device !== undefined && mobile !== undefined}
+          showCartBank={cartBankAvailable && !device}
           extraApps={
             device
               ? deviceAppEntries(device.view, "phone", tx).map((entry) => ({
@@ -380,7 +394,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
                 }))
               : []
           }
-          onOpenExtra={(id) => setRoute(`device:${id}`)}
+          onOpenExtra={(id) => setRoute(id === "bank" && cartBankAvailable ? "cart-bank" : `device:${id}`)}
           time={time}
           weekday={weekday}
           onClose={onClose}
@@ -396,7 +410,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
         data-testid={`phone-screen-${appKey}`}
         style={{ background: deviceCallOpen ? "transparent" : messagesOpen ? "#000" : theme.bodyBg }}
       >
-        <div className={messagesOpen || deviceCallOpen ? "sr-only" : "flex shrink-0 items-center gap-2.5 px-3 py-2"} style={{ background: theme.headerBg }}>
+        <div className={messagesOpen || deviceCallOpen || route === "cart-bank" ? "sr-only" : "flex shrink-0 items-center gap-2.5 px-3 py-2"} style={{ background: theme.headerBg }}>
           <PhoneAppTile app={appKey ?? ""} size={30} />
           <h2
             ref={headingRef}
@@ -406,7 +420,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
           >
             {title}
           </h2>
-          {!messagesOpen && !deviceCallOpen && <PhoneCloseButton onClose={onClose} />}
+          {!messagesOpen && !deviceCallOpen && route !== "cart-bank" && <PhoneCloseButton onClose={onClose} />}
         </div>
         <div
           className={fullBleed ? "relative flex min-h-0 flex-1 flex-col overflow-hidden text-[#f7f5ff]" : "flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-[#f7f5ff]"}

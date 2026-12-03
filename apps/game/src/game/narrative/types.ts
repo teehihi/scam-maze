@@ -82,7 +82,8 @@ export type CoreAction =
   | { type: "ARRIVE_ON_SUPER_CUB"; minutesRidden: number }
   | { type: "RESOLVE_SUPER_CUB_STOP"; choice: "walk" | "pay-extra" }
   /** Settles the optional Saigon stray dog encounter once; never advances the story. */
-  | { type: "RESOLVE_SAIGON_STRAY_DOG"; outcome: "escaped" | "bitten"; amount: number };
+  | { type: "RESOLVE_SAIGON_STRAY_DOG"; outcome: "escaped" | "bitten"; amount: number }
+  | { type: "PAY_STREET_CART"; method: "transfer" | "cash" };
 
 export type CoreActionType = CoreAction["type"];
 
