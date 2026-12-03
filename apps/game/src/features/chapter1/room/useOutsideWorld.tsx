@@ -95,6 +95,7 @@ export function useOutsideWorld(
   cubBridge?: import("./roomStoryBridge").RoomStoryBridge,
   resumePose?: OutsideWorldHooks["resumePose"],
   prepareOpeningWindow = false,
+  onResumeError?: (error: unknown) => void,
 ): OutsideWorldState {
   const [state, setState] = useState<OutsideWorldState>(IDLE);
   const handleRef = useRef<OutsideWorldHandle | null>(null);
@@ -229,7 +230,12 @@ export function useOutsideWorld(
             setState((prev) => prev.ready && !resumePose ? prev : { ...prev, ready: true, resumeSettled: true });
           }
         })
-        .catch((error) => { console.error("Outside world failed to load:", error); finishMissingWorld(); });
+        .catch((error) => {
+          if (scope.signal.aborted || engine.disposed) return;
+          console.error("Outside world failed to load:", error);
+          if (resumePose && onResumeError) onResumeError(error);
+          else finishMissingWorld();
+        });
     }, 0);
     return () => {
       scope.abort();
@@ -238,7 +244,7 @@ export function useOutsideWorld(
       handleRef.current = null;
       setState(IDLE);
     };
-  }, [engine, enabled, timeline, cubBridge, resumePose, prepareOpeningWindow]);
+  }, [engine, enabled, timeline, cubBridge, resumePose, prepareOpeningWindow, onResumeError]);
 
   const latestDialogue = useRef(state.storyDialogue);
   latestDialogue.current = state.storyDialogue;

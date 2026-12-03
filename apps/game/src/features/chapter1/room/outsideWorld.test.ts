@@ -8,6 +8,7 @@ import { CART_BODY, CART_SITE, CART_VENDOR } from "./streetCart/cartInteraction"
 import { resolveStoryNpcDialogue } from "../../../game/narrative/chapter1/storyCast";
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
 import type { OpenWorldEngine, OpenWorldSnapshot } from "../../testbus/openworld/world/OpenWorldEngine";
+import { ROOM_ENTRY_TIMEOUT_MS } from "../../roomv2/game/roomEntryTimeout";
 
 type ExternalHost = NonNullable<ConstructorParameters<typeof OpenWorldEngine>[2]>;
 type Room = Parameters<typeof attachOutsideWorld>[0];
@@ -81,6 +82,7 @@ const makeRoom = () => {
     setOutside: vi.fn((next: OutsideView | null) => { active = next; }),
     toggleOutsideDoor: vi.fn(),
     outsideThunder: vi.fn(),
+    holdStreetCheckpoint: vi.fn(),
     finishCheckpointRestore: vi.fn(() => true),
     waitForCheckpointFrame: vi.fn<Room["waitForCheckpointFrame"]>(() => Promise.resolve()),
   };
@@ -312,7 +314,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     });
     expect(fixture.room.finishCheckpointRestore).toHaveBeenCalledExactlyOnceWith(pose);
     expect(mocks.mount.mock.invocationCallOrder[0]).toBeLessThan(fixture.room.finishCheckpointRestore.mock.invocationCallOrder[0]);
-    expect(fixture.room.waitForCheckpointFrame).toHaveBeenCalledExactlyOnceWith(controller.signal);
+    expect(fixture.room.waitForCheckpointFrame).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
     expect(finished).not.toHaveBeenCalled();
     const input = { ...sampleLens, yaw: 1.83, pitch: -.24, door: 0, keys: new Set<string>() };
     fixture.view().stepPlay(0, input);
@@ -327,6 +329,47 @@ describe("Chapter 1 embedded Saigon map", () => {
     fixture.view().stepPlay(.016, input);
     expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
     handle?.dispose();
+  });
+
+  it("allows slow terrain work, then releases a street renderer that cannot paint the restored camera", async () => {
+    const fixture = makeRoom();
+    let terrainReady!: () => void;
+    mocks.prepareCity.mockReturnValueOnce(new Promise<void>((resolve) => { terrainReady = resolve; }));
+    fixture.room.waitForCheckpointFrame.mockReturnValue(new Promise<void>(() => {}));
+    const pose = { position: [4, .16, -18], yaw: .8, placement: { version: 1, space: "saigon", pitch: 0 } } as NonNullable<OutsideWorldHooks["resumePose"]>;
+    const resume = fixture.attach({ onSnapshot: vi.fn(), resumePose: pose });
+    const error = expect(resume).rejects.toMatchObject({ code: "stalled" });
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(ROOM_ENTRY_TIMEOUT_MS * 2);
+    expect(fixture.room.waitForCheckpointFrame).not.toHaveBeenCalled();
+    expect(mocks.disposeWorld).not.toHaveBeenCalled();
+    terrainReady();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fixture.room.waitForCheckpointFrame).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(ROOM_ENTRY_TIMEOUT_MS);
+    await error;
+    expect(fixture.room.waitForCheckpointFrame.mock.calls[0][0]?.aborted).toBe(true);
+    expect(fixture.room.setOutside).toHaveBeenLastCalledWith(null);
+    expect(fixture.room.holdStreetCheckpoint).toHaveBeenCalledWith(pose);
+    expect(mocks.disposeCity).toHaveBeenCalledOnce();
+    expect(mocks.disposeWorld).toHaveBeenCalledOnce();
+  });
+
+  it("disposes immediately on cancellation even if city preparation has not finished", async () => {
+    const fixture = makeRoom();
+    const controller = new AbortController();
+    const pose = { position: [4, .16, -18], yaw: .8, placement: { version: 1, space: "saigon", pitch: 0 } } as NonNullable<OutsideWorldHooks["resumePose"]>;
+    let finish!: () => void;
+    mocks.prepareCity.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    const resume = fixture.attach({ onSnapshot: vi.fn(), resumePose: pose, signal: controller.signal });
+    await vi.dynamicImportSettled();
+    controller.abort();
+    expect(fixture.room.setOutside).toHaveBeenLastCalledWith(null);
+    expect(mocks.disposeWorld).toHaveBeenCalledOnce();
+    expect(fixture.room.finishCheckpointRestore).not.toHaveBeenCalled();
+    finish();
+    await expect(resume).resolves.toBeNull();
+    expect(mocks.mount).not.toHaveBeenCalled();
   });
 
   it.each([

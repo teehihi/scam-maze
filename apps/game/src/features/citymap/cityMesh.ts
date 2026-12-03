@@ -1,3 +1,5 @@
+import { hasMetroConstructionVisual } from "./cityMetroConstructionPlan";
+import { makeTransitionClearance } from "./cityTransitionClearance";
 import { distantFacadeFor, type DistantFacade } from "./cityDistantFacades";
 import { boundsAt as propBoundsAt, generatedPropFootprint, makeClearanceIndex, makeRoadMouthIndex, planGeneratedProps, type PlannedCityProp, type StreetCrossingClearance, type TreeCrownClearance } from "./cityRoadFurnitureClearance";
 import { songXanhStreetLightWeight } from "./citySongXanhNight";
@@ -244,14 +246,6 @@ const segmentRectInterval = (
     if (exit <= enter) return null;
   }
   return exit > enter ? [enter, exit] : null;
-};
-
-const pointSegmentDistance = (x: number, z: number, ax: number, az: number, bx: number, bz: number): number => {
-  const vx = bx - ax;
-  const vz = bz - az;
-  const lenSq = vx * vx + vz * vz;
-  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / lenSq)) : 0;
-  return Math.hypot(x - ax - vx * t, z - az - vz * t);
 };
 
 const inset = (r: CityBuilding, k: number) => {
@@ -851,6 +845,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   for (const { b } of visualBuildingOrder) {
     buildingAssetFallback = opts.buildingAssetLots?.has(b.id) ? b.id : undefined;
     if (b.walkable) continue; // mặt công viên / sân: đã có ở lớp nền
+    if (hasMetroConstructionVisual(b)) continue; // Authored construction batches are mounted by CityLayer.
     const klass = byDistrict.get(b.district)?.klass ?? "residential";
     const cx = (b.x0 + b.x1) / 2;
     const cz = (b.z0 + b.z1) / 2;
@@ -1655,39 +1650,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     };
     const nearestWorldGap = (x: number, z: number) =>
       Math.min(...REAL_WORLD_RECTS.map((r) => gapFromWorld(x, z, r)));
-    const blockedByBuilding = (x: number, z: number, radius: number) => {
-      const footprint = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
-      return city.buildings.some((b) => overlapsRect(footprint, b));
-    };
-    const blockedByWater = (x: number, z: number, radius: number) => {
-      const footprint = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
-      return city.water.some((w) => overlapsRect(footprint, w));
-    };
-    const blockedByStreet = (x: number, z: number, radius: number) => {
-      for (const street of city.streets) {
-        const walk = sidewalkWidthOf(street);
-        for (let i = 1; i < street.points.length; i += 1) {
-          const [ax, az] = street.points[i - 1];
-          const [bx, bz] = street.points[i];
-          if (pointSegmentDistance(x, z, ax, az, bx, bz) <= street.widthM / 2 + walk + radius) return true;
-        }
-      }
-      return false;
-    };
-    const blockedByRoadway = (x: number, z: number, radius: number) => {
-      for (const street of city.streets) {
-        for (let i = 1; i < street.points.length; i += 1) {
-          const [ax, az] = street.points[i - 1];
-          const [bx, bz] = street.points[i];
-          if (pointSegmentDistance(x, z, ax, az, bx, bz) <= street.widthM / 2 + radius) return true;
-        }
-      }
-      return false;
-    };
-    const blockedByProp = (x: number, z: number, radius: number) =>
-      cityProps.some((p) => Math.hypot(p.x - x, p.z - z) < radius + 2.2);
+    const { blockedBySolid, blockedByStreet, blockedByProp } = makeTransitionClearance(city, cityProps);
     const clearForGround = (x: number, z: number, radius: number) =>
-      !blockedByBuilding(x, z, radius) && !blockedByWater(x, z, radius) && !blockedByStreet(x, z, radius);
+      !blockedBySolid(x, z, radius) && !blockedByStreet(x, z, radius, true);
     const clearForStanding = (x: number, z: number, radius: number) =>
       clearForGround(x, z, radius) && !blockedByProp(x, z, radius);
     const snapToTile = (v: number) => (Math.floor(v / tile) + 0.5) * tile;
@@ -1778,7 +1743,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     const addTransitionLamp = (x: number, z: number, side: "n" | "s" | "e" | "w") => {
       if (nearestWorldGap(x, z) < REAL_WORLD_BUILD_MARGIN_M + 2) return;
       // Cột đèn đứng trên hè, sát mặt đường; chỉ cấm vùng xe chạy, không nhầm cả hè thành đường.
-      if (blockedByBuilding(x, z, 1.8) || blockedByWater(x, z, 1.8) || blockedByRoadway(x, z, 0.5) || blockedByProp(x, z, 1.8)) return;
+      if (blockedBySolid(x, z, 1.8) || blockedByStreet(x, z, 0.5, false) || blockedByProp(x, z, 1.8)) return;
       if (treePositions.some((p) => Math.hypot(p.x - x, p.z - z) < 4.5)) return;
       if (lampPositions.some((p) => Math.hypot(p.x - x, p.z - z) < 18)) return;
       const pole: Part = { x, y: 0, z, sx: 0.19, sy: 7.6, sz: 0.19, color: "#5a6066" };

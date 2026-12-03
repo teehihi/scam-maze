@@ -34,8 +34,7 @@ import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine
 import { buildCoreWorld } from "./coreWorld";
 import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
 import { createCoreWorldAttachment, type CoreWorldAttachment } from "./coreWorldAttachment";
-import { CALMETTE_FOOTPRINT_HALF_SIZE, calmetteFarSideSignal } from "./citySignalCurb";
-import { rightOf } from "../testbus/openworld/world/signalPlacement";
+import { CALMETTE_FOOTPRINT_HALF_SIZE, selectGeneratedSignalSite } from "./citySignalCurb";
 import { buildIntersectionSignals } from "../testbus/openworld/world/signalBuilder";
 import { D32_EAST_LINK_ID,D32_PED_CROSSING_ID } from "./roadSpec";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
@@ -151,11 +150,13 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   };
 
   let stopBuildingAssets: (() => void) | undefined;
+  let stopMetroAsset: (() => void) | undefined;
   function dispose() {
     if (cancelled) return;
     cancelled = true;
     ambientQueue?.dispose();
     stopBuildingAssets?.();
+    stopMetroAsset?.();
     displayCars.dispose();
     assetReveal.dispose();
     geometryWarmup.dispose();
@@ -266,6 +267,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           update() {},
         };
     if ("disposeBuildingAssets" in layer) stopBuildingAssets = layer.disposeBuildingAssets;
+    if ("disposeMetroAsset" in layer) stopMetroAsset = layer.disposeMetroAsset;
     layer.update(
       options.resumePosition?.x ?? engine.camera.position.x,
       options.resumePosition?.z ?? engine.camera.position.z,
@@ -448,9 +450,6 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           solids: citySignalSolids,
           curbHeight: CURB_HEIGHT,
           parent: root,
-          onAssetLoaded: (container) => {
-            if (!container.getObjectByName("MastArmSignalGlb")) container.visible = false;
-          },
         })
       : null;
     // Only generated signal bases use the procedural pavement to resolve placement
@@ -462,54 +461,28 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const original = citySignals.poles[index];
         const pole = citySignals.groups.get(approach.intersectionId)?.getObjectByName(`signal-${approach.edgeId}`);
         if (!pole || !original) continue;
-        const right = rightOf(approach.heading);
-        let site: (typeof citySignalSolids)[number] | undefined;
-        const clearFoot = (x: number, z: number, radius = .28) => {
+        const canPlace = (x: number, z: number, radius: number): boolean => {
           const foot = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
-          if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) return;
-          if(!protectedJunctions.has(approach.intersectionId)&&layer.streetCrossingClearance?.hitsLanding(foot))return;
-          if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) return;
-          if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) return;
-          return foot;
+          if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) return false;
+          if(!protectedJunctions.has(approach.intersectionId)&&layer.streetCrossingClearance?.hitsLanding(foot)) return false;
+          if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) return false;
+          if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) return false;
+          return true;
         };
-        const movePole = (x: number, z: number, out: number, radius = .28) => {
-          const foot = clearFoot(x, z, radius);
-          if (!foot) return;
-          pole.position.x = x;
-          pole.position.z = z;
-          // The GLB attaches asynchronously. Keep the heads over the same lanes
-          // even when the pole moves sideways towards the actual curb.
-          approach.armLength += out;
-          approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
-          approach.compactFooting = radius === CALMETTE_FOOTPRINT_HALF_SIZE;
-          site = foot;
-        };
-        const calmette = calmetteFarSideSignal(engine.traffic.graph, approach, original,
-          ({x,z}) => Boolean(clearFoot(x,z,CALMETTE_FOOTPRINT_HALF_SIZE)));
-        if (calmette) movePole(calmette.x, calmette.z, calmette.out, CALMETTE_FOOTPRINT_HALF_SIZE);
-        // The shared 0.8 m inset assumes the authored, wider pavement. Probe
-        // both sides of that baseline, then check the generated sidewalk exactly.
-        const node = engine.traffic.graph.intersections.get(approach.intersectionId);
-        const halfJunction = node
-          ? (node.center.x - approach.stopLine.x) * approach.heading.dx +
-            (node.center.z - approach.stopLine.z) * approach.heading.dz
-          : 0;
-        // A far-side mast is acceptable only past the junction on the same roadside.
-        const farSide = Math.max(9, 2 * halfJunction + 1.5);
-        const alongOffsets = [0, 0.5, 1, -0.5, 2, 3, -1, 4, 5, 6, 8, 10, 12, 15, 18,
-          -farSide, -farSide - 2, -farSide - 4];
-        for (const back of alongOffsets) {
-          if (site) break;
-          for (const out of [0, -0.15, 0.15, -0.3, 0.3, -0.45, 0.45, -0.6, 0.6, -0.75, 0.9, 1.2, 1.5, 1.8, 2.25, 2.7, 3.2]) {
-            const x = original.x + right.x * out - approach.heading.dx * back;
-            const z = original.z + right.z * out - approach.heading.dz * back;
-            movePole(x, z, out);
-            if (site) break;
-          }
-          if (site) break;
+        const site = selectGeneratedSignalSite(engine.traffic.graph, approach, original, canPlace);
+        if (!site) {
+          pole.removeFromParent();
+          continue;
         }
-        if (site) safeSignals.push(site);
-        else pole.removeFromParent();
+        const { x, z, out, radius } = site;
+        pole.position.x = x;
+        pole.position.z = z;
+        // The GLB attaches asynchronously. Keep the heads over the same lanes
+        // even when the pole moves sideways towards the actual curb.
+        approach.armLength += out;
+        approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
+        approach.compactFooting = radius === CALMETTE_FOOTPRINT_HALF_SIZE;
+        safeSignals.push({ x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius });
       }
       citySignalSolids.splice(0, citySignalSolids.length, ...safeSignals);
     }
