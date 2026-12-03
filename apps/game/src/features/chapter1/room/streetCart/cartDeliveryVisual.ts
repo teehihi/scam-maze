@@ -130,9 +130,9 @@ export function createCartDeliveryVisual(
     actor.rotation.y += Math.atan2(Math.sin(offset), Math.cos(offset)) * (1 - Math.exp(-dt * 10));
     vendor.pose(frame.gait, frame.reach * (1 - frame.stow), frame.walking ? .022 * Math.abs(frame.gait) : 0);
     vendor.palm.getWorldPosition(palm);
-    palm.x -= Math.sin(actor.rotation.y) * current.cup.radius * .15;
-    palm.z -= Math.cos(actor.rotation.y) * current.cup.radius * .15;
-    palm.y += .043 - current.cup.gripY;
+    palm.x -= Math.sin(actor.rotation.y) * current.cup.radius * .38;
+    palm.z -= Math.cos(actor.rotation.y) * current.cup.radius * .38;
+    palm.y += .009 - current.cup.gripY;
     if (!current.receivedAt) vendor.keepCupOutsideFingers(palm, current.cup.wallProfile, current.cup.height);
     // The same cup is drawn throughout. It hands off from the vendor’s palm to a left-handed
     // first-person grip, then moves below the view before the phone is allowed to open.

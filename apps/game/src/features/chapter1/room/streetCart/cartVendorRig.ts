@@ -37,7 +37,7 @@ export function rigCartVendor(source: T.Group) {
     const gripVertices: number[] = [];
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(transform).toArray(pos, i * 3);
-      if (p.y >= .915 && p.y <= 1.016 && p.x < -.109 && p.x > -.203 && p.z < -.073) gripVertices.push(i);
+      if (p.y >= .926 && p.y <= .981 && p.x < -.123 && p.x > -.200 && p.z < -.108) gripVertices.push(i);
       const leg = 1 - T.MathUtils.smoothstep(p.y, .50, .67);
       const forearm = (1 - T.MathUtils.smoothstep(p.y, 1.06, 1.20)) *
         (1 - T.MathUtils.smoothstep(p.x, -.17, -.125)) * T.MathUtils.smoothstep(p.y, .85, .92);

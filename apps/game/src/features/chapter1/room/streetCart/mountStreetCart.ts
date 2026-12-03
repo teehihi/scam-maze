@@ -119,7 +119,7 @@ export function mountStreetCart(world: OpenWorldEngine) {
         brand.position.set(CART_SITE.x - .368, CART_SITE.y + 2.103, CART_SITE.z + .01);
         brand.rotation.y = -Math.PI / 2;
         brand.receiveShadow = true;
-        // Two low-profile, aged brass heads on the exposed top corners of the wood.
+        // Pin the face of the cutout itself, not the separate timber backing.
         const finish = new T.MeshStandardMaterial({ color: 0xbb9261, metalness: .41, roughness: .44 });
         const head = new T.LatheGeometry([
           new T.Vector2(0, 0), new T.Vector2(.015, 0), new T.Vector2(.015, .003),
@@ -128,18 +128,18 @@ export function mountStreetCart(world: OpenWorldEngine) {
         const fasteners = new T.InstancedMesh(head, finish, 2);
         fasteners.name = "coffee-cart-phin-nho-fasteners";
         const placement = new T.Object3D();
-        placement.rotation.z = Math.PI / 2;
-        for (const [i, zOffset] of [-.582, .602].entries()) {
-          placement.position.set(CART_SITE.x - .355, CART_SITE.y + 2.180, CART_SITE.z + zOffset);
+        placement.rotation.x = Math.PI / 2;
+        // Two clear points on the cream trim of the supplied 640 × 304 artwork.
+        for (const [i, u] of [35 / 640, 605 / 640].entries()) {
+          placement.position.set((u - .5) * 1.30, (.5 - 165 / 304) * .618, .001);
           placement.updateMatrix();
           fasteners.setMatrixAt(i, placement.matrix);
         }
         fasteners.instanceMatrix.needsUpdate = true;
         fasteners.receiveShadow = true;
-        const fascia = new T.Group();
-        fascia.add(brand, fasteners);
-        root.add(fascia);
-        world.prepareStreetFixture(fascia);
+        brand.add(fasteners);
+        root.add(brand);
+        world.prepareStreetFixture(brand);
       }).catch(() => { /* Optional artwork must not affect the encounter. */ });
     }
   };
