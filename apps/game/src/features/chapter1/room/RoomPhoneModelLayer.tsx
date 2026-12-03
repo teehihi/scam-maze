@@ -53,8 +53,8 @@ export interface RoomPhoneModelLayerProps {
   onModelError?: (error: unknown) => void;
   /** Called with true on webglcontextlost and false on webglcontextrestored. */
   onContextChange?: (lost: boolean) => void;
-  /** `call` (default) or `held`: the phone brought up with P (see `PhoneModel3D`). */
-  placement?: "call" | "held";
+  /** `call` (default), `held` (P), or the raised cart `receipt`. */
+  placement?: "call" | "held" | "receipt";
   besideLaptop?: boolean;
 }
 
@@ -124,7 +124,7 @@ const PhoneCanvas: React.FC<Omit<RoomPhoneModelLayerProps, "modelAllowed">> = ({
     <div
       // Held up, the phone is in front of everything in the room, the laptop desktop (z-40) and its corner HUD (z-41)
       // included; its screen (held-phone, z-43) sits on it. In a call it stays under the call screen.
-      className={`pointer-events-none fixed inset-0 ${placement === "held" ? "z-[42]" : "z-30"}`}
+      className={`pointer-events-none fixed inset-0 ${placement === "receipt" ? "z-[38]" : placement === "held" ? "z-[42]" : "z-30"}`}
       style={{ visibility: active ? "visible" : "hidden" }}
       aria-hidden="true"
       data-testid="room-phone-model-layer"

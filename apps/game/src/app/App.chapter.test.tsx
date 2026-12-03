@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInitialState } from "../game/narrative/reducer";
 import type { ChapterSession } from "../game/chapters/chapterSession";
@@ -13,6 +13,7 @@ import {
 } from "../game/saves/saveGame";
 import { RoomStoryBridge } from "../features/chapter1/room/roomStoryBridge";
 import enMenu from "../i18n/locales/en/menu";
+import { NEW_GAME_DISCLAIMER_MIN_MS } from "../features/loading/NewGameDisclaimer";
 import { TEST_CHAPTER } from "../test/fakeAssets";
 
 // Routing tests for the App shell (Requirements 1.1, 1.2, 1.3, 1.5, 1.6, 17.6, 17.7). The 3D canvas,
@@ -32,6 +33,7 @@ const harness = vi.hoisted(() => ({
   /** True: a built room is waiting (the background preloader finished). False: preloading is not available. */
   preloadedRoomReady: false as boolean,
   resumeCheckpointControls: vi.fn(),
+  firstFrame: null as Promise<void> | null,
 }));
 
 // The engines cannot run in jsdom: a stub page renders the overlay it is given and reports a fake
@@ -41,7 +43,8 @@ vi.mock("../features/roomv2", () => ({
     harness.roomProps = { story: props.story, embedded: props.embedded, options: props.options, hasOverlay: props.overlay !== undefined };
     React.useEffect(() => {
       props.onReady?.({ audio: { setMuted: () => undefined }, setCursorMode: () => undefined, lock: () => undefined,
-        resumeCheckpointControls: harness.resumeCheckpointControls });
+        resumeCheckpointControls: harness.resumeCheckpointControls,
+        waitForCheckpointFrame: harness.firstFrame ? () => harness.firstFrame : undefined });
       props.onUI?.({ started: true, ended: null, locked: false, cursorMode: false });
     }, []);
     return (
@@ -168,6 +171,7 @@ beforeEach(() => {
   harness.preloadedRoomReady = false;
   harness.roomProps = null;
   harness.layerProps = null;
+  harness.firstFrame = null;
 });
 
 afterEach(() => {
@@ -175,6 +179,92 @@ afterEach(() => {
 });
 
 describe("App chapter routing", () => {
+  it("stops menu music at Continue, ignores late audio unlocks, and resumes once per menu return", async () => {
+    writeV3Save();
+    harness.sessionOrigin = "saved-game";
+    const menuTrack = { name: "menu_music.mp3" };
+    const playingMenuSources: Array<{ stop: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
+    const gains: Array<{
+      gain: { cancelScheduledValues: ReturnType<typeof vi.fn>; setValueAtTime: ReturnType<typeof vi.fn> };
+    }> = [];
+    class TestAudioContext {
+      currentTime = 8;
+      state = "running";
+      destination = {};
+      close = async () => {};
+      resume = async () => {};
+      decodeAudioData = async (decoded: unknown) => decoded;
+      createGain() {
+        const node = {
+          gain: {
+            value: 0,
+            cancelScheduledValues: vi.fn(),
+            setValueAtTime: vi.fn(),
+            setTargetAtTime: vi.fn(),
+            linearRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+        };
+        gains.push(node);
+        return node;
+      }
+      createBufferSource() {
+        const source = {
+          buffer: null as unknown,
+          loop: false,
+          connect: vi.fn(),
+          stop: vi.fn(),
+          disconnect: vi.fn(),
+          start: () => {
+            if (source.buffer === menuTrack) playingMenuSources.push(source);
+          },
+        };
+        return source;
+      }
+    }
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("AudioContext", TestAudioContext);
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, options?: RequestInit) => {
+      const url = String(input);
+      if (!url.startsWith("/assets/audio/")) return realFetch(input, options);
+      return Promise.resolve({
+        arrayBuffer: async () => url.endsWith("/menu_music.mp3") ? menuTrack : { url },
+      });
+    });
+    try {
+      const { unmount } = render(<App />);
+      try {
+        await waitFor(() => expect(playingMenuSources).toHaveLength(1));
+        const [first] = playingMenuSources;
+        fireEvent.click(continueButton());
+        expect(harness.loadingRequest).toEqual({ kind: "continue" });
+        expect(first.stop).toHaveBeenCalledTimes(1);
+        expect(first.disconnect).toHaveBeenCalledTimes(1);
+        expect(gains[1].gain.cancelScheduledValues).toHaveBeenLastCalledWith(8);
+        expect(gains[1].gain.setValueAtTime).toHaveBeenLastCalledWith(0, 8);
+
+        fireEvent.click(screen.getByRole("button", { name: "Stub stage resume" }));
+        await screen.findByTestId("chapter-layer-stub");
+        fireEvent.keyDown(window, { key: "x" });
+        expect(playingMenuSources).toHaveLength(1);
+
+        fireEvent.click(screen.getByRole("button", { name: "Stub loading back" }));
+        await waitFor(() => expect(playingMenuSources).toHaveLength(2));
+
+        fireEvent.click(continueButton());
+        fireEvent.click(screen.getByRole("button", { name: "Stub enter chapter" }));
+        await screen.findByTestId("chapter-layer-stub");
+        expect(playingMenuSources[1].stop).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole("button", { name: "Return to menu" }));
+        await waitFor(() => expect(playingMenuSources).toHaveLength(3));
+      } finally {
+        unmount();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders the main menu with Continue disabled when nothing is saved", async () => {
     render(<App />);
     expect(screen.getByRole("navigation", { name: "Game Main Menu" })).toBeTruthy();
@@ -214,6 +304,7 @@ describe("App chapter routing", () => {
     // The saved game adopts the room even without the legacy query parameter.
     expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
     expect(harness.layerProps?.session.origin).toBe("saved-game");
+    expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
   });
 
   it("reveals the same already-staged room instance when Continue finishes", async () => {
@@ -300,15 +391,33 @@ describe("App chapter routing", () => {
     expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
   });
 
-  it("opens the room straight from the menu, with no loading screen, when the room is already built", async () => {
-    harness.preloadedRoomReady = true;
-    window.history.replaceState(null, "", "/");
-    render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
-    expect(screen.queryByTestId("chapter-loading")).toBeNull();
-    expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
-    expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
-    expect(harness.layerProps?.session.progress).toBeUndefined();
+  it("keeps a warm New Game covered until both the minimum read time and opening readiness", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let reportFirstFrame!: () => void;
+      harness.firstFrame = new Promise<void>((resolve) => { reportFirstFrame = resolve; });
+      harness.preloadedRoomReady = true;
+      window.history.replaceState(null, "", "/");
+      render(<App />);
+      fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
+      expect(screen.queryByTestId("chapter-loading")).toBeNull();
+      const layer = await screen.findByTestId("chapter-layer-stub");
+      expect(await screen.findByRole("heading", { name: "DISCLAIMER" })).toBeTruthy();
+      expect(harness.layerProps?.session).toMatchObject({ chapterId: "chapter-1", origin: "new-game" });
+      expect(harness.layerProps?.session.progress).toBeUndefined();
+      expect(layer.getAttribute("data-engine-ready")).toBe("false");
+
+      await act(async () => { reportFirstFrame(); });
+      expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+      expect(screen.getByTestId("new-game-disclaimer")).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(NEW_GAME_DISCLAIMER_MIN_MS + 600); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
+      expect(screen.getByTestId("chapter-layer-stub")).toBe(layer);
+      expect(layer.getAttribute("data-engine-ready")).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("returns to the menu when the loading flow is left", () => {
     render(<App />);

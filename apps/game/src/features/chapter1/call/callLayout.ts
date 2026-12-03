@@ -125,6 +125,17 @@ export function heldPhoneLayout(viewport: Viewport, besideLaptop = false): CallL
   return { ...call, screen, screenCornerRadius: SCREEN_CORNER_RATIO * width };
 }
 
+/** The raised receipt leaves the vendor at center and the dialogue controls below unobstructed. */
+export function cartReceiptLayout(viewport: Viewport): CallLayout {
+  const call = computeCallLayout(viewport);
+  const { width, height } = viewport;
+  const screenHeight = Math.min(height * .44, width * .32 / SCREEN_ASPECT, 360);
+  const screen = screenRectOfHeight(
+    screenHeight, width * .96 - screenHeight * SCREEN_ASPECT, height * .14,
+  );
+  return { ...call, screen, screenCornerRadius: SCREEN_CORNER_RATIO * screen.width };
+}
+
 /** Computes the target phone screen rectangle and the choice region for a viewport. */
 export function computeCallLayout(viewport: Viewport): CallLayout {
   const W = viewport.width;

@@ -4,12 +4,13 @@ import { DEFAULT_CHAPTER_ID, getChapter } from "../../game/chapters/chapterRegis
 import type { RoomEntryStatus } from "../chapter1/room/RoomChapterPage";
 import type { ChapterSession } from "../../game/chapters/chapterSession";
 import type { ChapterLoadRequest } from "../../game/loading/chapterLoader";
-import { AssetLoadError } from "../../game/loading/loadingErrors";
+import { AssetLoadError, createLoadingError } from "../../game/loading/loadingErrors";
 import { SAVE_CONTENT_VERSION, SAVE_FORMAT_VERSION_V3 } from "../../game/saves/saveGame";
 import { createTestDeps } from "../../test/fakeAssets";
 import { ROOM_ENTRY_TIMEOUT_MS } from "../roomv2/game/roomEntryTimeout";
 import { consumeRoomPreload, discardRoomPreload, getRoomPreloadStatus, peekReadyRoom } from "../chapter1/room/roomPreloader";
 import { ChapterLoadingFlow } from "./ChapterLoadingFlow";
+import { NEW_GAME_DISCLAIMER_MIN_MS } from "./NewGameDisclaimer";
 import { CHAPTER_LOADING_MIN_DISPLAY_MS } from "./loadingHold";
 
 const fake = vi.hoisted(() => ({
@@ -97,7 +98,7 @@ describe("direct room entry loading gate", () => {
     expect(peekReadyRoom("low", "en")).not.toBeNull();
   });
 
-  it("keeps the original New Game curtain until the adopted room draws its real viewport", async () => {
+  it("swaps loading to the New Game disclaimer and holds it until the real viewport draws", async () => {
     const onEnterChapter = vi.fn(), onStageResume = vi.fn();
     const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, { getChapter });
     const flow = (resumeStatus?: RoomEntryStatus) => <ChapterLoadingFlow request={newGame} prepareRoom={room}
@@ -105,6 +106,8 @@ describe("direct room entry loading gate", () => {
       onBackToMenu={vi.fn()} deps={deps} />;
     const view = render(flow());
     await settle();
+    expect(screen.getByTestId("loading-screen")).toBeTruthy();
+    expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
     await advance(CHAPTER_LOADING_MIN_DISPLAY_MS + 100);
     const layer = screen.getByTestId("scene-transition");
     const chosen = onStageResume.mock.lastCall?.[0];
@@ -113,12 +116,43 @@ describe("direct room entry loading gate", () => {
     expect(onEnterChapter).not.toHaveBeenCalled();
     act(() => { expect(consumeRoomPreload(peekReadyRoom("low", "en")!.engine)).toBe(true); });
     view.rerender(flow({ phase: "room", error: null }));
-    await advance(20);
+    await advance(3_000);
     expect(screen.getByTestId("scene-transition")).toBe(layer);
+    expect(screen.getByRole("heading", { name: "DISCLAIMER" })).toBeTruthy();
+    expect(screen.queryByTestId("loading-screen")).toBeNull();
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    await advance(NEW_GAME_DISCLAIMER_MIN_MS);
+    await advance(0);
     expect(onEnterChapter).not.toHaveBeenCalled();
     view.rerender(flow({ phase: "ready", error: null }));
     await advance(0);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
+  });
+
+  it("automatically opens after reading time even if New Game already rendered", async () => {
+    const onEnterChapter = vi.fn(), onStageResume = vi.fn();
+    const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, { getChapter });
+    render(<ChapterLoadingFlow request={newGame} prepareRoom={room}
+      onStageResume={onStageResume} resumeStatus={{ phase: "ready", error: null }}
+      onEnterChapter={onEnterChapter} onBackToMenu={vi.fn()} deps={deps} />);
+    await settle();
+    expect(screen.getByTestId("loading-screen")).toBeTruthy();
+    expect(onEnterChapter).not.toHaveBeenCalled();
+
+    let reportNoticePaint!: () => void;
+    fake.paint = new Promise<void>((resolve) => { reportNoticePaint = resolve; });
+    await advance(CHAPTER_LOADING_MIN_DISPLAY_MS);
+    expect(screen.getByTestId("new-game-disclaimer")).toBeTruthy();
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    await advance(NEW_GAME_DISCLAIMER_MIN_MS);
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    await act(async () => reportNoticePaint());
+    await advance(NEW_GAME_DISCLAIMER_MIN_MS - 1);
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    await advance(1);
+    await advance(0);
+    expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(onStageResume.mock.lastCall?.[0]);
   });
 
   it("stages Continue under one curtain then runs a short, non-interruptible fade after the exterior frame", async () => {
@@ -149,6 +183,7 @@ describe("direct room entry loading gate", () => {
     expect(layer.getAttribute("data-state")).toBe("visible");
     expect(onEnterChapter).not.toHaveBeenCalled();
     expect(screen.getByText("Restoring the street around you")).toBeTruthy();
+    expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
     const estimating = screen.getByRole("progressbar");
     const before = Number(estimating.getAttribute("aria-valuenow"));
     expect(before).toBeGreaterThanOrEqual(59);
@@ -167,6 +202,26 @@ describe("direct room entry loading gate", () => {
     expect(onBackToMenu).not.toHaveBeenCalled();
     await advance(1);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
+  });
+
+  it("uses the loading error controls if rendering fails behind the disclaimer", async () => {
+    const onEnterChapter = vi.fn(), onStageResume = vi.fn(), onBackToMenu = vi.fn();
+    const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, { getChapter });
+    const flow = (resumeStatus?: RoomEntryStatus) =>
+      <ChapterLoadingFlow request={newGame} prepareRoom={room} onStageResume={onStageResume}
+        resumeStatus={resumeStatus} onEnterChapter={onEnterChapter} onBackToMenu={onBackToMenu} deps={deps} />;
+    const view = render(flow());
+    await settle();
+    await advance(CHAPTER_LOADING_MIN_DISPLAY_MS);
+    expect(screen.getByTestId("new-game-disclaimer")).toBeTruthy();
+
+    view.rerender(flow({ phase: "room", error: createLoadingError("stalled") }));
+    expect(screen.queryByTestId("new-game-disclaimer")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Loading stopped");
+    expect(onEnterChapter).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await advance(0);
+    expect(onBackToMenu).toHaveBeenCalledOnce();
   });
 
   it("covers the scene before renderer creation and keeps cancellation authoritative across that yield", async () => {

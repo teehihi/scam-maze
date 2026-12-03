@@ -1,6 +1,6 @@
 import { retireBlockedRoadSpans } from "./cityBlockedRoadSpans";
 import { THD_LINK_CAP, THD_LINK_HALF, THD_LINK_ID, THD_LINK_X0, THD_LINK_X1, THD_LINK_Z, THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
-import { retireLttRearFrontage } from "./cityLttRearFrontage";
+import { retireLttRearFrontage, setBackPasteurCorner } from "./cityLttRearFrontage";
 // Sinh thành phố từ `cityPlan.ts`: đường, khối, hẻm, lô mặt tiền, POI, vật thể vỉa hè.
 //
 // Nguyên tắc hình học (rút ra từ lần đo đầu tiên, xem docs/product/MAP_AUDIT.md):
@@ -350,7 +350,7 @@ const PARK_STREETS = ["Nguyễn Hữu Cảnh", "Điện Biên Phủ", "Tôn Đ�
 const SHOP_NAMES = ["Tạp hoá", "Bách hoá", "Tiệm thuốc", "Cửa hàng", "Sạp", "Đại lý", "Tiệm"];
 const SHOP_SUFFIX = ["Cô Ba", "Chú Tư", "Bảy", "Hai Lúa", "Kim Anh", "Minh Châu", "Hồng Phát", "Thành Đạt", "Phương Nam", "Ngọc Hân", "Tấn Lộc", "Bình Minh", "Hoà Bình", "Thiên Phú", "An Khang"];
 const FOOD_NAMES = ["Cơm tấm", "Hủ tiếu", "Bún riêu", "Bánh mì", "Quán nhậu", "Ốc đêm", "Phở", "Bún bò", "Cà phê vợt", "Chè", "Bánh cuốn", "Gỏi cuốn"];
-const CAFE_NAMES = ["Highlands", "Phúc Long", "Katinat", "Cộng Cà Phê", "Trung Nguyên", "Cà phê Phố", "Milano", "Passio"];
+const CAFE_NAMES = ["Highlands", "Phúc Long", "Katinat", "Cộng Cà Phê", "Trung Nguyệt", "Cà phê Phố", "Milano", "Passio"];
 const BANK_NAMES = ["Vietcombank", "BIDV", "Techcombank", "Sacombank", "ACB", "VPBank", "MB Bank"];
 const PAWN_NAMES = ["Cầm đồ", "Tiệm vàng", "Đổi ngoại tệ", "Tín dụng"];
 const OFFICE_NAMES = ["Văn phòng cho thuê", "Công ty TNHH", "Trung tâm giao dịch", "Môi giới", "Bất động sản"];
@@ -2340,7 +2340,10 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
 
   phase?.("Site protections");
   const lttSouthSetback=realWorldOn && options.lttSouthSetback === true;
-  if(lttSouthSetback) ({buildings,pois}=retireLttRearFrontage(buildings,pois));
+  if(lttSouthSetback) {
+    ({buildings,pois}=retireLttRearFrontage(buildings,pois));
+    buildings=setBackPasteurCorner(buildings,protectedSolidRects);
+  }
 
   // --- 7. Đo bằng raster -----------------------------------------------------------------------
   const walk = rasterize({ frame, water, buildings, decks });

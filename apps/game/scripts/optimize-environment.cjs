@@ -168,8 +168,8 @@ async function optimizeMenuBG() {
 
     let pipeline = sharp(rawImage);
 
-    // Downscale oversized textures: normal maps to 1024, other textures to 1536 max dimension
-    const targetMaxDim = isNormal ? Math.min(maxDim, 1024) : Math.min(maxDim, 1536);
+    // The menu is viewed from a fixed camera: keep normal maps at 1024 and cap other textures at 1280.
+    const targetMaxDim = isNormal ? Math.min(maxDim, 1024) : Math.min(maxDim, 1280);
     if (targetMaxDim < maxDim) {
       pipeline = pipeline.resize({
         width: Math.round((meta.width / maxDim) * targetMaxDim),

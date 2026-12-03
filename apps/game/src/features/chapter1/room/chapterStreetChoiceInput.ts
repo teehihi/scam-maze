@@ -2,8 +2,6 @@ import { isChapterStreetPeer } from "../../../game/narrative/chapter1/chapterStr
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
 import { DRIVER_TAKE_RIDE } from "./chapterSuperCubDialogue";
 
-const isManagedDialogue = (dialogue: ActiveStoryNpcDialogue | null): dialogue is ActiveStoryNpcDialogue =>
-  dialogue !== null && (dialogue.npcId === "unverified_driver" || isChapterStreetPeer(dialogue.npcId));
 
 /** Once an outdoor peer replies, this encounter is over; no questionnaire under their answer. */
 export function chapterStreetChoicePresentation(dialogue: ActiveStoryNpcDialogue | null): ActiveStoryNpcDialogue | null {
@@ -16,13 +14,14 @@ export function chapterStreetChoicePresentation(dialogue: ActiveStoryNpcDialogue
 const sameTurn = (a: ActiveStoryNpcDialogue, b: ActiveStoryNpcDialogue) => a.npcId === b.npcId && a.lineKey === b.lineKey;
 
 /** A fast second input cannot act on a different turn than the one displayed. */
-export function maySelectChapterStreetPeer(
+export function maySelectChapterStreetReply(
   live: ActiveStoryNpcDialogue,
   shown: ActiveStoryNpcDialogue | null,
   index: number,
 ): boolean {
   return shown !== null && sameTurn(live, shown) && !live.closing &&
-    live.askedReplyIds.length === 0 && shown.turn.replies[index]?.id === live.turn.replies[index]?.id &&
+    (!isChapterStreetPeer(live.npcId) || live.askedReplyIds.length === 0) &&
+    shown.turn.replies[index]?.id === live.turn.replies[index]?.id &&
     live.turn.replies[index] !== undefined;
 }
 
@@ -42,7 +41,7 @@ export function chapterStreetChoiceKeydown(event: KeyboardEvent, host: ChoiceInp
   const digit = /^Digit([1-5])$/.exec(code);
   if (!digit && code !== "KeyE" && code !== "Escape") return;
   const live = host.live();
-  if (!isManagedDialogue(live)) return;
+  if (!live) return;
   if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
   event.preventDefault();
   event.stopImmediatePropagation();

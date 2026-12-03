@@ -3,6 +3,7 @@
 // Pure TypeScript — zero React / Three.js imports; safe for reducer, UI, 3D Open World, and Vitest.
 
 import type { PersistentFlags } from "../resources";
+import { MISSION_02_CONFIG } from "./mission02";
 import { contextualizeChapterStreetPeer, type ChapterStreetPeers } from "./chapterStreetPeers";
 
 export type StoryNpcId =
@@ -25,6 +26,7 @@ export type StoryNpcActivity =
   | "waiting_bus";
 
 export type StoryNpcPropKind =
+  | "none"
   | "cafe_laptop"
   | "phone_chat"
   | "phone_gold"
@@ -326,9 +328,9 @@ export const STORY_NPC_CAST: readonly StoryNpcProfile[] = [
       z: -130,
       yaw: 2.8,
       height: 1.58,
-      // Owner-supplied scan, auto-rigged (scripts/rig-tpose.cjs `coba`).
-      modelFile: "npc-coba.optimized.glb",
-      propKind: "clipboard",
+      // Owner-supplied market scan, auto-rigged (scripts/rig-tpose.cjs `cobaMarket`).
+      modelFile: "npc-coba-market.optimized.glb",
+      propKind: "none",
       stagingCue: { en: "At the market office main entrance in Chợ Lớn", vi: "Ở cửa chính văn phòng chợ tại Chợ Lớn" },
       district: { en: "Chợ Lớn Market Office · District 5", vi: "Văn phòng chợ Chợ Lớn · Quận 5" },
     },
@@ -1056,7 +1058,8 @@ function resolveBaseStoryNpcDialogue(
           ],
         };
       }
-      if (f.interviewStarted) {
+      const interviewClosed = f.interviewCanceled || ctx.elapsedMinutes >= MISSION_02_CONFIG.missionDeadlineMinute;
+      if (f.interviewStarted && !interviewClosed) {
         return {
           npcId,
           speaker: npc.name,
@@ -1112,38 +1115,25 @@ function resolveBaseStoryNpcDialogue(
               },
               nextMood: "supportive",
             },
-            {
-              id: "coba_invite_reschedule",
-              voiceId: "m02.coba.interview.invite_reschedule",
-              labelVoiceId: "m02.coba.interview.invite_reschedule.alex",
-              tone: "leave",
-              label: { en: "I am late — can we reschedule?", vi: "Cháu tới trễ rồi — mình dời lại được không cô?" },
-              response: {
-                en: "We can still finish now that you are here. If you need another day, call before you come.",
-                vi: "Cháu tới rồi thì mình làm luôn được. Nếu cần hôm khác thì gọi trước khi tới.",
-              },
-              nextMood: "calm",
-            },
           ],
         };
       }
-      if (f.interviewRescheduled) {
+      if (f.interviewRescheduled && !interviewClosed) {
         return {
           npcId,
           speaker: npc.name,
           role: npc.role,
           missionBadge: "M02 · RESCHEDULED INTERVIEW",
           openingVoiceId: "m02.coba.rescheduled.opening",
-          ambientVoiceId: "m02.coba.rescheduled.ambient",
           mood: "supportive",
           ambientBark: {
-            en: "You made it back. We can do the interview now, before the market closes.",
-            vi: "Cháu quay lại rồi. Mình phỏng vấn luôn nhé, trước khi chợ đóng cửa.",
+            en: "Alex, I'm free now if you still want to talk.",
+            vi: "Alex ơi, giờ cô rảnh rồi nè.",
           },
           lines: [
             {
-              en: "You came back. Sit down — we can still do the interview today.",
-              vi: "Cháu quay lại rồi. Ngồi xuống đi — hôm nay mình vẫn phỏng vấn được.",
+              en: "Come sit down, Alex. We have time for the interview now.",
+              vi: "Cháu vô ngồi đi Alex. Giờ mình phỏng vấn luôn được nè.",
             },
           ],
           replies: [
@@ -1152,56 +1142,32 @@ function resolveBaseStoryNpcDialogue(
               voiceId: "m02.coba.rescheduled.start",
               labelVoiceId: "m02.coba.rescheduled.start.alex",
               tone: "support",
-              label: { en: "Thank you for fitting me in.", vi: "Cảm ơn cô đã sắp xếp lại cho cháu." },
+              label: { en: "Thank you for fitting me in. Shall we start?", vi: "Cảm ơn cô đã sắp xếp. Mình bắt đầu luôn nha cô?" },
               response: {
-                en: "Of course. Let us keep it focused: how do you check a transfer before handing over goods?",
-                vi: "Không có gì. Mình tập trung nhé: cô kiểm tra giao dịch thế nào trước khi giao hàng?",
+                en: "Of course. I've got my notes here. Go ahead with your first question.",
+                vi: "Ừ, cô có sổ đây rồi. Cháu hỏi câu đầu đi.",
               },
               nextMood: "supportive",
-            },
-            {
-              id: "coba_confirm_rescheduled",
-              voiceId: "m02.coba.rescheduled.confirm",
-              labelVoiceId: "m02.coba.rescheduled.confirm.alex",
-              tone: "inquire",
-              label: { en: "Can we use the main entrance again?", vi: "Mình vẫn gặp ở cửa chính phải không cô?" },
-              response: {
-                en: "Yes, the main entrance. Do not come through the alley; the market staff will redirect you.",
-                vi: "Đúng rồi, cửa chính. Đừng đi vào hẻm; nhân viên chợ sẽ hướng dẫn cháu ra.",
-              },
-              nextMood: "supportive",
-            },
-            {
-              id: "coba_leave_rescheduled",
-              voiceId: "m02.coba.rescheduled.leave",
-              labelVoiceId: "m02.coba.rescheduled.leave.alex",
-              tone: "leave",
-              label: { en: "I should come back another day.", vi: "Chắc cháu nên quay lại hôm khác." },
-              response: {
-                en: "All right. Call before you come next time so I can keep a slot open.",
-                vi: "Được thôi. Lần sau cháu gọi trước để cô giữ giờ nhé.",
-              },
-              nextMood: "calm",
             },
           ],
         };
       }
-      if (f.interviewMissed || f.interviewCanceled) {
-        const line = f.interviewCanceled
+      if (f.interviewMissed || interviewClosed) {
+        const line = interviewClosed
           ? { en: "We had to cancel today's interview. I can't fit in another one before the market closes.", vi: "Bữa nay cô hủy lịch phỏng vấn rồi cháu. Tới lúc chợ đóng cửa cô không còn giờ trống nữa." }
           : { en: "I had to open the stall. Message me first, and I'll tell you if I can make time later.", vi: "Cô phải mở sạp rồi. Cháu nhắn cô trước nha, để cô coi lát nữa còn sắp xếp được không." };
         return {
           npcId, speaker: npc.name, role: npc.role, missionBadge: "M02 · MISSED APPOINTMENT",
           mood: "calm",
           ambientBark: line,
-          ambientVoiceId: f.interviewCanceled ? "m02.coba.canceled.opening" : undefined,
-          openingVoiceId: f.interviewCanceled ? "m02.coba.canceled.opening" : undefined,
+          ambientVoiceId: interviewClosed ? "m02.coba.canceled.opening" : undefined,
+          openingVoiceId: interviewClosed ? "m02.coba.canceled.opening" : undefined,
           lines: [line],
           replies: [{
             id: "coba_acknowledge_missed", tone: "leave", nextMood: "calm",
-            label: f.interviewCanceled ? { en: "I understand.", vi: "Dạ, cháu hiểu rồi." } : { en: "I'll send you a message.", vi: "Dạ, để cháu nhắn cô." },
-            response: f.interviewCanceled ? { en: "Thank you for understanding.", vi: "Cảm ơn cháu thông cảm nha." } : { en: "Okay, I'll check when I have a moment.", vi: "Ừ, lát rảnh cô coi nha cháu." },
-            voiceId: f.interviewCanceled ? "m02.coba.canceled.thanks" : undefined,
+            label: interviewClosed ? { en: "I understand.", vi: "Dạ, cháu hiểu rồi." } : { en: "I'll send you a message.", vi: "Dạ, để cháu nhắn cô." },
+            response: interviewClosed ? { en: "Thank you for understanding.", vi: "Cảm ơn cháu thông cảm nha." } : { en: "Okay, I'll check when I have a moment.", vi: "Ừ, lát rảnh cô coi nha cháu." },
+            voiceId: interviewClosed ? "m02.coba.canceled.thanks" : undefined,
           }],
         };
       }
@@ -1213,49 +1179,48 @@ function resolveBaseStoryNpcDialogue(
         role: npc.role,
         missionBadge: "M02 · MARKET OFFICE",
         openingVoiceId: "m02.coba.waiting.opening",
-        ambientVoiceId: "m02.coba.waiting.ambient",
         mood: "calm",
         ambientBark: {
-          en: "Alex, is that you? The market office entrance is on this side.",
-          vi: "Alex phải không cháu? Cửa chính văn phòng chợ ở phía này nè.",
+          en: "Alex, over here by the stall.",
+          vi: "Alex ơi, cô ở bên sạp này nè.",
         },
         lines: [
           {
-            en: "Are you here for the 11:30 interview? Come to the main entrance, not the alley.",
-            vi: "Cháu tới phỏng vấn lúc 11:30 phải không? Vào cửa chính nhé, đừng đi hẻm.",
+            en: "Hi Alex. You're at the right stall. I'm still tending the shop, but we can get the notes ready while you wait.",
+            vi: "Chào Alex, cháu tới đúng sạp rồi. Cô còn bán hàng chút; trong lúc chờ mình soạn sổ với câu hỏi trước nghen.",
           },
         ],
         replies: [
           {
-            id: "coba_waiting_where",
-            voiceId: "m02.coba.waiting.where",
-            labelVoiceId: "m02.coba.waiting.where.alex",
+            id: "coba_waiting_notes",
+            voiceId: "m02.coba.waiting.notes",
+            labelVoiceId: "m02.coba.waiting.notes.alex",
             tone: "inquire",
-            label: { en: "Where exactly is the main entrance?", vi: "Cửa chính nằm chính xác ở đâu ạ?" },
+            label: { en: "What can I prepare while I wait?", vi: "Trong lúc chờ cháu chuẩn bị gì được cô?" },
             response: {
-              en: "Past the money changers, the wide door with the green sign. Not the narrow alley on the left.",
-              vi: "Qua mấy quầy đổi tiền, cái cửa rộng có bảng màu xanh. Không phải con hẻm nhỏ bên trái đâu.",
+              en: "Write down what you want to ask first. I'll set aside the shop records for us.",
+              vi: "Cháu ghi lại câu nào muốn hỏi trước đi. Cô để riêng sổ tiệm cho mình coi nha.",
             },
             nextMood: "calm",
           },
           {
-            id: "coba_waiting_slot",
-            voiceId: "m02.coba.waiting.slot",
-            labelVoiceId: "m02.coba.waiting.slot.alex",
-            tone: "support",
-            label: { en: "I will be there at 11:30.", vi: "11:30 cháu sẽ có mặt ạ." },
+            id: "coba_waiting_leave",
+            voiceId: "m02.coba.waiting.leave",
+            labelVoiceId: "m02.coba.waiting.leave.alex",
+            tone: "leave",
+            label: { en: "I'll let you get back to your customers.", vi: "Dạ, cháu để cô bán hàng tiếp nha." },
             response: {
-              en: "Good. I will be at the entrance with the shop ledger.",
-              vi: "Vậy thì tốt. Cô sẽ đứng ở cửa chính với sổ tiệm.",
+              en: "Thanks, Alex. Come by the stall when it's time.",
+              vi: "Cảm ơn cháu. Tới giờ thì ghé lại sạp cô nha.",
             },
-            nextMood: "supportive",
+            nextMood: "calm",
           },
           {
             id: "coba_waiting_ledger",
             voiceId: "m02.coba.waiting.ledger",
             labelVoiceId: "m02.coba.waiting.ledger.alex",
             tone: "inquire",
-            label: { en: "Should I bring anything to the interview?", vi: "Cháu có cần mang gì tới buổi phỏng vấn không cô?" },
+            label: { en: "Do you need anything else from me?", vi: "Cô cần cháu chuẩn bị thêm gì không ạ?" },
             response: {
               en: "A pen and your questions. I have the shop records from the last three months.",
               vi: "Cây viết và mấy câu hỏi của cháu. Cô có sổ sách ba tháng gần đây rồi.",

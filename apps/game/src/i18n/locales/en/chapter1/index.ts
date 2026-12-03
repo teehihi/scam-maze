@@ -1,5 +1,6 @@
 import hud from "./hud";
 import radio from "./radio";
+import map from "./map";
 import phone from "./phone";
 import story from "./story";
 import outcome from "./outcome";
@@ -16,6 +17,7 @@ import finance from "./finance";
 const chapter1 = {
   ...hud,
   ...radio,
+  ...map,
   ...phone,
   ...story,
   ...outcome,

@@ -117,6 +117,8 @@ function loadClip(url: string): Promise<LineAudio | null> {
 export interface PlayLineOptions {
   /** Read the line with the computer voice when there is no clip. False for lines that start by themselves. */
   synthetic: boolean;
+  /** Prevents a still-loading line from starting after its turn has closed. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -130,11 +132,12 @@ export async function playLineVoice(
   clipUrl: string,
   options: PlayLineOptions,
 ): Promise<LineVoiceResult> {
+  if (options.signal?.aborted) return "none";
   hookVisibility();
   stopLineVoice();
   const mine = token;
   const clip = await loadClip(clipUrl);
-  if (mine !== token) return "none";
+  if (mine !== token || options.signal?.aborted) return "none";
   const onEnd = () => {
     if (active !== null && active.token === mine) {
       active = null;
@@ -147,6 +150,9 @@ export async function playLineVoice(
     clip.addEventListener("error", onEnd, { once: true });
     active = { key, kind: "clip", audio: clip, token: mine };
     emit();
+    // A request can finish buffering after the player opens Settings.
+    // Keep it ready without calling play() under the hold; resume will start it.
+    if (held) return "clip";
     try {
       await Promise.resolve(clip.play());
     } catch {

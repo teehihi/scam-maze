@@ -1,6 +1,9 @@
 import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
-import { mountCityDeadEndCaps, planCityDeadEndCaps } from "./cityDeadEndHoarding";
-import { RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
+import { mountCityDeadEndCaps, mountVinfastCurbHoarding, planCityDeadEndCaps, planVinfastCurbHoarding } from "./cityDeadEndHoarding";
+import { createCityDisplayCars } from "./cityDisplayCars";
+import { displayCarFootprint, GARAGE_DISPLAY_CARS, SHOWROOM_DISPLAY_CARS } from "./cityDisplayCarPlan";
+import { VINFAST_FLOOR_Y, VINFAST_X } from "./vinfastShowroomSite";
+import { RESIDENCE_GARAGE, RESIDENCE_POOL } from "./cityResidenceAmenitiesPlan";
 import { createCityAssetReveal, createCityGeometryWarmup } from "./cityAssetReveal";
 import { createCityAmbientQueue } from "./cityAmbientQueue";
 import { mountCityRiderHelmets } from "./cityRiderHelmets";
@@ -25,13 +28,13 @@ import { addCityCrosswalkVisuals, extendTrafficGraph, spawnCityVehicles } from "
 import { installCityMotoTurnGuard } from "./cityMotoTurnGuard";
 import { installCityTrafficRecovery } from "./cityTrafficRecovery";
 import { addCityPedestrianPopulation, type CityPedestrianPopulation } from "./cityPedestrians";
+import { CITY_LOCAL_SOCIAL_SITES } from "./cityAmbientBehavior";
 import * as THREE from "three";
 import type { OpenWorldEngine } from "../testbus/openworld/world/OpenWorldEngine";
 import { buildCoreWorld } from "./coreWorld";
 import { coreWorldBuildingFootprints } from "./coreWorldFootprints";
 import { createCoreWorldAttachment, type CoreWorldAttachment } from "./coreWorldAttachment";
-import { CALMETTE_FOOTPRINT_HALF_SIZE, calmetteFarSideSignal } from "./citySignalCurb";
-import { rightOf } from "../testbus/openworld/world/signalPlacement";
+import { CALMETTE_FOOTPRINT_HALF_SIZE, selectGeneratedSignalSite } from "./citySignalCurb";
 import { buildIntersectionSignals } from "../testbus/openworld/world/signalBuilder";
 import { D32_EAST_LINK_ID,D32_PED_CROSSING_ID } from "./roadSpec";
 import { CURB_HEIGHT } from "../testbus/openworld/simulation/boarding";
@@ -96,6 +99,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   const previousBounds = engine.cityBounds;
   const previousSolids = engine.citySolids;
   const previousStructure = engine.cityStructure;
+  const previousDisplaySeatAt = engine.cityDisplaySeatAt;
   const previousCityPedestrianGround=engine.cityPedestrianGround;
   let residence: ReturnType<typeof mountCityResidence> | undefined;
   let cancelResidenceBuild: (()=>void) | undefined;
@@ -104,6 +108,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let residenceMaxBuildSliceMs = 0;
   let residenceSkyline: ReturnType<typeof mountResidenceSkyline> | undefined;
   let residenceDetail: THREE.Group | undefined;
+  let garageDisplay: THREE.Object3D | undefined;
   const legacySkyline = engine.scene.getObjectByName("hcmc-skyline-horizon");
   const skylineParent = legacySkyline?.parent;
   let restoreDaySky: (() => void) | undefined;
@@ -132,6 +137,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     } : geometryWarmup.upload,
     programs: object => engine.warmStreamedPrograms(object),
   });
+  const displayCars = createCityDisplayCars(assetReveal.stage);
+  engine.cityDisplaySeatAt = displayCars.seatAt;
+  let unregisterDisplayCars: ((spot: typeof SHOWROOM_DISPLAY_CARS[number]) => () => void) | undefined;
   let trafficStaticsReady = false;
   const updateTrafficStatics = () => engine.traffic.setStaticObstacles(engine.citySolids.map((solid, index) => ({
     id: `saigon-city-solid:${index}`, x0: solid.x0, x1: solid.x1, z0: solid.z0, z1: solid.z1,
@@ -141,10 +149,15 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     else task();
   };
 
+  let stopBuildingAssets: (() => void) | undefined;
+  let stopMetroAsset: (() => void) | undefined;
   function dispose() {
     if (cancelled) return;
     cancelled = true;
     ambientQueue?.dispose();
+    stopBuildingAssets?.();
+    stopMetroAsset?.();
+    displayCars.dispose();
     assetReveal.dispose();
     geometryWarmup.dispose();
     petrolimex?.dispose();
@@ -171,6 +184,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     engine.cityBounds = previousBounds;
     engine.citySolids = previousSolids;
     engine.cityStructure = previousStructure;
+    engine.cityDisplaySeatAt = previousDisplaySeatAt;
     engine.cityPedestrianGround=previousCityPedestrianGround;
     if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
     restoreDaySky?.();
@@ -224,6 +238,13 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           },
           reserveVinfastShowroom: true,
           stageAsset: assetReveal.stage,
+          missionHouses: true,
+          onRescueHouseMounted: ({x0,x1,z0,z1}) => {
+            if (cancelled) return;
+            engine.citySolids.push({x0,x1,z0,z1});
+            if (trafficStaticsReady) updateTrafficStatics();
+          },
+          nativeMissionLots: engine.street.nativeMissionLots,
           onParkPropMounted: (footprint) => { if (!cancelled) engine.citySolids.push(footprint); },
         })
       : {
@@ -234,6 +255,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           medianSolids: [],
           poleSolids: [],
           furniturePlacementBounds: [],
+          pedestrianAwnings: [],
           medianSegments: 0,
           medianLengthM: 0,
           chunks: 0,
@@ -244,6 +266,8 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           lightSpecs: [],
           update() {},
         };
+    if ("disposeBuildingAssets" in layer) stopBuildingAssets = layer.disposeBuildingAssets;
+    if ("disposeMetroAsset" in layer) stopMetroAsset = layer.disposeMetroAsset;
     layer.update(
       options.resumePosition?.x ?? engine.camera.position.x,
       options.resumePosition?.z ?? engine.camera.position.z,
@@ -291,12 +315,18 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         traffic:engine.traffic,trafficParent:engine.outdoorRoot,player:()=>engine.feet,solids:()=>engine.citySolids,onSurface:layer.surface.onSurface,
       });
       if (layer.vinfastSiteReady) {
+        unregisterDisplayCars = spot => registerLotSolid(displayCarFootprint(spot));
         vinfast = mountVinfastShowroom(root, engine.scene, software, registerLotSolid, assetReveal.stage);
         if (!ambientQueue) vinfastStaff = mountVinfastStaff(root, layer.surface, software);
       }
       showroom = mountCityShowroom(root, city, layer.surface, software, protectedSolidRects, registerLotSolid, assetReveal.stage);
       mountCityExtraLots(root, city, layer.surface, software, registerLotSolid);
-      mountCityDeadEndCaps(root,planCityDeadEndCaps(city,layer.surface,mapSolidRects),software,registerLotSolid);
+      const deadEndCaps=planCityDeadEndCaps(city,layer.surface,mapSolidRects);
+      mountCityDeadEndCaps(root,deadEndCaps,software,registerLotSolid);
+      if (showroom && !deadEndCaps.some(cap=>cap.id==="long-q9-highlands-spur")) {
+        const curbFence=planVinfastCurbHoarding(city,layer.surface,engine.traffic.graph.edges.values());
+        if(curbFence) { mountVinfastCurbHoarding(root,curbFence,software); registerLotSolid(curbFence); }
+      }
       if (city.apartmentClearance) {
         mountApartmentClearance(root, city.apartmentClearance, software, registerLotSolid, false);
         const parcel = city.apartmentClearance.parcel;
@@ -317,6 +347,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           residenceMaxBuildSliceMs=Math.max(residenceMaxBuildSliceMs,elapsed);
           if(!next.done)return false;
           residence=next.value;
+          garageDisplay=detail.getObjectByName("residence-basement-b1");
           cancelResidenceBuild=undefined;
           for(const solid of pendingResidenceSolids)registerLotSolid(solid);
           pendingResidenceSolids.length=0;
@@ -419,9 +450,6 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           solids: citySignalSolids,
           curbHeight: CURB_HEIGHT,
           parent: root,
-          onAssetLoaded: (container) => {
-            if (!container.getObjectByName("MastArmSignalGlb")) container.visible = false;
-          },
         })
       : null;
     // Only generated signal bases use the procedural pavement to resolve placement
@@ -433,54 +461,28 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         const original = citySignals.poles[index];
         const pole = citySignals.groups.get(approach.intersectionId)?.getObjectByName(`signal-${approach.edgeId}`);
         if (!pole || !original) continue;
-        const right = rightOf(approach.heading);
-        let site: (typeof citySignalSolids)[number] | undefined;
-        const clearFoot = (x: number, z: number, radius = .28) => {
+        const canPlace = (x: number, z: number, radius: number): boolean => {
           const foot = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
-          if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) return;
-          if(!protectedJunctions.has(approach.intersectionId)&&layer.streetCrossingClearance?.hitsLanding(foot))return;
-          if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) return;
-          if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) return;
-          return foot;
+          if (!surface.onSidewalkFootprint(foot) || surface.intersectsReservation(foot)) return false;
+          if(!protectedJunctions.has(approach.intersectionId)&&layer.streetCrossingClearance?.hitsLanding(foot)) return false;
+          if (engine.citySolids.some((r) => foot.x0 < r.x1 && foot.x1 > r.x0 && foot.z0 < r.z1 && foot.z1 > r.z0)) return false;
+          if (safeSignals.some((r) => Math.hypot(x - (r.x0+r.x1)/2, z - (r.z0+r.z1)/2) < 1.2)) return false;
+          return true;
         };
-        const movePole = (x: number, z: number, out: number, radius = .28) => {
-          const foot = clearFoot(x, z, radius);
-          if (!foot) return;
-          pole.position.x = x;
-          pole.position.z = z;
-          // The GLB attaches asynchronously. Keep the heads over the same lanes
-          // even when the pole moves sideways towards the actual curb.
-          approach.armLength += out;
-          approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
-          approach.compactFooting = radius === CALMETTE_FOOTPRINT_HALF_SIZE;
-          site = foot;
-        };
-        const calmette = calmetteFarSideSignal(engine.traffic.graph, approach, original,
-          ({x,z}) => Boolean(clearFoot(x,z,CALMETTE_FOOTPRINT_HALF_SIZE)));
-        if (calmette) movePole(calmette.x, calmette.z, calmette.out, CALMETTE_FOOTPRINT_HALF_SIZE);
-        // The shared 0.8 m inset assumes the authored, wider pavement. Probe
-        // both sides of that baseline, then check the generated sidewalk exactly.
-        const node = engine.traffic.graph.intersections.get(approach.intersectionId);
-        const halfJunction = node
-          ? (node.center.x - approach.stopLine.x) * approach.heading.dx +
-            (node.center.z - approach.stopLine.z) * approach.heading.dz
-          : 0;
-        // A far-side mast is acceptable only past the junction on the same roadside.
-        const farSide = Math.max(9, 2 * halfJunction + 1.5);
-        const alongOffsets = [0, 0.5, 1, -0.5, 2, 3, -1, 4, 5, 6, 8, 10, 12, 15, 18,
-          -farSide, -farSide - 2, -farSide - 4];
-        for (const back of alongOffsets) {
-          if (site) break;
-          for (const out of [0, -0.15, 0.15, -0.3, 0.3, -0.45, 0.45, -0.6, 0.6, -0.75, 0.9, 1.2, 1.5, 1.8, 2.25, 2.7, 3.2]) {
-            const x = original.x + right.x * out - approach.heading.dx * back;
-            const z = original.z + right.z * out - approach.heading.dz * back;
-            movePole(x, z, out);
-            if (site) break;
-          }
-          if (site) break;
+        const site = selectGeneratedSignalSite(engine.traffic.graph, approach, original, canPlace);
+        if (!site) {
+          pole.removeFromParent();
+          continue;
         }
-        if (site) safeSignals.push(site);
-        else pole.removeFromParent();
+        const { x, z, out, radius } = site;
+        pole.position.x = x;
+        pole.position.z = z;
+        // The GLB attaches asynchronously. Keep the heads over the same lanes
+        // even when the pole moves sideways towards the actual curb.
+        approach.armLength += out;
+        approach.laneCentres = approach.laneCentres.map((lane) => lane + out);
+        approach.compactFooting = radius === CALMETTE_FOOTPRINT_HALF_SIZE;
+        safeSignals.push({ x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius });
       }
       citySignalSolids.splice(0, citySignalSolids.length, ...safeSignals);
     }
@@ -520,6 +522,14 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, root, {
         software,
         humanPresence: engine.humanPresence,
+        ambient: layer.surface ? {
+          localSites: CITY_LOCAL_SOCIAL_SITES,
+          coverRects: [...CITY_LOCAL_SOCIAL_SITES.map((site) => site.roof), ...layer.pedestrianAwnings],
+          solidRects: [...engine.street.solids, ...engine.districts.solids,
+            ...engine.citySolids.slice(cityBuildingSolidCount), ...layer.furniturePlacementBounds],
+          onSidewalk: (x, z) => CITY_LOCAL_SOCIAL_SITES.some(({ sidewalk: r }) =>
+            x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) || layer.surface!.onSurface(x, z, "sidewalk"),
+        } : undefined,
       });
     });
     if (cityEnabled && layer.surface && options.wildlife !== false) mountAmbient(() => {
@@ -580,6 +590,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       },
       get cityWalkers() { return cityPopulation?.walkingCount ?? 0; },
       get cityGathering() { return cityPopulation?.gatheringCount ?? 0; },
+      get cityPedestrianBehavior() { return cityPopulation?.behaviorCounts(); },
       bus06ConnectorEdges: extension.bus06Connector?.edgeIds.length ?? 0,
       bus06ConnectorStreet: extension.bus06Connector?.streetId ?? null,
     };
@@ -621,11 +632,21 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         residence?.prefetchPool(engine.camera.position);
         if (residenceInView) residence?.update(dt,nightFactor,engine.camera.position,engine.atmosphere.sunDir,engine.atmosphere.skyMat.uniforms.uCloudCover.value);
         else residenceSkyline?.setNight(nightFactor);
-        cityPopulation?.update(dt, x, z);
+        cityPopulation?.update(dt, x, z, engine.atmosphere.state.rainIntensity);
         petrolimex?.update(nightFactor, x, z, dt);
         showroom?.update(x, z);
         riderHelmets?.update(dt);
         vinfast?.update(x, z, nightFactor);
+        if (vinfast && Math.hypot(x - VINFAST_X, z + 53.7) < 80) {
+          for (const spot of SHOWROOM_DISPLAY_CARS) displayCars.place(vinfast.display, spot, .011, VINFAST_FLOOR_Y + .011,
+            () => unregisterDisplayCars?.(spot));
+        }
+        // Request the files on the ramp approach, not at boot or while passing the tower above B1.
+        const { box, ramp, y } = RESIDENCE_GARAGE;
+        if (garageDisplay && engine.camera.position.y < 4.3 && x > box.x0 - 12 && x < box.x1 + 12
+          && z > box.z0 - 4 && z < ramp.z1 + 24) {
+          for (const spot of GARAGE_DISPLAY_CARS) displayCars.place(garageDisplay, spot, y + .012, y + .012);
+        }
         vinfastStaff?.update(dt, timeOfDay, x, z);
         assetReveal.refreshPriority();
         wildlife?.update(dt, x, z, Math.min(.2, rawFrameSeconds));

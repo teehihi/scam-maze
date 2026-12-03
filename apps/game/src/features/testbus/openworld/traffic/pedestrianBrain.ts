@@ -6,6 +6,9 @@ export type PedPhase = "sidewalk" | "wait_curb" | "crossing";
 export type PedestrianActivity = "walking" | "waiting" | "queue" | "talking" | "phone" | "vendor";
 export type PedestrianAxis = "ns" | "ew";
 
+const ROUTE_STALL_SECONDS = 1.75;
+const ROUTE_PROGRESS_MPS = 0.22;
+
 export interface PedestrianWaypoint {
   x: number;
   z: number;
@@ -17,6 +20,14 @@ export interface PedestrianStaticObstacle {
   x1: number;
   z0: number;
   z1: number;
+}
+
+/** Optional ambient override; only used by managed background residents on a sidewalk. */
+export interface PedestrianSidewalkIntent {
+  target: PedestrianWaypoint;
+  speed: number;
+  face?: PedestrianWaypoint;
+  canStep?: (x: number, z: number) => boolean;
 }
 
 export interface SmartPedestrianAgent {
@@ -39,8 +50,11 @@ export interface SmartPedestrianAgent {
   route: readonly PedestrianWaypoint[] | null;
   routeWaypoint: number;
   routeDirection: 1 | -1;
+  /** Accumulated lack of forward progress on a generated walking route. */
+  routeStallSeconds: number;
   crossingAxis: PedestrianAxis | null;
   activity: PedestrianActivity;
+  sidewalkIntent?: PedestrianSidewalkIntent;
   /** Crosswalk assignment when crossing a Saigon zebra strip */
   crosswalkId: string | null;
   crossFromA: boolean;
@@ -143,6 +157,7 @@ export class PedestrianBrain {
       route,
       routeWaypoint,
       routeDirection,
+      routeStallSeconds: 0,
       crossingAxis: spec.crossingAxis ?? null,
       activity: spec.activity ?? "walking",
       crosswalkId: null,
@@ -178,11 +193,29 @@ export class PedestrianBrain {
       let desiredSpeed = a.baseSpeed;
       let inCrosswalkId: string | null = null;
 
+      const intent = a.phase === "sidewalk" ? a.sidewalkIntent : undefined;
+      if (intent?.speed === 0) {
+        a.routeStallSeconds = 0;
+        a.vx = a.vz = a.speed = 0;
+        if (intent.face) {
+          const yaw = Math.atan2(intent.face.x - a.x, intent.face.z - a.z);
+          a.yaw = lerpAngle(a.yaw, yaw, Math.min(1, dt * 8));
+        }
+        continue;
+      }
+      if (intent) {
+        goalX = intent.target.x;
+        goalZ = intent.target.z;
+        const remaining = Math.hypot(goalX - a.x, goalZ - a.z);
+        desiredSpeed = Math.min(intent.speed, remaining * 5);
+      }
+
       // 1. State Machine: Sidewalk Patrol <-> Curb Wait <-> Zebra Crossing
-      if (a.phase === "sidewalk") {
+      if (!intent && a.phase === "sidewalk") {
         if (a.route && a.route.length > 1 && a.activity === "walking") {
           let target = a.route[a.routeWaypoint];
           if (Math.hypot(target.x - a.x, target.z - a.z) < 0.7) {
+            a.routeStallSeconds = 0;
             let next = a.routeWaypoint + a.routeDirection;
             if (next < 0 || next >= a.route.length) {
               a.routeDirection = a.routeDirection === 1 ? -1 : 1;
@@ -362,7 +395,7 @@ export class PedestrianBrain {
       a.vx += (fx - a.vx) * alpha;
       a.vz += (fz - a.vz) * alpha;
 
-      const maxSpd = desiredSpeed * 1.35 + 0.2;
+      const maxSpd = intent ? (intent.speed > 0 ? desiredSpeed * 1.2 : 0) : desiredSpeed * 1.35 + 0.2;
       const curSpd = Math.hypot(a.vx, a.vz);
       if (curSpd > maxSpd) {
         a.vx = (a.vx / curSpd) * maxSpd;
@@ -370,13 +403,43 @@ export class PedestrianBrain {
       }
       a.speed = Math.hypot(a.vx, a.vz);
 
+      const beforeX = a.x, beforeZ = a.z;
       if (a.phase !== "wait_curb" || desiredSpeed > 0) {
-        a.x += a.vx * dt;
-        a.z += a.vz * dt;
+        const nextX = a.x + a.vx * dt;
+        const nextZ = a.z + a.vz * dt;
+        if (!intent?.canStep || intent.canStep(nextX, nextZ)) {
+          a.x = nextX;
+          a.z = nextZ;
+        } else {
+          a.vx = a.vz = a.speed = 0;
+        }
       }
 
-      if (a.speed > 0.15) {
-        const targetYaw = Math.atan2(a.vx, a.vz);
+      // A parked scooter, tree pit, or another resident can balance goal pull nearly
+      // exactly on a narrow sidewalk. A routed walker should return along its same
+      // known path instead of idling there indefinitely or stepping into the road.
+      // Never override a zebra, a nonwalking actor, or a rain/shelter intent.
+      if (!intent && a.phase === "sidewalk" && a.activity === "walking" && a.route && a.route.length > 1 && gDist > 0.7) {
+        const progress = ((a.x - beforeX) * gdx + (a.z - beforeZ) * gdz) / gDist;
+        a.routeStallSeconds = progress >= ROUTE_PROGRESS_MPS * dt
+          ? Math.max(0, a.routeStallSeconds - dt * 2)
+          : a.routeStallSeconds + dt;
+        if (a.routeStallSeconds >= ROUTE_STALL_SECONDS) {
+          const previous = a.routeWaypoint - a.routeDirection;
+          const back = previous >= 0 && previous < a.route.length ? previous : a.routeWaypoint + a.routeDirection;
+          a.routeDirection = back < a.routeWaypoint ? -1 : 1;
+          a.routeWaypoint = back;
+          a.routeStallSeconds = 0;
+          a.vx = a.vz = a.speed = 0;
+        }
+      } else {
+        a.routeStallSeconds = 0;
+      }
+
+      if (intent?.face || a.speed > 0.15) {
+        const targetYaw = intent?.face
+          ? Math.atan2(intent.face.x - a.x, intent.face.z - a.z)
+          : Math.atan2(a.vx, a.vz);
         a.yaw = lerpAngle(a.yaw, targetYaw, Math.min(1, dt * 8));
       }
 

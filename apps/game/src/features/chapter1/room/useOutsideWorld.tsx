@@ -1,6 +1,10 @@
+import type { CartDrink, CartTurn } from "./streetCart/cartDialogue";
+import { cartVendorVoiceUrl, type CartVendorCue } from "./streetCart/cartVendorVoice";
+import { StreetCartDialogue } from "./streetCart/StreetCartDialogue";
+import type { CartView } from "./streetCart/cartInteraction";
 import { MinhChapterDialogue } from "./MinhChapterDialogue";
 import { isChapterStreetPeer } from "../../../game/narrative/chapter1/chapterStreetPeers";
-import { chapterStreetChoiceKeydown, chapterStreetChoicePresentation, maySelectChapterStreetPeer } from "./chapterStreetChoiceInput";
+import { chapterStreetChoiceKeydown, chapterStreetChoicePresentation, maySelectChapterStreetReply } from "./chapterStreetChoiceInput";
 import { SuperCubStopHud } from "./SuperCubStopHud";
 import { isSuperCubStopDialogue } from "./chapterSuperCubDialogue";
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +38,7 @@ export interface OutsideWorldState {
   canFastForwardRide?: boolean;
   /** The exterior resume finished (success or safe apartment fallback). */
   resumeSettled?: boolean;
+  openingWindowReady?: boolean;
   /** Where the player is while outside. */
   zone: string | null;
   /** District subtitle while outside (e.g. "Quận 10, TP.HCM"). */
@@ -43,6 +48,10 @@ export interface OutsideWorldState {
   /** Live Saigon GPS radar payload while outdoors (replaces indoor "No Signal" minimap). */
   radar?: SaigonRadarData | null;
   dog?: DogEncounterHud | null;
+  cart?: CartView;
+  chooseCart?: (turn: CartTurn, drink?: CartDrink) => void;
+  scanCart?: () => boolean;
+  transferCart?: () => boolean;
   /** Active street Story NPC conversation when talking outside. */
   storyDialogue: ActiveStoryNpcDialogue | null;
   /** Ambient street callout when passing near a Story NPC. */
@@ -85,6 +94,8 @@ export function useOutsideWorld(
   timeline?: ChapterTimeline,
   cubBridge?: import("./roomStoryBridge").RoomStoryBridge,
   resumePose?: OutsideWorldHooks["resumePose"],
+  prepareOpeningWindow = false,
+  onResumeError?: (error: unknown) => void,
 ): OutsideWorldState {
   const [state, setState] = useState<OutsideWorldState>(IDLE);
   const handleRef = useRef<OutsideWorldHandle | null>(null);
@@ -118,6 +129,7 @@ export function useOutsideWorld(
   useEffect(() => {
     if (!engine || !enabled) return;
     if (import.meta.env.MODE === "test" || typeof engine.setOutside !== "function") {
+      if (prepareOpeningWindow) setState(prev => ({ ...prev, openingWindowReady: true }));
       if (resumePose) {
         engine.finishCheckpointRestore?.(null);
         setState((prev) => ({ ...prev, resumeSettled: true }));
@@ -135,7 +147,7 @@ export function useOutsideWorld(
       // Keep the executable exterior adapter out of the first-room chunk. Outdoor
       // Continue separately prewarms this same import while the room prepares.
       const hooks: OutsideWorldHooks = {
-        onSnapshot: (snap, outdoors, dog, canFastForwardRide, map) => {
+        onSnapshot: (snap, outdoors, dog, canFastForwardRide, map, cart) => {
           setState((prev) => {
             const summonPrompt = transitHostRef.current && snap.prompt === i18n.t("testbus.world.prompt.waitBus", { ns: "worlds" });
             const prompt = outdoors && !summonPrompt ? snap.prompt : null;
@@ -149,6 +161,7 @@ export function useOutsideWorld(
               ? {
                   position: { x: snap.position.x, z: snap.position.z },
                   headingDeg: snap.headingDeg,
+                  travelMode: snap.onBus ? "vehicle" : "walk",
                   busPosition: snap.busPosition,
                   npcBlips: snap.npcBlips,
                   map,
@@ -175,6 +188,7 @@ export function useOutsideWorld(
               ready: true,
               // Live HUD updates must not reopen the entry curtain after checkpoint restoration.
               resumeSettled: prev.resumeSettled,
+              openingWindowReady: prev.openingWindowReady,
               outdoors,
               prompt,
               canFastForwardRide: outdoors && canFastForwardRide,
@@ -183,6 +197,7 @@ export function useOutsideWorld(
               weather,
               radar,
               dog: outdoors ? dog ?? null : null,
+              cart: outdoors ? cart : undefined,
               storyDialogue,
               ambientBark,
               crowdReaction,
@@ -195,6 +210,9 @@ export function useOutsideWorld(
         timeline,
         resumePose,
         roomFirst: !resumePose,
+        onOpeningWindowReady: prepareOpeningWindow ? () => {
+          if (!scope.signal.aborted) setState(prev => ({ ...prev, openingWindowReady: true }));
+        } : undefined,
         signal: scope.signal,
         onTransit: (event) => transitRef.current?.(event),
         onStoryReply: (npcId, replyId) => storyReplyRef.current?.(npcId, replyId) ?? undefined,
@@ -212,8 +230,13 @@ export function useOutsideWorld(
             setState((prev) => prev.ready && !resumePose ? prev : { ...prev, ready: true, resumeSettled: true });
           }
         })
-        .catch((error) => { console.error("Outside world failed to load:", error); finishMissingWorld(); });
-    }, resumePose ? 0 : 1200);
+        .catch((error) => {
+          if (scope.signal.aborted || engine.disposed) return;
+          console.error("Outside world failed to load:", error);
+          if (resumePose && onResumeError) onResumeError(error);
+          else finishMissingWorld();
+        });
+    }, 0);
     return () => {
       scope.abort();
       window.clearTimeout(timer);
@@ -221,7 +244,7 @@ export function useOutsideWorld(
       handleRef.current = null;
       setState(IDLE);
     };
-  }, [engine, enabled, timeline, cubBridge, resumePose]);
+  }, [engine, enabled, timeline, cubBridge, resumePose, prepareOpeningWindow, onResumeError]);
 
   const latestDialogue = useRef(state.storyDialogue);
   latestDialogue.current = state.storyDialogue;
@@ -230,8 +253,8 @@ export function useOutsideWorld(
     const handle = handleRef.current;
     const shown = latestDialogue.current;
     const live = handle?.world.storyNpcs.getActiveDialogue() ?? null;
-    if (shown && isChapterStreetPeer(shown.npcId) &&
-        (!live || !maySelectChapterStreetPeer(live, shown, index))) return;
+    if (!shown || (shown.npcId !== "unverified_driver" &&
+        (!live || !maySelectChapterStreetReply(live, shown, index)))) return;
     handle?.selectStoryReply?.(index);
   };
   const closeStoryDialogue = () => handleRef.current?.closeStoryDialogue?.();
@@ -255,30 +278,13 @@ export function useOutsideWorld(
     return () => window.removeEventListener("keydown", onCapture, true);
   }, [engine, enabled]);
 
-  const isClosing = Boolean(state.storyDialogue?.closing);
-  useEffect(() => {
-    if (!state.outdoors || !state.storyDialogue) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      // Managed street choices never fall through to the native, linear dialogue path.
-      const npcId = latestDialogue.current?.npcId;
-      if (npcId === "unverified_driver" || (npcId && isChapterStreetPeer(npcId))) return;
-      const digit = /^Digit([1-4])$/.exec(event.code);
-      if (digit) {
-        latestChoiceActions.current.selectStoryReply(Number(digit[1]) - 1);
-      } else if (event.code === "Escape" || (event.code === "KeyE" && isClosing)) {
-        if (event.code === "KeyE") event.preventDefault();
-        latestChoiceActions.current.closeStoryDialogue();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state.outdoors, Boolean(state.storyDialogue), isClosing]);
-
   return {
     ...state,
     selectStoryReply,
     closeStoryDialogue,
+    chooseCart: (turn, drink) => handleRef.current?.cartActions?.choose(turn, drink),
+    scanCart: () => handleRef.current?.cartActions?.scan() ?? false,
+    transferCart: () => handleRef.current?.cartActions?.transfer() ?? false,
   };
 }
 
@@ -286,6 +292,8 @@ export interface OutsideHudProps {
   state: OutsideWorldState;
   /** Suppresses the street prompt when the room door prompt is already displayed on screen. */
   suppressPrompt?: boolean;
+  /** Keep the recorded turn mounted while the pause/settings menu hides the street HUD. */
+  paused?: boolean;
   /** Sound settings of the chapter: the recorded street voice obeys them. */
   voice?: StreetVoiceSettings;
 }
@@ -309,6 +317,8 @@ export function useStreetVoice(
   ambientBark: AmbientStreetBark | null,
   locale: GameLocale,
   voice: StreetVoiceSettings | undefined,
+  vendorCue: CartVendorCue | null = null,
+  paused = false,
 ): void {
   const soundOn = voice?.soundEnabled ?? true;
   const englishFallback = voice?.englishFallback ?? false;
@@ -316,26 +326,45 @@ export function useStreetVoice(
   const dialogueVoiceId = dialogue?.currentVoiceId ?? null;
   const barkVoiceId = dialogue === null ? (ambientBark?.voiceId ?? null) : null;
 
+  const voiceId = lineKey === null ? barkVoiceId : dialogueVoiceId;
+  const clipUrl = vendorCue ? cartVendorVoiceUrl(vendorCue, locale) :
+    mission02VoiceUrl(voiceId, locale, englishFallback) ?? mission01LinhVoiceUrl(voiceId, locale, englishFallback);
+  const key = vendorCue ? `street-cart:${vendorCue}` :
+    lineKey === null ? `street-bark:${voiceId}` : `street-line:${lineKey}`;
+
+  const lastLiveCue = useRef<{ key: string; locale: GameLocale; clipUrl: string | null } | null>(null);
   useEffect(() => {
-    if (!soundOn) return undefined;
-    if (lineKey === null && barkVoiceId === null) return undefined;
-    const voiceId = lineKey === null ? barkVoiceId : dialogueVoiceId;
-    const clipUrl = mission02VoiceUrl(voiceId, locale, englishFallback) ?? mission01LinhVoiceUrl(voiceId, locale, englishFallback);
-    if (clipUrl === null) return undefined;
-    const key = lineKey === null ? `street-bark:${voiceId}` : `street-line:${lineKey}`;
-    void playLineVoice(key, "", locale, clipUrl, { synthetic: false });
-    return () => { if (lineVoiceKey() === key) stopLineVoice(); };
-  }, [soundOn, englishFallback, locale, lineKey, dialogueVoiceId, barkVoiceId]);
+    if (!soundOn) lastLiveCue.current = null;
+    else if (!paused) lastLiveCue.current = { key, locale, clipUrl };
+  }, [soundOn, paused, key, locale, clipUrl]);
+
+  // Preserve the already-requested line and its playback position. An
+  // incidental vendor invitation is not a conversation to resume after pause.
+  const committed = paused ? lastLiveCue.current : { key, locale, clipUrl };
+  const liveKey = committed?.key;
+  const liveLocale = committed?.locale;
+  const liveClip = paused && liveKey === "street-cart:callout" ? null : committed?.clipUrl;
+  useEffect(() => {
+    if (!soundOn || !liveKey || !liveLocale || !liveClip) return undefined;
+    const scope = new AbortController();
+    void playLineVoice(liveKey, "", liveLocale, liveClip, { synthetic: false, signal: scope.signal });
+    return () => {
+      scope.abort();
+      if (lineVoiceKey() === liveKey) stopLineVoice();
+    };
+  }, [soundOn, liveLocale, liveKey, liveClip]);
 }
 
 /** Street prompt, cinematic district arrival banner, ambient/bump whispers, and cinema Story NPC dialogue while outside. */
-export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudProps) {
+export function OutsideHud({ state, suppressPrompt = false, paused = false, voice }: OutsideHudProps) {
   const { t } = useTranslation("chapter1");
   const { t: streetText } = useTranslation("worlds");
   const language = useGameLocale();
   const locale: GameLocale = language === "vi" ? "vi" : "en";
-  useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice);
-  if (!state.outdoors) return null;
+  const vendorInvite = !state.storyDialogue && !suppressPrompt && state.cart?.invitation;
+  const vendorCue = state.outdoors && !state.cart?.inspectionPending ? state.cart?.turn ?? (vendorInvite ? "callout" : null) : null;
+  useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice, vendorCue, paused);
+  if (!state.outdoors || paused) return null;
   const dog = state.dog;
   const prompt = state.canFastForwardRide
     ? `[F] ${t("busRide.fastForward")}`
@@ -347,14 +376,22 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
         zone={state.zone}
         district={state.district === streetText("testbus.world.district.d10ToD1") ? null : state.district}
         weather={state.weather ?? null}
-        hidden={Boolean(state.storyDialogue)}
+        hidden={Boolean(state.storyDialogue || state.cart?.turn)}
       />
 
       {/* Unified tactile keycap interaction prompt (never overlaps door prompt or dialogue) */}
-      {prompt && !state.storyDialogue && !suppressPrompt && <StreetActionPrompt prompt={prompt} />}
+      {prompt && !state.storyDialogue && !state.cart?.turn && !suppressPrompt && <StreetActionPrompt prompt={prompt} />}
 
-      {/* Cinema dialogue, player-line echo, speaking cadence, and pedestrian bump whispers */}
-      {(isSuperCubStopDialogue(state.storyDialogue) || state.storyDialogue?.npcId === "unverified_driver") ? (
+      {!state.cart?.turn && state.cart?.invitation && !state.storyDialogue && !suppressPrompt && (
+        <p role="status" className="absolute inset-x-0 bottom-[12%] mx-auto w-fit max-w-[85%] rounded-lg bg-black/70 px-4 py-2 text-center text-sm text-white">
+          {state.cart.invitation}
+        </p>
+      )}
+      {state.cart?.turn && (
+        <StreetCartDialogue locale={locale} turn={state.cart.turn} drink={state.cart.drink} inspectionPending={state.cart.inspectionPending} insufficient={state.cart.insufficient} choose={state.chooseCart} />
+      )}
+      {/* Normal street conversations yield while the vendor is speaking. */}
+      {!state.cart?.turn && ((isSuperCubStopDialogue(state.storyDialogue) || state.storyDialogue?.npcId === "unverified_driver") ? (
         <SuperCubStopHud language={locale} dialogue={state.storyDialogue} onSelectReply={state.selectStoryReply} onClose={state.closeStoryDialogue} />
       ) : state.storyDialogue && isChapterStreetPeer(state.storyDialogue.npcId) ? (
         <MinhChapterDialogue language={locale} dialogue={state.storyDialogue} onSelectReply={state.selectStoryReply} onClose={state.closeStoryDialogue} />
@@ -365,7 +402,7 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
         crowdReaction={state.crowdReaction ?? null}
         onSelectReply={state.selectStoryReply}
         onCloseDialogue={state.closeStoryDialogue}
-      />}
+      />)}
     </div>
   );
 }

@@ -58,6 +58,8 @@ export interface TrafficStepInput {
   playerY: number;
   playerZ: number;
   playerYaw: number;
+  /** A player inside Bus 06 is a passenger, not a pedestrian blocking its lane. */
+  playerOnBus06?: boolean;
   wetness: number;
   /** Optional extra pedestrians (e.g. from external roamers) */
   extraPedestrians?: readonly PedestrianObstacle[];
@@ -107,7 +109,7 @@ export class SaigonTrafficManager {
   private busStopHonk = false;
   private readonly busStopYield = new Set<string>();
   private lastPedestrians: readonly PedestrianObstacle[] = [];
-  private lastPlayer = { x: 0, y: 99, z: 0 };
+  private lastPlayer = { x: 0, y: 99, z: 0, onBus06: false };
   /** Number of horn blasts Bus 06 has given (telemetry and tests). */
   bus06Honks = 0;
   /** Seconds Bus 06 has been held at a standstill by other vehicles (the gridlock breaker's timer). */
@@ -745,7 +747,9 @@ export class SaigonTrafficManager {
 
     // 3. Pedestrians and the player on the road ahead
     const walkers: { x: number; z: number; r: number }[] = this.lastPedestrians.map((p) => ({ x: p.x, z: p.z, r: p.radius }));
-    if (this.lastPlayer.y < 1.15) walkers.push({ x: this.lastPlayer.x, z: this.lastPlayer.z, r: 0.4 });
+    if (!this.lastPlayer.onBus06 && this.lastPlayer.y < 1.15) {
+      walkers.push({ x: this.lastPlayer.x, z: this.lastPlayer.z, r: 0.4 });
+    }
     for (const w of walkers) {
       if (Math.abs(w.x - busX) > 40 || Math.abs(w.z - busZ) > 40) continue;
       const wf = circuit.project(w.x, w.z, undefined, fix.d);
@@ -934,7 +938,7 @@ export class SaigonTrafficManager {
       : brainPeds;
 
     this.lastPedestrians = allPeds;
-    this.lastPlayer = { x: input.playerX, y: input.playerY, z: input.playerZ };
+    this.lastPlayer = { x: input.playerX, y: input.playerY, z: input.playerZ, onBus06: input.playerOnBus06 === true };
     this.lastDt = dt;
     this.updateBusAgent(dt, input);
 

@@ -84,6 +84,17 @@ tall before scaling); the game scales them to the heights set in `storyCast.ts`.
 - Skin weights are computed automatically (distance falloff per bone, smoothed). Check new rigs on a walk and a sit pose.
 - Used for Minh and Linh in the story cast (`storyCast.ts`) and in the /khupho resident pools (`npcMinh`, `npcLinh`).
 
+### Cô Ba market replacement
+
+Place the owner-supplied `cobamoi.glb` in `coba-market/` locally. The original
+scan is not part of the replacement commit. Run
+`node apps/game/scripts/optimize-characters.cjs npc-coba-market` from the
+workspace root. The optimizer joins the 13 same-material parts, uses the
+market scan's own landmarks, and exports one 23-joint Meshopt/WebP runtime GLB
+directly under `public/assets/testbus/ow/models/`. The runtime adjustment
+applies only to this model's retargeted idle so its hands clear the blouse.
+The market anchor, interaction, and voice assets are unchanged.
+
 ## Adding a character
 
 1. Put the `.glb` in `characters/<id>/` (Git LFS) and add an entry to `CHARACTERS` in the script.

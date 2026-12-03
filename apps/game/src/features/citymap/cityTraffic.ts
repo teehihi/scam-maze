@@ -84,6 +84,9 @@ interface RouteNode {
 const axisOf = (dx: number, dz: number): StreetAxis => (Math.abs(dx) >= Math.abs(dz) ? "ew" : "ns");
 const MIN_CITY_EDGE_M = 24;
 const SIGNAL_CLEARANCE_M = REAL_WORLD_BUILD_MARGIN_M + 20;
+// The zebra crossing just north-east of Sông Xanh is a four-leg city junction.
+// The other intersection with the same two generated names is farther south.
+const SONG_XANH_CALMETTE_JUNCTION = { x: 266.69, z: 9.02 };
 const MOTO_HALF_WIDTH_M = 0.44;
 const MEDIAN_MOTO_CLEARANCE_M = 0.6;
 
@@ -463,14 +466,20 @@ export function extendTrafficGraph(
     );
     const pedestrianOnly = crossing.id === D32_PED_CROSSING_ID;
     const majorX = kind === "X" && roads.some(({st}) => urbanRoadProfile(st).signals === "eligible");
-    const signalized = (canUseCardinalSignalPhases(directions) && (majorX || majorT)) || (pedestrianOnly && legs === 2);
+    const songXanhCalmette = kind === "X" && roads.length === 2 &&
+      roads.some(({ st }) => st.name === "Calmette") && roads.some(({ st }) => st.name === "Lê Lợi") &&
+      roads.every(({ st }) => st.widthM >= 7.2) &&
+      Math.hypot(crossing.x - SONG_XANH_CALMETTE_JUNCTION.x, crossing.z - SONG_XANH_CALMETTE_JUNCTION.z) < .5;
+    const signalized = (canUseCardinalSignalPhases(directions) && (majorX || majorT || songXanhCalmette)) ||
+      (pedestrianOnly && legs === 2);
     const name = pedestrianOnly ? "Lối qua đường Chú Long Q9" : `${kind === "X" ? "Ngã tư" : kind === "T" ? "Ngã ba" : kind === "Y" ? "Ngã ba chữ Y" : "Nút giao"} ${roads.map((road) => road.st.name).join(" × ")}`;
     graph.addCityIntersection({
       id: crossing.id,
       name,
       center: { x: crossing.x, z: crossing.z },
       signalized,
-      phaseOffset: signalized ? (litJunctionIndex++ * 6.4) % 42.6 : 0,
+      // Do not shift the timings of every established signal after this local addition.
+      phaseOffset: signalized && !songXanhCalmette ? (litJunctionIndex++ * 6.4) % 42.6 : 0,
       nsGreenSec: pedestrianOnly ? 16 : 18,
       ewGreenSec: pedestrianOnly ? 23 : 15,
       amberSec: 3,

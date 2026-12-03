@@ -467,7 +467,7 @@ export class Engine implements RoomStoryCommands {
   }
 
   /** Move the warmed canvas into the page without clearing it when the size has not changed. */
-  attachTo(container: HTMLElement, onUI: (s: UIState) => void) {
+  attachTo(container: HTMLElement, onUI: (s: UIState) => void, coveredUntilLiveFrame = false) {
     if (this.disposed) return;
     const size = this.renderer.getSize(new THREE.Vector2());
     this.container = container;
@@ -475,8 +475,10 @@ export class Engine implements RoomStoryCommands {
     container.appendChild(this.renderer.domElement);
     if (size.x !== container.clientWidth || size.y !== container.clientHeight) this.onResize();
     // A hidden canvas may lose its default-framebuffer content when first composited after the
-    // move. Draw at the real viewport before revealing it; all programs are already warm.
-    if (this.opts.prepareEntry) this.renderWarmFrame();
+    // move. The guarded chapter curtain already requires a live frame. With
+    // that curtain up, a synchronous draw of the unattached/old camera would
+    // only duplicate work before the first frame that can actually be shown.
+    if (this.opts.prepareEntry && !coveredUntilLiveFrame) this.renderWarmFrame();
   }
 
   /** Standby -> running for the story chapter: starts the loop where the room stands (no entrance shot). */
@@ -991,6 +993,13 @@ export class Engine implements RoomStoryCommands {
     this.renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', this.onLockChange);
     window.addEventListener('resize', this.onResize);
+  }
+
+  /** A carried camera can be aimed by dragging the live game view without browser camera permissions. */
+  aimStreetScanner(dx: number, dy: number) {
+    if (!this.outdoors || !this.live || this.entryCovered || this.callHeld() || !Number.isFinite(dx + dy)) return;
+    this.yaw -= THREE.MathUtils.clamp(dx, -200, 200) * .004;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - THREE.MathUtils.clamp(dy, -200, 200) * .004, -1.45, 1.45);
   }
 
   /** Shows (true) or hides (false) the cursor. While shown the camera does not turn; moving and interacting still work. */
@@ -1968,6 +1977,11 @@ export class Engine implements RoomStoryCommands {
     const dt = Math.min(0.05, rawDt);
     this.t = tNow;
 
+    // An outdoor Continue is still constructing its terrain and resolving the
+    // accepted checkpoint. No visible room or window depends on these frames.
+    // Keep rAF/time alive, then draw the actual camera immediately on restore.
+    if (this.entryCovered && this.checkpointRestorePending) return;
+
     const out = this.outside;
     // Front door swing (outside world plugged in; the entrance shot drives the leaf itself).
     if (out) {
@@ -2071,7 +2085,7 @@ export class Engine implements RoomStoryCommands {
         if (this.opts.story && frame != null && frame > this.windowFrameFloor) {
           for (const m of this.glassMats) {
             const mix = m.uniforms.uExteriorMix;
-            mix.value = Math.min(1, mix.value + dt / 0.65);
+            mix.value = this.entryCovered ? 1 : Math.min(1, mix.value + dt / 0.65);
           }
         }
       }
@@ -2103,7 +2117,8 @@ export class Engine implements RoomStoryCommands {
     if (Math.abs(turn - this.chairShadowAt) > 1e-4 && this.chairShadowWait <= 0) { this.chairShadowAt = turn; this.chairShadowWait = 6; this.shadowFrames = Math.max(this.shadowFrames, 1); }
     if (this.shadowFrames > 0) { this.shadowFrames--; r.shadowMap.needsUpdate = true; }
     this.composer.render(dt);
-    if (this.checkpointFrameWaiters.size) this.checkpointFrameWaiters.forEach((finish) => finish());
+    if (this.checkpointFrameWaiters.size && !r.getContext().isContextLost())
+      this.checkpointFrameWaiters.forEach((finish) => finish());
   }
 
   /** A lightning strike in the outside world (0..1, already softened): thunder follows the flash. */

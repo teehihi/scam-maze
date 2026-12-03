@@ -17,6 +17,7 @@
 import {
   cashForDeviceAction, isSaigonDogAmount, SAIGON_DOG_BITTEN_LABEL, SAIGON_DOG_ESCAPED_LABEL, SAIGON_DOG_LEDGER_ID,
 } from "./saigonDogLedger";
+import { canPayStreetCart, CART_LEDGER_ID, CART_PRICE } from "./streetCartLedger";
 import { CHAPTER_1_SCENARIO } from "./chapter1/scenario";
 import {
   CALL_IDS,
@@ -248,6 +249,8 @@ export function isCoreAction(value: unknown): value is CoreAction {
       return value.minutesRidden === 0 || isWholeMinutes(value.minutesRidden, 58);
     case "RESOLVE_SUPER_CUB_STOP":
       return value.choice === "walk" || value.choice === "pay-extra";
+    case "PAY_STREET_CART":
+      return value.method === "transfer" || value.method === "cash";
     case "RESOLVE_SAIGON_STRAY_DOG":
       return isSaigonDogAmount(value.outcome, value.amount);
     default:
@@ -473,7 +476,7 @@ function applyThesisSessionWork(
   }, [`${WORLD_TAG_PREFIX}thesis_session:${mode}`]);
 }
 
-function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "RESOLVE_SAIGON_STRAY_DOG" }>, scenario: ScenarioDefinition): ApplyResult {
+function applyAction(state: ChapterState, action: Exclude<CoreAction, { type: "RESOLVE_SAIGON_STRAY_DOG" | "PAY_STREET_CART" }>, scenario: ScenarioDefinition): ApplyResult {
   if (action.type !== "START_CHAPTER" && action.type !== "FINISH_CHAPTER" && state.status === "not-started") {
     return reject(REASONS.notStarted);
   }
@@ -1121,6 +1124,20 @@ export function chapterReducer(
     const escaped = action.outcome === "escaped";
     const settled = recordTransaction(state, scenario, escaped ? SAIGON_DOG_ESCAPED_LABEL : SAIGON_DOG_BITTEN_LABEL,
       escaped ? action.amount : -action.amount, null, null, SAIGON_DOG_LEDGER_ID);
+    const entry: EventLogEntry = {
+      seq: state.events.length, action,
+      derived: { evidence: [], flags: [], resources: resourceChanges(state, settled),
+        persistent: [], objectivesActivated: [], objectivesCompleted: [], debriefTags: [] },
+    };
+    return { state: { ...settled, events: appendEntry(state.events, entry) }, accepted: true };
+  }
+
+  // This optional street transaction is replayable but never advances the main story.
+  if (action.type === "PAY_STREET_CART") {
+    if (!canPayStreetCart(state, action.method)) return { state, accepted: false, reason: "Cannot pay for the coffee right now." };
+    const settled = recordTransaction(state, scenario,
+      action.method === "transfer" ? "street-cart-transfer" : "street-cart-cash",
+      -CART_PRICE, null, CART_LEDGER_ID, action.method);
     const entry: EventLogEntry = {
       seq: state.events.length, action,
       derived: { evidence: [], flags: [], resources: resourceChanges(state, settled),

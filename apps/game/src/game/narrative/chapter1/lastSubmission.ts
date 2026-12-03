@@ -97,6 +97,8 @@ export const LAST_SUBMISSION_SCENARIO: ScenarioDefinition = {
   ledgerLabels: { ...MISSION_01_LEDGER_LABELS, ...MISSION_01_OFFERS_LEDGER_LABELS, ...MISSION_02_LEDGER_LABELS, ...PARCEL_LEDGER_LABELS,
     [SAIGON_DOG_ESCAPED_LABEL]: "Stray dog challenge reward",
     [SAIGON_DOG_BITTEN_LABEL]: "Stray dog bite cost",
+    "street-cart-transfer": "Coffee cart: transfer to another recipient",
+    "street-cart-cash": "Coffee cart: cash payment",
   },
   interactables: { ...FOUNDATION_SCENARIO.interactables, ...PARCEL_INTERACTABLES },
 };

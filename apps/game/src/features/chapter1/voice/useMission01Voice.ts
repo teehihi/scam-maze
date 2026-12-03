@@ -77,6 +77,8 @@ export interface UseMission01VoiceOptions {
   introVisible: boolean;
   /** True while a call is ringing or active: the voice waits. */
   callOpen: boolean;
+  /** Synchronous contact-call guard for store dispatches or audio loads during a React commit. */
+  isDeviceCallActive?: () => boolean;
   /** The list a device app (phone or laptop) shows now, or null. The email and bank lines wait for it. */
   viewing: VoiceView | null;
 }
@@ -100,7 +102,7 @@ interface Playing {
 }
 
 export function useMission01Voice(options: UseMission01VoiceOptions): Mission01VoiceState {
-  const { store, scenario, port, locale, settings, held, introVisible, callOpen, viewing } = options;
+  const { store, scenario, port, locale, settings, held, introVisible, callOpen, isDeviceCallActive, viewing } = options;
   /** What the player has seen so far in this run (it stays true once it was seen). */
   const surfaces = useRef<VoiceSurfaces>({ mailListed: false, bankViewed: false });
   const viewingRef = useRef<VoiceView | null>(viewing);
@@ -121,8 +123,8 @@ export function useMission01Voice(options: UseMission01VoiceOptions): Mission01V
   /** The one-shot gesture listeners that retry a start the browser refused. Removed when the layer goes away. */
   const retryRef = useRef<(() => void) | null>(null);
   const gone = useRef(false);
-  const live = useRef({ port, locale, settings, scenario, store });
-  live.current = { port, locale, settings, scenario, store };
+  const live = useRef({ port, locale, settings, scenario, store, isDeviceCallActive });
+  live.current = { port, locale, settings, scenario, store, isDeviceCallActive };
 
   const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.visibilityState === "hidden");
   useEffect(() => {
@@ -151,7 +153,8 @@ export function useMission01Voice(options: UseMission01VoiceOptions): Mission01V
 
   const pump = () => {
     const { port: audio, settings: s } = live.current;
-    if (gone.current || !allowed.current || audio === null || playing.current !== null || starting.current) return;
+    if (gone.current || !allowed.current || live.current.isDeviceCallActive?.() ||
+        audio === null || playing.current !== null || starting.current) return;
     // A line that waited too long has lost its moment.
     const now = performance.now();
     queue.current = queue.current.filter((entry) => now - entry.at <= QUEUE_TTL_MS);
@@ -174,7 +177,7 @@ export function useMission01Voice(options: UseMission01VoiceOptions): Mission01V
     void Promise.all([clip, audio.resume()])
       .then(([loaded, state]) => {
         if (myToken === token.current) starting.current = false;
-        if (myToken !== token.current || !allowed.current) {
+        if (myToken !== token.current || !allowed.current || live.current.isDeviceCallActive?.()) {
           // Something changed while the clip loaded (a hold, a remount): look at the queue again.
           pumpRef.current();
           return;
@@ -213,7 +216,7 @@ export function useMission01Voice(options: UseMission01VoiceOptions): Mission01V
         // A clip that cannot load does not stop the game: the line shows as a caption for a few seconds.
         if (myToken === token.current) starting.current = false;
         clips.current.delete(url);
-        if (myToken !== token.current) return;
+        if (myToken !== token.current || !allowed.current || live.current.isDeviceCallActive?.()) return;
         showCaptionOnly(next.cue, myToken);
       });
   };

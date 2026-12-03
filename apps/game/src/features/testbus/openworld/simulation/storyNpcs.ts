@@ -126,6 +126,8 @@ interface SpawnedStoryNpc {
   handBone: T.Object3D | null;
   handProp: T.Group | null;
   lastBarkTime: number;
+  /** Keep greetings to one per approach, including when Alex opened the dialogue first. */
+  greetedNearby: boolean;
 }
 
 const DEFAULT_CONTEXT: StoryNpcRuntimeContext = {
@@ -145,6 +147,7 @@ function buildStoryNpcProps(
   npcRoot: T.Group,
   worldGroup: T.Group,
 ): { handProp: T.Group | null } {
+  if (propKind === "none") return { handProp: null };
   const handProp = new T.Group();
   handProp.name = `Prop_${propKind}`;
 
@@ -386,6 +389,7 @@ export function createStoryNpcDirector(
         handBone,
         handProp,
         lastBarkTime: -999,
+        greetedNearby: false,
       });
     }
   };
@@ -402,15 +406,22 @@ export function createStoryNpcDirector(
       };
     },
     update(dt, time, playerPos, rain) {
+      // Pause/Settings still render the last scene. Three's mixer can skip
+      // reapplying the same sample; adding a procedural pose again would bend
+      // the character each frozen frame instead of holding the current pose.
+      if (dt <= 0) return;
       currentTime = time;
       if (activeBark && (time >= barkExpiresAt || activeDialogue !== null)) {
         activeBark = null;
       }
 
+      let closestGreeting: SpawnedStoryNpc | undefined;
+      let closestGreetingDistance = 7.2;
       for (const npc of spawned) {
         const dx = playerPos.x - npc.root.position.x;
         const dz = playerPos.z - npc.root.position.z;
         const dist = Math.hypot(dx, dz);
+        if (dist >= 8.2) npc.greetedNearby = false;
         const visible = dist < 78;
         npc.root.visible = visible;
         if (!visible) continue;
@@ -477,24 +488,12 @@ export function createStoryNpcDirector(
           }
         }
 
-        // Trigger organic RDR2/GTA-6 ambient street callout when Alex passes within 7.2m (28s cooldown per NPC).
-        if (
-          !npc.approach &&
-          !activeDialogue &&
-          !activeBark &&
-          dist < 7.2 &&
-          dist > 1.8 &&
-          time - npc.lastBarkTime > 28
-        ) {
-          npc.lastBarkTime = time;
-          const turn = resolveStoryNpcDialogue(npc.profile.id, context);
-          activeBark = {
-            npcId: npc.profile.id,
-            speaker: turn.speaker,
-            text: turn.ambientBark,
-            voiceId: turn.ambientVoiceId ?? null,
-          };
-          barkExpiresAt = time + 4.8;
+        // Ordinary NPCs share a single proximity greeting rule. The street driver's
+        // deliberate walk-up pitch above stays tied to the start of his approach.
+        if (!npc.approach && playerOnFoot && !activeDialogue && !activeBark &&
+            !npc.greetedNearby && time - npc.lastBarkTime > 28 && dist < closestGreetingDistance) {
+          closestGreeting = npc;
+          closestGreetingDistance = dist;
         }
 
         // Turn body smoothly toward Alex during conversation or close proximity (< 3.8m).
@@ -551,6 +550,14 @@ export function createStoryNpcDirector(
           npc.handProp.position.copy(_handPos);
         }
       }
+      if (closestGreeting && !activeBark && !activeDialogue) {
+        closestGreeting.greetedNearby = true;
+        closestGreeting.lastBarkTime = time;
+        const npcId = closestGreeting.profile.id;
+        const turn = resolveStoryNpcDialogue(npcId, context);
+        activeBark = { npcId, speaker: turn.speaker, text: turn.ambientBark, voiceId: turn.ambientVoiceId ?? null };
+        barkExpiresAt = time + 4.8;
+      }
     },
     nearestInteractable(playerPos, maxDistance = 3.5) {
       let best: StoryNpcInteractionTarget | null = null;
@@ -568,6 +575,8 @@ export function createStoryNpcDirector(
     },
     beginDialogue(npcId) {
       activeBark = null;
+      const npc = spawned.find((candidate) => candidate.profile.id === npcId);
+      if (npc) npc.greetedNearby = true;
       const turn = resolveStoryNpcDialogue(npcId, context);
       const firstLine = turn.lines[0] ?? turn.ambientBark;
       lineStartedAt = currentTime;

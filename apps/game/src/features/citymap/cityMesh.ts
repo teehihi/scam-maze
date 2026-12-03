@@ -1,3 +1,5 @@
+import { hasMetroConstructionVisual } from "./cityMetroConstructionPlan";
+import { makeTransitionClearance } from "./cityTransitionClearance";
 import { distantFacadeFor, type DistantFacade } from "./cityDistantFacades";
 import { boundsAt as propBoundsAt, generatedPropFootprint, makeClearanceIndex, makeRoadMouthIndex, planGeneratedProps, type PlannedCityProp, type StreetCrossingClearance, type TreeCrownClearance } from "./cityRoadFurnitureClearance";
 import { songXanhStreetLightWeight } from "./citySongXanhNight";
@@ -69,6 +71,7 @@ export interface Part {
   /** Source water feature for runtime material selection; preserved when tiled. */
   waterId?: string;
   distantFacade?: DistantFacade;
+  buildingAssetFallback?: string;
 }
 
 export interface CityMesh {
@@ -94,6 +97,8 @@ export interface CityMesh {
   canopies: Part[];
   /** Chi tiết dán lên mặt tiền: cửa cuốn, biển hiệu, mái hiên, ban công. Không vân, màu phẳng. */
   details: Part[];
+  /** Ground projections of physically rendered walk-under fabric awnings. */
+  pedestrianAwnings: CityRect[];
   /** Bồn nước inox trên mái — hình trụ. */
   drums: Part[];
   /** Cột đèn đường — hình trụ mảnh, dùng chung một lưới instanced. */
@@ -243,14 +248,6 @@ const segmentRectInterval = (
   return exit > enter ? [enter, exit] : null;
 };
 
-const pointSegmentDistance = (x: number, z: number, ax: number, az: number, bx: number, bz: number): number => {
-  const vx = bx - ax;
-  const vz = bz - az;
-  const lenSq = vx * vx + vz * vz;
-  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / lenSq)) : 0;
-  return Math.hypot(x - ax - vx * t, z - az - vz * t);
-};
-
 const inset = (r: CityBuilding, k: number) => {
   const ix = Math.min((r.x1 - r.x0) * k, (r.x1 - r.x0) / 2 - 1.5);
   const iz = Math.min((r.z1 - r.z0) * k, (r.z1 - r.z0) / 2 - 1.5);
@@ -270,6 +267,7 @@ export interface BuildCityMeshOptions {
   generatedProps?: readonly PlannedCityProp[];
   /** Props/landmarks fitted before secondary utility poles and curb parking. */
   furnitureExclusions?: readonly CityRect[];
+  buildingAssetLots?: ReadonlySet<string>;
 }
 
 export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): CityMesh => {
@@ -290,6 +288,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   const trunks: Part[] = [];
   const canopies: Part[] = [];
   const details: Part[] = [];
+  const pedestrianAwnings: CityRect[] = [];
   const litFrontages: Part[] = [];
   const lampEmitters: CityMesh["lampEmitters"] = [];
   const facadePanels: CityMesh["facadePanels"] = [];
@@ -380,11 +379,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     }
   };
 
+  let buildingAssetFallback: string | undefined;
   const push = (list: Part[], p: Part): boolean => {
     // Building decorations must not consume the ground-prop, utility, or lamp budget.
     if (addingFacades && (list === details || list === litFrontages) && parts >= maxParts * 0.62) return false;
     if (parts >= maxParts || partHitsRealMap(p)) return false;
     parts += 1;
+    if (buildingAssetFallback) p.buildingAssetFallback = buildingAssetFallback;
     list.push(p);
     minY = Math.min(minY, p.y);
     maxY = Math.max(maxY, p.y + p.sy);
@@ -842,7 +843,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
       ...REAL_WORLD_RECTS.map((r) => rectGap(b, r))),
   })).sort((a, b) => a.distance - b.distance);
   for (const { b } of visualBuildingOrder) {
+    buildingAssetFallback = opts.buildingAssetLots?.has(b.id) ? b.id : undefined;
     if (b.walkable) continue; // mặt công viên / sân: đã có ở lớp nền
+    if (hasMetroConstructionVisual(b)) continue; // Authored construction batches are mounted by CityLayer.
     const klass = byDistrict.get(b.district)?.klass ?? "residential";
     const cx = (b.x0 + b.x1) / 2;
     const cz = (b.z0 + b.z1) / 2;
@@ -944,6 +947,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
               x: alongX ? cx + along : offset, z: alongX ? offset : cz + along,
               y: band.bottom, sx: faceWidth / bayCount - (bayCount > 1 ? 0.04 : 0), sy: band.height,
               sz: 1, ry, tile, band: band.kind, color: "#ffffff",
+              ...(buildingAssetFallback ? { buildingAssetFallback } : {}),
             });
           }
         }
@@ -1004,9 +1008,13 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
           const centreT = (k + 0.5) / pieces;
           // Mái hiên bạt vươn 1,5 m ra hè: che nắng và tạo bóng đổ trên vỉa hè — đúng ảnh tham chiếu.
           const off = wallPlane + outDir * 0.72;
-          push(details, alongX
+          const awning = alongX
             ? { x: b.x0 + 0.25 + faceLen * centreT, y: 3.25, z: off, sx: segLen, sy: 0.09, sz: 1.5, color: aw }
-            : { x: off, y: 3.25, z: b.z0 + 0.25 + faceLen * centreT, sx: 1.5, sy: 0.09, sz: segLen, color: aw });
+            : { x: off, y: 3.25, z: b.z0 + 0.25 + faceLen * centreT, sx: 1.5, sy: 0.09, sz: segLen, color: aw };
+          if (push(details, awning)) pedestrianAwnings.push({
+            x0: awning.x - awning.sx / 2, x1: awning.x + awning.sx / 2,
+            z0: awning.z - awning.sz / 2, z1: awning.z + awning.sz / 2,
+          });
         }
       }
       // biển dọc trước cửa: mảng màu bão hoà, đúng chất phố buôn bán
@@ -1280,6 +1288,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   let overhead = 0;
   const parkedBikeFootprints: Array<{ x: number; z: number; yaw: number; halfLength: number; halfWidth: number }> = [];
   addingFacades = false;
+  buildingAssetFallback = undefined;
   const PARKED_BIKE_HALF_LENGTH = 0.8;
   const PARKED_BIKE_HALF_WIDTH = 0.31;
   const BIKE_CLEARANCE = 0.12;
@@ -1641,39 +1650,9 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     };
     const nearestWorldGap = (x: number, z: number) =>
       Math.min(...REAL_WORLD_RECTS.map((r) => gapFromWorld(x, z, r)));
-    const blockedByBuilding = (x: number, z: number, radius: number) => {
-      const footprint = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
-      return city.buildings.some((b) => overlapsRect(footprint, b));
-    };
-    const blockedByWater = (x: number, z: number, radius: number) => {
-      const footprint = { x0: x - radius, x1: x + radius, z0: z - radius, z1: z + radius };
-      return city.water.some((w) => overlapsRect(footprint, w));
-    };
-    const blockedByStreet = (x: number, z: number, radius: number) => {
-      for (const street of city.streets) {
-        const walk = sidewalkWidthOf(street);
-        for (let i = 1; i < street.points.length; i += 1) {
-          const [ax, az] = street.points[i - 1];
-          const [bx, bz] = street.points[i];
-          if (pointSegmentDistance(x, z, ax, az, bx, bz) <= street.widthM / 2 + walk + radius) return true;
-        }
-      }
-      return false;
-    };
-    const blockedByRoadway = (x: number, z: number, radius: number) => {
-      for (const street of city.streets) {
-        for (let i = 1; i < street.points.length; i += 1) {
-          const [ax, az] = street.points[i - 1];
-          const [bx, bz] = street.points[i];
-          if (pointSegmentDistance(x, z, ax, az, bx, bz) <= street.widthM / 2 + radius) return true;
-        }
-      }
-      return false;
-    };
-    const blockedByProp = (x: number, z: number, radius: number) =>
-      cityProps.some((p) => Math.hypot(p.x - x, p.z - z) < radius + 2.2);
+    const { blockedBySolid, blockedByStreet, blockedByProp } = makeTransitionClearance(city, cityProps);
     const clearForGround = (x: number, z: number, radius: number) =>
-      !blockedByBuilding(x, z, radius) && !blockedByWater(x, z, radius) && !blockedByStreet(x, z, radius);
+      !blockedBySolid(x, z, radius) && !blockedByStreet(x, z, radius, true);
     const clearForStanding = (x: number, z: number, radius: number) =>
       clearForGround(x, z, radius) && !blockedByProp(x, z, radius);
     const snapToTile = (v: number) => (Math.floor(v / tile) + 0.5) * tile;
@@ -1764,7 +1743,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
     const addTransitionLamp = (x: number, z: number, side: "n" | "s" | "e" | "w") => {
       if (nearestWorldGap(x, z) < REAL_WORLD_BUILD_MARGIN_M + 2) return;
       // Cột đèn đứng trên hè, sát mặt đường; chỉ cấm vùng xe chạy, không nhầm cả hè thành đường.
-      if (blockedByBuilding(x, z, 1.8) || blockedByWater(x, z, 1.8) || blockedByRoadway(x, z, 0.5) || blockedByProp(x, z, 1.8)) return;
+      if (blockedBySolid(x, z, 1.8) || blockedByStreet(x, z, 0.5, false) || blockedByProp(x, z, 1.8)) return;
       if (treePositions.some((p) => Math.hypot(p.x - x, p.z - z) < 4.5)) return;
       if (lampPositions.some((p) => Math.hypot(p.x - x, p.z - z) < 18)) return;
       const pole: Part = { x, y: 0, z, sx: 0.19, sy: 7.6, sz: 0.19, color: "#5a6066" };
@@ -1846,7 +1825,7 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   });
 
   return {
-    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, litFrontages, facadePanels, corridorFrontage, retailBays, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
+    boxes, flat, kerbs, intersectionCornerPads, medians, medianSolids, prisms, southSkyline, gables, trunks, canopies, details, pedestrianAwnings, litFrontages, facadePanels, corridorFrontage, retailBays, lampEmitters, drums, poles, utilityPoles, rejectedUtilitySites, poleSolids,
     parkedBikeFootprints, anchors,
     stats: {
       buildings: city.buildings.filter((b) => !b.walkable).length,

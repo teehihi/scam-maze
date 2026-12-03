@@ -160,6 +160,18 @@ describe("playLineVoice", () => {
     expect(created[0].plays).toBe(2);
   });
 
+  it("does not start a still-buffering clip that becomes ready under Settings", async () => {
+    clipBehaviour = "silent";
+    const pending = playLineVoice("a/call/0", "One", "en", "/one.mp3", { synthetic: false });
+    setLineVoiceHeld(true);
+    created[0].fire("canplay");
+    await expect(pending).resolves.toBe("clip");
+    expect(created[0].plays).toBe(0);
+    expect(lineVoiceKey()).toBe("a/call/0");
+    setLineVoiceHeld(false);
+    expect(created[0].plays).toBe(1);
+  });
+
   it("pauses and resumes the computer voice with the game", async () => {
     clipBehaviour = "error";
     const pause = vi.fn();

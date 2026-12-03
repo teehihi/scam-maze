@@ -78,8 +78,10 @@ describe("evidence notice", () => {
     act(() => rig.bridge.onProp("receipts", "interact"));
     const slot = screen.getByTestId("evidence-notice-slot");
     expect(slot.getAttribute("aria-hidden")).toBe("true");
-    expect(slot.className).toContain("pointer-events-none");
-    expect(Number(slot.style.zIndex)).toBe(CINE.toast.zIndex);
+    const rail = screen.getByTestId("chapter-notification-rail");
+    expect(rail.contains(slot)).toBe(true);
+    expect(rail.className).toContain("pointer-events-none");
+    expect(Number(rail.style.zIndex)).toBe(CINE.toast.zIndex);
     // The laptop surface layer is z-40 (`ScreenSurface`).
     expect(CINE.toast.zIndex).toBeGreaterThan(40);
     expect(slot.querySelector("button, a, [tabindex]")).toBeNull();

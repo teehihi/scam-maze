@@ -1,3 +1,7 @@
+import { mountCityMetroConstruction } from "./cityMetroConstruction";
+import { mountCityMetroQuixel } from "./cityMetroQuixel";
+import { planLongQ9Backfill, selectMissionHouseSlots, type CityBuildingAssetSlot } from "./cityBuildingAssetPlan";
+import { mountCityBuildingAssets } from "./cityBuildingAssets";
 import { addDistantFacadeLayer, withDistantFacadeData } from "./cityDistantFacades";
 import { buildCityRetailSurfaceGeometry } from "./cityRetailSurfaceGeometry";
 import type { StageCityAsset } from "./cityAssetReveal";
@@ -83,6 +87,9 @@ export interface CityLayerOptions {
   prepareCrossings?: (surface: CitySurface) => readonly StreetCrossingGeometry[];
   onParkPropMounted?: (footprint: CityRect) => void;
   stageAsset?: StageCityAsset;
+  missionHouses?: boolean;
+  onRescueHouseMounted?: (bounds: CityRect) => void;
+  nativeMissionLots?: readonly { slot: CityBuildingAssetSlot; legacy: readonly [THREE.Group, THREE.Group] }[];
 }
 
 export interface CityLayer {
@@ -95,6 +102,7 @@ export interface CityLayer {
   anchors: CityMesh["anchors"];
   /** Raised avenue islands also block the player in the OpenWorldEngine's collision pass. */
   medianSolids: CityMesh["medianSolids"];
+  pedestrianAwnings: CityMesh["pedestrianAwnings"];
   /** Street-lamp pole bases are solid in the same collision pass as buildings and medians. */
   poleSolids: CityMesh["poleSolids"];
   /** Non-collidable scenery is still kept out of later street-name sign placement. */
@@ -105,6 +113,8 @@ export interface CityLayer {
   chunks: number;
   /** Updates distance LOD for small storefront / street-prop batches. */
   update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number): void;
+  disposeBuildingAssets?(): void;
+  disposeMetroAsset?(): void;
   trees: number;
   corridorTrees: number;
   furnitureModels: number;
@@ -134,7 +144,10 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
     crossings:streetCrossingClearance,protectedSolids:propProtection,
   });
   const streetscape = buildCityStreetscape(city, surface, {crossings:streetCrossingClearance,props:generatedProps,protectedSolids:propProtection});
+  const buildingSlots = opts.missionHouses && opts.stageAsset && !opts.meshData
+    ? selectMissionHouseSlots(city.buildings, surface, propProtection) : [];
   const meshData = opts.meshData ?? buildCityMesh(city, {
+    ...(buildingSlots.length ? { buildingAssetLots: new Set(buildingSlots.map(s => s.building.id)) } : {}),
     surface,
     protectedSolidRects: opts.protectedSolidRects,
     streetCrossings:streetCrossingClearance,
@@ -145,6 +158,10 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
+  const metroFallback = mountCityMetroConstruction(root, city.buildings, SOFT_GL);
+  const metroAsset = import.meta.env.DEV && opts.stageAsset
+    ? mountCityMetroQuixel(root, city.buildings, SOFT_GL, metroFallback, opts.stageAsset)
+    : undefined;
   const parkSolids: CityRect[] = [];
   const furniturePlacementBounds: CityRect[] = [];
   let parkLampsMounted = false;
@@ -168,12 +185,42 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const furnitureDraws: Array<{mesh:THREE.InstancedMesh;center:THREE.Vector3;radius:number}> = [];
   const renderedBinBounds: CityRect[] = [];
   type ChunkMaterials = { materials?: THREE.Material | THREE.Material[]; castShadow?: boolean; receiveShadow?: boolean; distantFacade?: boolean };
+  const nativeLots = opts.missionHouses ? opts.nativeMissionLots ?? [] : [];
+  const generatedFallbacks = new Map<string, THREE.Group>();
+  const fallbackGroups = new Map<string, THREE.Group | readonly THREE.Group[]>(
+    nativeLots.map(({ slot, legacy }) => [slot.building.id, legacy]),
+  );
+  const chunkWithMissionFallback = (geometry: THREE.BufferGeometry, parts: Part[], meters: number,
+    materials: ChunkMaterials) => {
+    if (!buildingSlots.length) return addChunked(root, geometry, parts, meters, materials);
+    const ordinary: Part[] = [], perLot = new Map<string, Part[]>();
+    for (const part of parts) {
+      const id = part.buildingAssetFallback;
+      if (!id) { ordinary.push(part); continue; }
+      const list = perLot.get(id) ?? [];
+      list.push(part);
+      perLot.set(id, list);
+    }
+    const chunks = addChunked(root, geometry, ordinary, meters, materials);
+    for (const [id, list] of perLot) {
+      let fallback = generatedFallbacks.get(id);
+      if (!fallback) {
+        fallback = new THREE.Group();
+        fallback.name = `saigon-building-legacy:${id}`;
+        generatedFallbacks.set(id, fallback);
+        fallbackGroups.set(id, fallback);
+        root.add(fallback);
+      }
+      chunks.push(...addChunked(fallback, geometry, list, meters, materials));
+    }
+    return chunks;
+  };
   const addCityChunks = (
     geometry: THREE.BufferGeometry,
     parts: Part[],
     chunkOpts: ChunkMaterials = {},
   ) => {
-    const result = addChunked(root, geometry, parts, chunkMeters, chunkOpts);
+    const result = chunkWithMissionFallback(geometry, parts, chunkMeters, chunkOpts);
     chunks += result.length;
     return result;
   };
@@ -185,7 +232,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
     localChunk?: { meters: number; hysteresis: number },
   ) => {
     const result = localChunk
-      ? addChunked(root, geometry, parts, localChunk.meters, chunkOpts)
+      ? chunkWithMissionFallback(geometry, parts, localChunk.meters, chunkOpts)
       : addCityChunks(geometry, parts, chunkOpts);
     if (localChunk) chunks += result.length;
     const hysteresis = localChunk?.hysteresis ?? 24;
@@ -1215,14 +1262,22 @@ const addChunked = (
   addDistanceChunks(streetCube, streetscape.paint, 235, { materials: streetDetailsMaterial });
   addDistanceChunks(streetCube, streetscape.furniture, 115, { materials: streetDetailsMaterial });
 
+  const rescueHouse = opts.missionHouses && opts.onRescueHouseMounted
+    ? planLongQ9Backfill(surface,[...propProtection,...city.buildings,...furniturePlacementBounds,...meshData.poleSolids]) : undefined;
+  const allHouseSlots = [...buildingSlots, ...nativeLots.map(({slot}) => slot), ...(rescueHouse ? [rescueHouse] : [])];
+  const authoredBuildings = opts.stageAsset && allHouseSlots.length
+    ? mountCityBuildingAssets(root, allHouseSlots, fallbackGroups, opts.stageAsset, undefined, opts.onRescueHouseMounted) : undefined;
   return {
     root,
     surface,
+    disposeBuildingAssets: authoredBuildings?.stop,
+    disposeMetroAsset: metroAsset?.stop,
     streetCrossingClearance,
     furniturePlacementBounds,
     rejectedUtilitySites: meshData.rejectedUtilitySites,
     anchors: meshData.anchors,
     medianSolids: meshData.medianSolids,
+    pedestrianAwnings: meshData.pedestrianAwnings,
     poleSolids: [
       ...meshData.poleSolids,
       ...streetscape.solids,
@@ -1235,6 +1290,8 @@ const addChunked = (
     chunks,
     update(cameraX, cameraZ, nightFactor = 0, wetness = 0) {
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
+      authoredBuildings?.update(cameraX, cameraZ);
+      metroAsset?.update(cameraX, cameraZ);
       riverView?.setNight(nightFactor);
       for (const {mesh,center,radius} of furnitureDraws) {
         const max=(mesh.visible?137:119)+radius;

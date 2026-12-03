@@ -1,0 +1,99 @@
+.chapter-cash-wallet[data-change="gain"] {
+  --cash-rim: #7efba5;
+  --cash-halo: 56 232 123;
+  --cash-feedback: #80ffa9;
+}
+
+.chapter-cash-wallet[data-change="loss"] {
+  --cash-rim: #ff7e77;
+  --cash-halo: 252 84 74;
+  --cash-feedback: #ff9690;
+}
+
+.chapter-cash-amount {
+  display: inline-grid;
+  align-items: center;
+  justify-items: end;
+  white-space: nowrap;
+}
+
+.chapter-cash-width,
+.chapter-cash-number {
+  grid-area: 1 / 1;
+}
+
+.chapter-cash-width {
+  visibility: hidden;
+}
+
+.chapter-cash-number {
+  display: inline-flex;
+  align-items: center;
+}
+
+.chapter-cash-reel {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+}
+
+.chapter-cash-reel-step {
+  display: flex;
+  flex-direction: column;
+  line-height: 1em;
+  animation: chapter-cash-reel-up 48ms ease-out both;
+}
+
+.chapter-cash-reel[data-cash-reel="down"] .chapter-cash-reel-step {
+  animation-name: chapter-cash-reel-down;
+}
+
+@keyframes chapter-cash-reel-up {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+
+@keyframes chapter-cash-reel-down {
+  from { transform: translateY(-50%); }
+  to { transform: translateY(0); }
+}
+
+.chapter-cash-outline {
+  position: absolute;
+  inset: -4px -8px;
+  border: 1px solid var(--cash-rim);
+  border-radius: 7px;
+  box-shadow: 0 0 14px rgb(var(--cash-halo) / 44%), inset 0 0 8px rgb(var(--cash-halo) / 20%);
+  animation: chapter-cash-outline-pulse 950ms ease-out both;
+}
+
+.chapter-cash-delta {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  color: var(--cash-feedback);
+  font-size: 1.1rem;
+  font-weight: 800;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px #151215, 0 0 8px rgb(var(--cash-halo) / 50%);
+  animation: chapter-cash-delta-float 1250ms ease-out both;
+}
+
+@keyframes chapter-cash-outline-pulse {
+  0%, 100% { opacity: 0; }
+  16% { opacity: 1; }
+}
+
+@keyframes chapter-cash-delta-float {
+  0% { transform: translateY(-4px); opacity: 0; }
+  14%, 75% { opacity: 1; }
+  100% { transform: translateY(8px); opacity: 0; }
+}
+
+.chapter-cash-wallet[data-reduced-motion="true"] :is(.chapter-cash-outline, .chapter-cash-delta) {
+  animation: none;
+}
+
+.chapter-cash-wallet[data-reduced-motion="true"] .chapter-cash-outline {
+  box-shadow: none;
+}
