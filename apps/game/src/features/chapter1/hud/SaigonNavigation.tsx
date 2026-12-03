@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, MapPinOff, LocateFixed, MapPin, Minus, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BRAND, CINE } from "../theme";
@@ -9,7 +9,7 @@ import fuelIcon from "./assets/saigon-fuel-pump.webp";
 import "./saigonNavigation.css";
 import { MAP_INK, roofInk } from "./saigonMapPalette";
 import { MINIMAP_LAYERS } from "./saigonMinimapMap";
-import { findSaigonRoute, mapStreetName, mapStreetLabels, NAV_PLACES, type NavPoint, type SaigonRoute } from "./saigonRoutePlanner";
+import { findSaigonRoute, mapStreetName, mapStreetLabels, NAV_PLACES, type NavigationMode, type NavPoint, type SaigonRoute } from "./saigonRoutePlanner";
 
 type PlaceKey=(typeof NAV_PLACES)[number]["key"];
 
@@ -19,7 +19,7 @@ export function useSaigonNavigation(radar: SaigonRadarData | null, enabled: bool
   const [open,setOpen]=controlled??local;
   const [destination,setDestination]=useState<{point:NavPoint;label?:string; labelKey?:PlaceKey}|null>(null);
   const [route,setRoute]=useState<SaigonRoute|null>(null);
-  const source=useRef<{point:NavPoint;edgeCount:number}|null>(null);
+  const source=useRef<{point:NavPoint;graph:NonNullable<SaigonRadarData["map"]>["graph"];edgeCount:number;turnCount:number;mode:NavigationMode}|null>(null);
   useEffect(()=>{
     if(!enabled) setOpen(false);
   },[enabled,setOpen]);
@@ -44,17 +44,19 @@ export function useSaigonNavigation(radar: SaigonRadarData | null, enabled: bool
   },[enabled,open,setOpen]);
   const graph=radar?.map?.graph;
   const position=radar?.position;
+  const mode=radar?.travelMode??"walk";
   useEffect(()=>{
     if(!graph||!position||!destination) return;
-    if(source.current && source.current.edgeCount===graph.edges.size &&
-      Math.hypot(position.x-source.current.point.x,position.z-source.current.point.z)<12) return;
-    source.current={point:position,edgeCount:graph.edges.size};
-    const next=findSaigonRoute(graph,position,destination.point);
+    if(source.current && source.current.graph===graph && source.current.mode===mode &&
+      source.current.edgeCount===graph.edges.size && source.current.turnCount===graph.turns.size &&
+      Math.hypot(position.x-source.current.point.x,position.z-source.current.point.z)<(mode==="walk"?4:12)) return;
+    source.current={point:position,graph,edgeCount:graph.edges.size,turnCount:graph.turns.size,mode};
+    const next=findSaigonRoute(graph,position,destination.point,mode);
     if(next && Math.hypot(position.x-next.destination.x,position.z-next.destination.z)<7) {
       setDestination(null);setRoute(null);source.current=null;return;
     }
     setRoute(next);
-  },[graph,position,destination]);
+  },[graph,position,destination,mode]);
   const select=(point:NavPoint,label?:string,labelKey?:PlaceKey)=>{
     source.current=null;
     setDestination({point,label,labelKey});setRoute(null);
@@ -103,24 +105,36 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
   const [settled,setSettled]=useState(camera);
   const [requestedZoom,setRequestedZoom]=useState(PLAYER_ZOOM);
   const rendered=useRef(camera);
-  useLayoutEffect(()=>{rendered.current=camera;},[camera]);
+  // Both a wheel burst and a pointer gesture publish at most once per RAF.
+  // Keep the input camera current even when React batches the next paint.
+  const paint=useCallback((next:Viewport)=>{
+    rendered.current=next;
+    setCamera(next);
+  },[]);
   const zoomAnchor=useRef<NavPoint>(p);
   const target=useRef(camera);
   const animation=useRef<number|null>(null);
   const lastZoomInput=useRef(0);
+  const wheelFrame=useRef<DOMRect|null>(null);
+  const panFrame=useRef<number|null>(null);
   const [size,setSize]=useState({width:1024,height:700});
-  const drag=useRef<{id:number;x:number;y:number;anchor:NavPoint;scale:number;moved:boolean}|null>(null);
+  const drag=useRef<{id:number;x:number;y:number;anchor:NavPoint;zoom:number;scale:number;moved:boolean}|null>(null);
   const cancelZoom=useCallback(()=>{
     if(animation.current!==null) cancelAnimationFrame(animation.current);
     animation.current=null;
+    wheelFrame.current=null;
   },[]);
-  useEffect(()=>cancelZoom,[cancelZoom]);
+  const cancelPan=useCallback(()=>{
+    if(panFrame.current!==null) cancelAnimationFrame(panFrame.current);
+    panFrame.current=null;
+  },[]);
+  useEffect(()=>()=>{cancelZoom();cancelPan();},[cancelZoom,cancelPan]);
   const setView=useCallback((next:Viewport,animate:boolean)=>{
     target.current=next;
-    setRequestedZoom(1/next.fraction);
     if(!animate||reducedMotion) {
       cancelZoom();
-      setCamera(next);
+      setRequestedZoom(1/next.fraction);
+      paint(next);
       setSettled(next);
       return;
     }
@@ -129,23 +143,25 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     let lastFrame=lastZoomInput.current-8;
     function step(now:number) {
       const goal=target.current;
+      setRequestedZoom(1/goal.fraction);
       if(now-lastZoomInput.current>=150) {
         animation.current=null;
-        setCamera(goal);
+        wheelFrame.current=null;
+        paint(goal);
         setSettled(goal);
         return;
       }
       const from=rendered.current;
       const ease=1-Math.exp(-Math.max(0,now-lastFrame)/30);
       lastFrame=now;
-      setCamera({
+      paint({
         x:from.x+(goal.x-from.x)*ease,z:from.z+(goal.z-from.z)*ease,
         fraction:from.fraction+(goal.fraction-from.fraction)*ease,
       });
       animation.current=requestAnimationFrame(step);
     }
     animation.current=requestAnimationFrame(step);
-  },[cancelZoom,reducedMotion]);
+  },[cancelZoom,paint,reducedMotion]);
   const layers=useMemo(()=>{
     const view=radar.map?.neighborhood(cx,cz,Math.max(width,height)*.55);
     return MINIMAP_LAYERS.flatMap(layer=>{
@@ -165,6 +181,7 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     if(!el || typeof ResizeObserver==="undefined") return;
     const ro=new ResizeObserver(([entry])=>{
       const {width,height}=entry.contentRect;
+      wheelFrame.current=null;
       if(width>0 && height>0) setSize({width,height});
     });
     ro.observe(el);
@@ -181,13 +198,16 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
       if(drag.current?.moved)return;
       const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?size.height:1);
       if(!Number.isFinite(delta)||delta===0)return;
-      const goal=target.current,visible=rendered.current;
+      const goal=target.current;
       const next=clamp(Math.exp(-clamp(delta,-300,300)*.0025)/goal.fraction,1,MAX_ZOOM);
       if(next===1/goal.fraction)return;
-      const matrix=el.getScreenCTM?.();
-      const point=matrix ? new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()) : null;
-      const rx=point ? clamp((point.x-visible.x)/(width*visible.fraction),0,1) : .5;
-      const rz=point ? clamp((point.y-visible.z)/(height*visible.fraction),0,1) : .5;
+      // viewBox always has the world's aspect ratio (SVG default xMidYMid meet).
+      // Read layout only once per burst, not via an SVG matrix on every wheel event.
+      const rect=wheelFrame.current??=el.getBoundingClientRect();
+      const pixelsPerMeter=Math.min(rect.width/width,rect.height/height);
+      const contentW=width*pixelsPerMeter,contentH=height*pixelsPerMeter;
+      const rx=contentW>0 ? clamp((e.clientX-rect.left-(rect.width-contentW)/2)/contentW,0,1) : .5;
+      const rz=contentH>0 ? clamp((e.clientY-rect.top-(rect.height-contentH)/2)/contentH,0,1) : .5;
       const change=goal.fraction-1/next;
       zoomAnchor.current={
         x:goal.x+width*(rx*change+.5/next),
@@ -224,7 +244,7 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
       zoomAnchor.current={x:x0+w/2,z:z0+h/2};
       setView(camera,false);
     }
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,anchor:{x:x0+w/2,z:z0+h/2},scale:mat.a,moved:false};
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,anchor:{x:x0+w/2,z:z0+h/2},zoom,scale:mat.a,moved:false};
     e.currentTarget.setPointerCapture?.(e.pointerId);
   }
   function move(e:PointerEvent<SVGSVGElement>) {
@@ -233,14 +253,24 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     const dx=e.clientX-d.x,dz=e.clientY-d.y;
     if(!d.moved && Math.hypot(dx,dz)<5)return;
     d.moved=true;
-    const next=viewport(frame,width,height,zoom,{x:d.anchor.x-dx/d.scale,z:d.anchor.z-dz/d.scale});
-    zoomAnchor.current={x:next.x+w/2,z:next.z+h/2};
-    setView(next,false);
+    const next=viewport(frame,width,height,d.zoom,{x:d.anchor.x-dx/d.scale,z:d.anchor.z-dz/d.scale});
+    zoomAnchor.current={x:next.x+width*next.fraction/2,z:next.z+height*next.fraction/2};
+    target.current=next;
+    if(panFrame.current===null) panFrame.current=requestAnimationFrame(()=>{
+      panFrame.current=null;
+      paint(target.current);
+    });
   }
   function end(e:PointerEvent<SVGSVGElement>) {
     const d=drag.current;
+    if(!d || d.id!==e.pointerId)return;
     drag.current=null;
-    if(!d || d.id!==e.pointerId || d.moved)return;
+    if(d.moved) {
+      cancelPan();
+      paint(target.current);
+      setSettled(target.current);
+      return;
+    }
     const mat=e.currentTarget.getScreenCTM?.();
     if(!mat)return;
     const {x,y:z}=new DOMPoint(e.clientX,e.clientY).matrixTransform(mat.inverse());
@@ -248,11 +278,19 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     if(pin && Math.hypot(pin.x-x,pin.z-z)<15*scale) { nav.clear();return; }
     nav.select({x,z},mapStreetName(graph,{x,z},18));
   }
+  function cancelDrag(e:PointerEvent<SVGSVGElement>) {
+    if(drag.current?.id!==e.pointerId)return;
+    drag.current=null;
+    cancelPan();
+    paint(target.current);
+    setSettled(target.current);
+  }
+  const zoomFormat=useMemo(()=>new Intl.NumberFormat(i18n.resolvedLanguage,{maximumFractionDigits:1}),[i18n.resolvedLanguage]);
   return <section role="dialog" aria-modal="true" aria-label={t("map.title")} className="saigon-map" style={theme}
     onMouseDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
     <svg ref={mapRef} aria-label={t("map.canvas")}
       viewBox={[x0,z0,w,h].join(" ")} className="saigon-map__canvas"
-      onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={()=>{drag.current=null;}}>
+      onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={cancelDrag}>
       <MapArtwork layers={layers} />
       {routePoints && <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
         {[{color:BRAND.graphite,width:5.5},{color:BRAND.lavender,width:3.5}].map(({color,width})=>
@@ -306,7 +344,7 @@ export function SaigonNavigation({radar,nav}:{radar:SaigonRadarData;nav:ReturnTy
     </div>
     <div className="saigon-map__zoom">
       <Plus size={14} aria-hidden="true"/>
-      <input type="range" aria-label={t("map.zoom")} aria-valuetext={t("map.zoomValue",{value:new Intl.NumberFormat(i18n.resolvedLanguage,{maximumFractionDigits:1}).format(requestedZoom)})}
+      <input type="range" aria-label={t("map.zoom")} aria-valuetext={t("map.zoomValue",{value:zoomFormat.format(requestedZoom)})}
         min={1} max={MAX_ZOOM} step={.1} value={requestedZoom} onChange={e=>setView(viewport(frame,width,height,Number(e.currentTarget.value),zoomAnchor.current),true)} />
       <Minus size={14} aria-hidden="true"/>
     </div>

@@ -3,6 +3,7 @@ import { PETROLIMEX_LOT } from "../../citymap/cityAuthoredSiteBounds";
 import type { RoadEdge } from "../../testbus/openworld/traffic/types";
 
 export type NavPoint = { x: number; z: number };
+export type NavigationMode = "walk" | "vehicle";
 export type NavGraph = Pick<SaigonRoadGraph, "edges" | "turns">;
 export type SaigonRoute = { points: NavPoint[]; meters: number; destination: NavPoint };
 type Snap = { edge: RoadEdge; t: number; p: NavPoint; gap: number };
@@ -61,9 +62,10 @@ class Queue {
 }
 
 /** Follow the live traffic graph and its legal turns. Never draw a straight shortcut across blocks. */
-export function findSaigonRoute(graph: NavGraph,start: NavPoint,goal: NavPoint): SaigonRoute | null {
+export function findSaigonRoute(graph: NavGraph,start: NavPoint,goal: NavPoint,mode: NavigationMode = "vehicle"): SaigonRoute | null {
   const starts=nearest(graph,start,65), goals=nearest(graph,goal,42);
   if(!starts.length||!goals.length) return null;
+  if(mode==="walk") return findWalkingRoute(graph,starts,goals);
   const targets=new Map(goals.map(s=>[s.edge.id,s]));
   const costs=new Map<string,number>(), prev=new Map<string,{from:string;turn:string}>();
   const seed=new Map<string,Snap>();
@@ -117,6 +119,96 @@ export function findSaigonRoute(graph: NavGraph,start: NavPoint,goal: NavPoint):
     points.push(i===ordered.length-1?best!.last.p:graph.edges.get(turn.toEdgeId)!.end);
   });
   return {points,meters:points.slice(1).reduce((sum,p,i)=>sum+distance(p,points[i]),0),destination:best.last.p};
+}
+
+type WalkLink = { to:string; cost:number; points:readonly NavPoint[]; reverse?:boolean };
+type WalkNetwork = { edgeCount:number; turnCount:number; links:Map<string,WalkLink[]> };
+const walkingNetworks=new WeakMap<NavGraph,WalkNetwork>();
+const endpoint=(edge:RoadEdge,end:boolean)=>`${edge.id}:${end?"end":"start"}`;
+
+function walkingLinks(graph:NavGraph) {
+  const cached=walkingNetworks.get(graph);
+  if(cached && cached.edgeCount===graph.edges.size && cached.turnCount===graph.turns.size) return cached.links;
+  const links=new Map<string,WalkLink[]>();
+  const add=(from:string,link:WalkLink)=>{
+    const adjacent=links.get(from);
+    if(adjacent) adjacent.push(link);
+    else links.set(from,[link]);
+  };
+  const connect=(a:string,b:string,cost:number,points:readonly NavPoint[])=>{
+    add(a,{to:b,cost,points});
+    add(b,{to:a,cost,points,reverse:true});
+  };
+  for(const edge of graph.edges.values()) {
+    if(edge.length>0) connect(endpoint(edge,false),endpoint(edge,true),edge.length,[edge.start,edge.end]);
+  }
+  for(const turn of graph.turns.values()) {
+    const from=graph.edges.get(turn.fromEdgeId),to=graph.edges.get(turn.toEdgeId);
+    if(from&&to&&from.length>0&&to.length>0) connect(endpoint(from,true),endpoint(to,false),turn.length,turn.lut);
+  }
+  walkingNetworks.set(graph,{edgeCount:graph.edges.size,turnCount:graph.turns.size,links});
+  return links;
+}
+
+/** Walk both ways on the same connected road surface, without changing simulation turns/lanes. */
+function findWalkingRoute(graph:NavGraph,starts:Snap[],goals:Snap[]):SaigonRoute|null {
+  const queue=new Queue(),costs=new Map<string,number>();
+  const links=walkingLinks(graph);
+  const parent=new Map<string,{from:string;link:WalkLink}>();
+  const seeds=new Map<string,Snap>();
+  const targets=new Map<string,{goal:Snap;cost:number}>();
+  let bestCost=Infinity,bestEnd:string|undefined,bestGoal:Snap|undefined,bestDirect:Snap|undefined;
+  const push=(id:string,cost:number)=>{
+    if(cost>=(costs.get(id)??Infinity)) return false;
+    costs.set(id,cost);
+    queue.add(id,cost);
+    return true;
+  };
+  for(const start of starts) {
+    for(const goal of goals) {
+      if(goal.edge.id!==start.edge.id)continue;
+      const cost=start.gap+goal.gap+Math.abs(goal.t-start.t)*start.edge.length;
+      if(cost<bestCost){bestCost=cost;bestGoal=goal;bestDirect=start;}
+    }
+    for(const end of [false,true]) {
+      const id=endpoint(start.edge,end);
+      const cost=start.gap+(end?1-start.t:start.t)*start.edge.length;
+      if(push(id,cost)) seeds.set(id,start);
+    }
+  }
+  for(const goal of goals) {
+    for(const end of [false,true]) targets.set(endpoint(goal.edge,end),{
+      goal,cost:goal.gap+(end?1-goal.t:goal.t)*goal.edge.length,
+    });
+  }
+  for(let q=queue.pop();q&&q.cost<bestCost;q=queue.pop()) {
+    if(q.cost!==costs.get(q.id))continue;
+    const target=targets.get(q.id);
+    if(target && q.cost+target.cost<bestCost) {
+      bestCost=q.cost+target.cost;bestEnd=q.id;bestGoal=target.goal;bestDirect=undefined;
+    }
+    for(const link of links.get(q.id)??[]) {
+      if(push(link.to,q.cost+link.cost)) parent.set(link.to,{from:q.id,link});
+    }
+  }
+  if(!bestGoal)return null;
+  let points:NavPoint[];
+  if(bestDirect) points=[bestDirect.p,bestGoal.p];
+  else {
+    if(!bestEnd)return null;
+    const route:WalkLink[]=[];
+    let id=bestEnd;
+    for(let arc=parent.get(id);arc;arc=parent.get(id)) {route.push(arc.link);id=arc.from;}
+    const start=seeds.get(id);
+    if(!start)return null;
+    const startAt=id===endpoint(start.edge,true)?start.edge.end:start.edge.start;
+    const endAt=bestEnd===endpoint(bestGoal.edge,true)?bestGoal.edge.end:bestGoal.edge.start;
+    points=[start.p,startAt];
+    for(const link of route.reverse()) points.push(...(link.reverse?[...link.points].reverse():link.points));
+    points.push(endAt,bestGoal.p);
+  }
+  const distinct=points.filter((p,i)=>i===0||distance(p,points[i-1])>1e-6);
+  return {points:distinct,meters:distinct.slice(1).reduce((sum,p,i)=>sum+distance(p,distinct[i]),0),destination:bestGoal.p};
 }
 
 function streetName(edge:RoadEdge):string | undefined {

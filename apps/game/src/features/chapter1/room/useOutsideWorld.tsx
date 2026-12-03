@@ -157,6 +157,7 @@ export function useOutsideWorld(
               ? {
                   position: { x: snap.position.x, z: snap.position.z },
                   headingDeg: snap.headingDeg,
+                  travelMode: snap.onBus ? "vehicle" : "walk",
                   busPosition: snap.busPosition,
                   npcBlips: snap.npcBlips,
                   map,
