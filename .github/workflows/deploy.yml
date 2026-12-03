@@ -26,7 +26,9 @@ jobs:
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm --filter @scammaze/landing build
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/
+          # GitHub Pages serves the custom domain from the origin root.
+          VITE_BASE: /
+          VITE_GAME_URL: https://play.scammaze.fun/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: apps/landing/dist

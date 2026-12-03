@@ -2,18 +2,18 @@
 
 > **Last reviewed:** 3 Dec 2026 · Status labels as defined in [OVERVIEW.md](OVERVIEW.md#1-status-legend).
 >
-> The game client is deployed on Cloudflare Workers Static Assets (section 1). The Vercel,
-> AWS API, S3/CloudFront and custom-domain plans remain unprovisioned. No AWS resources exist
-> for SCAMMAZE. **No custom domain has been purchased.** Follow
-> [AGENTS.md](../../AGENTS.md) before provisioning additional services or buying a domain.
+> The game client is deployed on Cloudflare Workers Static Assets (section 1), and the owner has
+> connected `scammaze.fun` through Cloudflare. GitHub Pages custom-domain DNS verification and
+> TLS issuance were still in progress in the owner's 3 Dec 2026 screenshot. No AWS resources exist
+> for SCAMMAZE.
 
 ## 1. Current deployment (`IMPLEMENTED`)
 
 | Component | URL / endpoint | How it is deployed | Status |
 |---|---|---|---|
-| Landing page | <https://teehihi.github.io/scam-maze/> | GitHub Actions `.github/workflows/deploy.yml` on every push to `main`; build target `apps/landing/dist` with `VITE_BASE=/scam-maze/` | `IMPLEMENTED` |
+| Landing page | <https://scammaze.fun/> (custom domain; DNS/TLS setup pending) | GitHub Actions `.github/workflows/deploy.yml` on every push to `main`; build target `apps/landing/dist` with `VITE_BASE=/` and `VITE_GAME_URL=https://play.scammaze.fun/` | `IMPLEMENTED` (workflow); custom-domain verification `PENDING` |
 | Pull request builds | Artifact `landing-dist` on each CI run | `.github/workflows/ci.yml` validates workspace `pnpm typecheck` and `pnpm build` | `IMPLEMENTED` |
-| Game client (`apps/game`) | <https://scammaze-game.tee21052005.workers.dev/> | `pnpm build:game`, then `cf deploy ./dist` from `apps/game` | `IMPLEMENTED` |
+| Game client (`apps/game`) | <https://play.scammaze.fun/>; fallback <https://scammaze-game.tee21052005.workers.dev/> | `pnpm build:game`, then `cf deploy ./dist` from `apps/game`; custom domain attached to Production Worker | `IMPLEMENTED` |
 | Backend API | `TBD` | — | `PLANNED` |
 | AWS static asset origin (S3/CloudFront) | `TBD` | — | `PLANNED` |
 
@@ -23,7 +23,7 @@
 |---|---|---|---|
 | Local development | `http://localhost:5173` (`pnpm dev:landing`) | `http://localhost:5174` (`pnpm dev:game`) | `IMPLEMENTED` |
 | Pull request preview | CI artifact for landing | Not configured | Landing build artifact `IMPLEMENTED`; game preview `PLANNED` |
-| Production | GitHub Pages URL above | <https://scammaze-game.tee21052005.workers.dev/> | `IMPLEMENTED` |
+| Production | <https://scammaze.fun/> (GitHub Pages custom domain; DNS/TLS verification pending) | <https://play.scammaze.fun/> | Landing deployment workflow and Worker custom domain are configured; GitHub Pages HTTPS remains `PENDING` |
 
 The game is a static-assets-only Worker deployed manually from the local build. Git-based
 automatic deployment is not configured. The current production Worker serves the game from `/`;
@@ -33,10 +33,10 @@ players use **New Game** or **Continue** in the game menu.
 
 | Variable | Used by | Purpose | Status |
 |---|---|---|---|
-| `VITE_BASE` | `apps/landing/vite.config.ts` | Base path; `/scam-maze/` on GitHub Pages, `/` elsewhere (default) | `IMPLEMENTED` |
-| `VITE_GAME_URL` | Landing page (`apps/landing/src/config/site.ts`) | Link target for "Enter the game"; empty shows coming-soon dialog | `IMPLEMENTED` |
+| `VITE_BASE` | `apps/landing/vite.config.ts` | Asset base path; `/` for the production custom domain, `/scam-maze/` for project-path CI artifacts (default `/`) | `IMPLEMENTED` |
+| `VITE_GAME_URL` | Landing page (`apps/landing/src/config/site.ts`) | Link target for "Enter the game"; production workflow sets `https://play.scammaze.fun/`, local unset shows coming-soon dialog | `IMPLEMENTED` |
 | `VITE_LANDING_URL` | Game app (`apps/game/src/features/menu/MainMenuOverlay.tsx`) | Link back to marketing & documentation hub (`http://localhost:5173` in dev) | `IMPLEMENTED` |
-| `VITE_API_BASE_URL` | Game client | Backend base URL (AWS-provided URL until custom domain exists) | `PROPOSED` |
+| `VITE_API_BASE_URL` | Game client | Backend URL (unset until the planned API has been deployed) | `PROPOSED` |
 | `VITE_ASSET_BASE_URL` | Game client | CloudFront base URL for heavy assets | `PROPOSED` |
 
 ## 3. Vercel frontend option (not currently used)
@@ -48,8 +48,10 @@ The repository is structured as a pnpm monorepo ready for independent Vercel pro
 | **SCAMMAZE Landing** | `apps/landing` | `pnpm build` | `dist` | SPA rewrite configured in `apps/landing/vercel.json` |
 | **SCAMMAZE Game** | `apps/game` | `pnpm build` | `dist` | SPA rewrite configured in `apps/game/vercel.json` |
 
-Both projects can link to the same GitHub repository without interfering with each other's build outputs or deployment cycles. Neither application depends on the other's build output. Serving happens from `/` on each respective domain/hostname.
-  can stay unset.
+Both projects can link to the same GitHub repository without interfering with each other's build
+outputs or deployment cycles. Neither application depends on the other's build output. Serving
+happens from `/` on each respective domain/hostname. The game URL can stay unset for a local
+landing build; the production GitHub Pages workflow supplies the configured Worker URL.
 - **Preview deployments** for every pull request; production deploys from `main` only.
 - **Environment variables** are set per environment (Preview / Production) in the Vercel project,
   never in the repository.
@@ -132,39 +134,35 @@ infrastructure code should be applied without owner approval.**
 - Until the game client exists and assets outgrow the frontend build, assets stay in the
   frontend build and S3/CloudFront are not needed.
 
-## 6. Domain and DNS — not purchased
+## 6. Domain and DNS — owner configured; verification in progress
 
-> **SCAMMAZE does not own a custom domain.** No domain has been selected, purchased or
-> configured. Names such as `scammaze.com`, `play.scammaze.com` and `api.scammaze.com` are
-> **illustrative examples only**. They are not registered, not configured and not operational.
+The owner purchased `scammaze.fun` through Nhân Hòa and delegated its nameservers to Cloudflare.
+The Cloudflare zone is active. The `play.scammaze.fun` hostname is attached to the Production game
+Worker. GitHub Pages has `scammaze.fun` set as its custom domain, but its DNS check and TLS
+certificate were still provisioning in the owner's 3 Dec 2026 screenshot. Do not describe HTTPS
+for the landing page as verified until GitHub Pages reports the certificate ready and HTTPS loads.
 
-### 6.1 Proposed hostname pattern (examples only)
+### 6.1 Current and proposed hostnames
 
-| Component | Proposed hostname | Status |
+| Component | Hostname | Status |
 |---|---|---|
-| Landing page | `TBD` (for example `<selected-domain>`, possibly `scammaze.com` if available) | Not purchased |
-| Game client | `play.<selected-domain>` | Not configured |
-| Backend API | `api.<selected-domain>` | Not configured |
-| Static assets | `assets.<selected-domain>` or the CloudFront default domain | Not configured |
+| Landing page | `scammaze.fun` | Configured in GitHub Pages; DNS/TLS verification `PENDING` |
+| Game client | `play.scammaze.fun` | Configured on Cloudflare Worker Production |
+| Backend API | `TBD` | Not configured; backend is `PLANNED` |
+| Static assets | Cloudflare Worker static assets | Included in game deployment; separate hostname not configured |
 
-Until a domain exists, use GitHub Pages for the landing page, the Cloudflare `workers.dev` URL
-for the game, the AWS-provided endpoint for the API, and `localhost` in development, all through
-environment variables.
+Use GitHub Pages for the landing page, the Cloudflare Worker custom domain for the game, and
+`localhost` in development. Keep API URLs configurable until a backend endpoint exists.
 
-### 6.2 How a domain would be connected later (high level, after purchase)
+### 6.2 Remaining setup
 
-1. **Choose a DNS host:** the registrar's DNS, a separate DNS provider, or a Route 53 hosted zone
-   (monthly charge per hosted zone; check pricing).
-2. **Frontend on Vercel:** add the domain in the Vercel project; Vercel shows the DNS records to
-   create; it issues the TLS certificate.
-3. **API on API Gateway HTTP API:** create a public certificate in AWS Certificate Manager in
-   `ap-southeast-1`, create a custom domain name for the API, map the stage, and point the
-   `api.` record at the API Gateway domain.
-4. **Assets on CloudFront:** CloudFront requires the certificate in `us-east-1`; add the
-   alternate domain name and point the record at the distribution.
-5. Update `VITE_API_BASE_URL`, `VITE_ASSET_BASE_URL`, `VITE_GAME_URL` and `ALLOWED_ORIGINS`.
+1. Wait for GitHub Pages to finish DNS verification and TLS certificate provisioning.
+2. Enable **Enforce HTTPS** in GitHub Pages once it becomes available, then confirm the landing
+   page loads its assets over HTTPS.
+3. Update `VITE_API_BASE_URL`, `VITE_ASSET_BASE_URL` and `ALLOWED_ORIGINS` if a backend is
+   provisioned later.
 
-Domain selection and costs: [Cost estimation, section 9](../finops/COST_ESTIMATION.md#9-domain-and-dns--optional--not-yet-purchased).
+Domain purchase and known cost details: [Cost estimation, section 9](../finops/COST_ESTIMATION.md#9-domain-and-dns).
 
 ## 7. Deployment safety checklist (before any AWS deployment)
 
