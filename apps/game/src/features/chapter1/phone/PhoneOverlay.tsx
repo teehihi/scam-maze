@@ -383,7 +383,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
           onOpenApp={setRoute}
           showVoicemail={!device || records.voicemail !== null || records.summaries.length > 0}
           showBrowser={device !== undefined && mobile !== undefined}
-          showCartBank={cartBankAvailable}
+          showCartBank={cartBankAvailable && !device}
           extraApps={
             device
               ? deviceAppEntries(device.view, "phone", tx).map((entry) => ({
@@ -394,7 +394,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
                 }))
               : []
           }
-          onOpenExtra={(id) => setRoute(`device:${id}`)}
+          onOpenExtra={(id) => setRoute(id === "bank" && cartBankAvailable ? "cart-bank" : `device:${id}`)}
           time={time}
           weekday={weekday}
           onClose={onClose}

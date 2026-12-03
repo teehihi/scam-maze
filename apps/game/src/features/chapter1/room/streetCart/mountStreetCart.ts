@@ -1,8 +1,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { CURB_HEIGHT } from "../../../testbus/openworld/simulation/boarding";
-import { asset, disposeScene } from "../../../testbus/openworld/simulation/scene-kit";
+import { disposeScene } from "../../../testbus/openworld/simulation/scene-kit";
 import type { OpenWorldEngine } from "../../../testbus/openworld/world/OpenWorldEngine";
 import { CART_BODY, CART_SIGN, CART_SITE, CART_VENDOR, CART_SCALE } from "./cartInteraction";
 
@@ -30,7 +29,8 @@ export function mountStreetCart(world: OpenWorldEngine) {
   root.visible = false;
   world.outdoorRoot.add(root);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const cartName = "coffee-cart.glb";
+  const loadBundledCart = () => loader.loadAsync(BASE + "coffee-cart-c2g.glb")
+    .catch(() => loader.loadAsync(BASE + "coffee-cart.glb"));
   let started = false, ready = false, disposed = false;
   const releaseColliders: Array<() => void> = [];
   let vendorRoot: T.Object3D | undefined;
@@ -47,21 +47,18 @@ export function mountStreetCart(world: OpenWorldEngine) {
   const load = async () => {
     const hasLocalAsset = import.meta.env.DEV && new URLSearchParams(location.search).get("cartAsset") === "local";
     const cartAsset = hasLocalAsset
-      ? loader.loadAsync("/assets/saigon/residences/coffee-cart.local.glb").catch(() => loader.loadAsync(BASE + cartName))
-      : loader.loadAsync(BASE + cartName);
-    const textures = new T.TextureLoader();
+      ? loader.loadAsync("/assets/saigon/residences/coffee-cart.local.glb").catch(loadBundledCart)
+      : loadBundledCart();
     const bundle = await Promise.allSettled([
       cartAsset,
-      textures.loadAsync(BASE + "coffee-cart-qr-demo.png"),
+      new T.TextureLoader().loadAsync(BASE + "coffee-cart-qr-demo.png"),
       loader.loadAsync(BASE + "coffee-cart-vendor.glb"),
-      textures.loadAsync(asset("drive-look/brick-map.webp")),
     ] as const);
-    const [cart, sign, vendor, pavers] = bundle;
+    const [cart, sign, vendor] = bundle;
     if (disposed || cart.status !== "fulfilled" || sign.status !== "fulfilled" || vendor.status !== "fulfilled") {
       if (cart.status === "fulfilled") disposeScene(cart.value.scene);
       if (sign.status === "fulfilled") sign.value.dispose();
       if (vendor.status === "fulfilled") disposeScene(vendor.value.scene);
-      if (pavers.status === "fulfilled") pavers.value.dispose();
       return;
     }
     cart.value.scene.position.set(CART_SITE.x, CART_SITE.y, CART_SITE.z);
@@ -88,23 +85,6 @@ export function mountStreetCart(world: OpenWorldEngine) {
     root.traverse((node) => {
       if (node instanceof T.Mesh && node !== sticker) { node.castShadow = true; node.receiveShadow = true; }
     });
-    if (pavers.status === "fulfilled") {
-      const map = pavers.value;
-      map.colorSpace = T.SRGBColorSpace;
-      map.anisotropy = sign.value.anisotropy;
-      map.wrapS = map.wrapT = T.RepeatWrapping;
-      // Match the adjoining sidewalk: one repeat every two world metres.
-      map.repeat.set(2.55 / 2, 3.4 / 2);
-      const paving = new T.Mesh(new T.PlaneGeometry(2.55, 3.4), new T.MeshStandardMaterial({
-        map, color: 0xd87870, roughness: .93,
-      }));
-      paving.name = "chapter-coffee-cart-red-pavers";
-      paving.rotation.x = -Math.PI / 2;
-      // Cover only the cart bay; leave the existing curb, walking surface and colliders intact.
-      paving.position.set(CART_SITE.x + .13, CURB_HEIGHT + .005, CART_SITE.z);
-      paving.receiveShadow = true;
-      root.add(paving);
-    }
     root.visible = true; // shader preparation traverses visible children only
     world.prepareStreetFixture(root);
     root.visible = false;

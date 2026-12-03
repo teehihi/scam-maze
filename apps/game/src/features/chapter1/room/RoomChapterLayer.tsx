@@ -1615,7 +1615,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
             onClose={closePhone}
             callSettings={{ soundEnabled: settings.soundEnabled && settings.voiceVolume > 0,
               subtitlesEnabled: settings.subtitlesEnabled, englishVoiceFallback: settings.englishVoiceFallback, paused: clockPaused }}
-            held={phoneCarried ? { screenSink: callSink, mode: modelAllowed && !cartBank ? "model" : "fallback", besideLaptop: laptopOpen } : undefined}
+            held={phoneCarried ? { screenSink: callSink, mode: modelAllowed ? "model" : "fallback", besideLaptop: laptopOpen } : undefined}
             incomingCall={incomingRinging && incomingCaller ? { caller: incomingCaller, onAccept: incoming.answer, onDecline: declineIncoming } : undefined}
           />
           </div>
@@ -2015,7 +2015,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
 
         <div ref={overlayLayerRef} onMouseDown={stopMouseDown}>
           <RoomPhoneModelLayer
-            active={callOpen || (phoneUp && !cartBank && !cartScannerActive)}
+            active={callOpen || (phoneUp && !cartScannerActive)}
             placement={callOpen ? "call" : "held"}
             besideLaptop={laptopOpen && !callOpen}
             modelAllowed={modelAllowed}

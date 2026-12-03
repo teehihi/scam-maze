@@ -11,6 +11,10 @@ import { RoomStoryBridge } from "../roomStoryBridge";
 import { fakeCommands } from "../testHarness";
 import { createCartInteraction } from "./cartInteraction";
 
+vi.mock("../RoomPhoneModelLayer", () => ({
+  detectPhoneModelSupport: () => true,
+  RoomPhoneModelLayer: ({ active }: { active: boolean }) => <div data-testid="room-phone-model-layer" data-active={String(active)} />,
+}));
 vi.mock("../../../../game/narrative/activeScenario", async (importOriginal) => importOriginal());
 vi.mock("../../../../i18n/narrative/lastSubmission.vi", async (importOriginal) => importOriginal());
 
@@ -27,7 +31,7 @@ it("lets a street Continue use P and saves the actual phone and cash debits", ()
   function Layer() {
     const [scanned, setScanned] = useState(false);
     const [scannerActive, setScannerActive] = useState(false);
-    return <RoomChapterLayer bridge={bridge} outdoors settings={DEFAULT_SETTINGS} clockPaused modelAllowed={false}
+    return <RoomChapterLayer bridge={bridge} outdoors settings={DEFAULT_SETTINGS} clockPaused modelAllowed
       session={{ chapterId: "chapter-1", chapterNumber: 1, sceneId: "apartment", origin: "saved-game", restored: { state: started, pose: null } }}
       saveSource={{ read: () => ({ status: "none" }), write: save, clear: () => true }}
       onStoreReady={(store) => { readCash = () => store.getState().resources.cash; }}
@@ -45,9 +49,14 @@ it("lets a street Continue use P and saves the actual phone and cash debits", ()
   fireEvent.keyDown(window, { code: "KeyP", key: "p" });
   const unlock = screen.queryByTestId("phone-unlock");
   if (unlock) fireEvent.click(unlock);
-  fireEvent.click(screen.getByRole("button", { name: /bank qr/i }));
+  expect(screen.getAllByRole("button", { name: "Bank" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /bank qr/i })).toBeNull();
+  expect(screen.getByTestId("held-phone").dataset.heldMode).toBe("model");
+  expect(screen.getByTestId("room-phone-model-layer").dataset.active).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Bank" }));
   scene.scan = false;
   fireEvent.click(screen.getByRole("button", { name: /scan qr/i }));
+  expect(screen.getByTestId("room-phone-model-layer").dataset.active).toBe("false");
   expect(bridge.overlayOpen()).toBe(true);
   fireEvent.keyDown(window, { code: "KeyP", key: "p", repeat: true });
   expect(bridge.overlayOpen()).toBe(true);
@@ -56,7 +65,11 @@ it("lets a street Continue use P and saves the actual phone and cash debits", ()
   fireEvent.keyDown(window, { code: "KeyP", key: "p" });
   const unlockAgain = screen.queryByTestId("phone-unlock");
   if (unlockAgain) fireEvent.click(unlockAgain);
-  fireEvent.click(screen.getByRole("button", { name: /bank qr/i }));
+  expect(screen.getAllByRole("button", { name: "Bank" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /bank qr/i })).toBeNull();
+  expect(screen.getByTestId("held-phone").dataset.heldMode).toBe("model");
+  expect(screen.getByTestId("room-phone-model-layer").dataset.active).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Bank" }));
   scene.scan = true;
   fireEvent.click(screen.getByRole("button", { name: /scan qr/i }));
   expect(screen.getByText("LE QUOC KHANH")).toBeTruthy();

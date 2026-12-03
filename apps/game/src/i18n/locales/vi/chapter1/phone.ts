@@ -10,7 +10,7 @@ const phone: LocaleShape<typeof en> = {
       decide: "Quyết định",
     },
     cartBank: {
-      title: "Ngân hàng QR",
+      title: "Thanh toán QR",
       simulated: "Giao dịch trong game",
       homeEyebrow: "Ngân hàng số",
       homeTitle: "Chào Alex",

@@ -29,7 +29,7 @@ function phone(cartBank?: CartBankContext, onClose = vi.fn()) {
 }
 const button = (name: string) => screen.getByRole("button", { name });
 const heading = (name: string) => screen.getByRole("heading", { name });
-const openBank = () => fireEvent.click(button("Bank QR"));
+const openBank = () => fireEvent.click(button("Bank"));
 
 describe("the fictional cart bank inside the in-game phone", () => {
   it("launches only the game scanner; shows the recipient only after the world reports a scan", () => {
@@ -103,7 +103,7 @@ describe("the fictional cart bank inside the in-game phone", () => {
   it("uses Vietnamese copy and local currency formatting", () => {
     applyLocale("vi");
     render(phone({ scanned: true, paid: false, price: 15_000, onOpenScanner: vi.fn(), onTransfer: vi.fn() }));
-    fireEvent.click(button("Ngân hàng QR"));
+    fireEvent.click(button("Ngân hàng"));
     expect(screen.getByText(/15\.000/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cất điện thoại" })).toBeNull();
     fireEvent.click(button("Xác nhận chuyển tiền"));
@@ -116,11 +116,11 @@ describe("the fictional cart bank inside the in-game phone", () => {
     openBank();
     expect(heading("Transfer complete")).toBeTruthy();
     rerender(phone());
-    expect(screen.queryByRole("button", { name: "Bank QR" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bank" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Transfer complete" })).toBeNull();
     expect(within(screen.getByRole("dialog", { name: "Phone" })).getByRole("button", { name: "Calls" })).toBeTruthy();
     rerender(phone(context));
-    expect(button("Bank QR")).toBeTruthy();
+    expect(button("Bank")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Transfer complete" })).toBeNull();
   });
 });

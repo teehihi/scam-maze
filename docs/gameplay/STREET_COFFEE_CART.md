@@ -8,7 +8,7 @@ not a menu route, a quiz card, or a change to the bus or main story.
 
 1. The vendor calls to Alex once as he passes on the sidewalk. Turn toward the
    counter and press **E** to order iced condensed-milk coffee.
-   Open the carried phone with **P**, choose **Bank QR**, then **Scan QR**.
+   Open the carried phone with **P**, choose **Bank**, then **Scan QR** at the cart.
    The camera frame uses the actual street view. Walk with **WASD**, and drag or
    use the arrows to aim. Hold the printed plaque near the center to scan;
    **Esc** closes only the camera; **P** stows the whole phone. There is no permission prompt or real camera.
@@ -35,25 +35,20 @@ any actual contribution feature is separate.
 
 ## Assets and local art preview
 
-- Original runtime cart: `apps/game/public/assets/saigon/encounters/coffee-cart.glb`,
-  251,008 bytes, 6,005 triangles, prepared from the Blender source script
-  `apps/game/scripts/assets/generate-original-coffee-cart.py`. The cart stands
-  at native world x=3.75, z=-135.25, on a small red-tinted patch of the same
-  square tile used by the surrounding sidewalk. Both cart variants scale
-  uniformly to 73% (about 2.2 m tall) in the scene. The loading gate starts asset fetching within
-  64 metres of the encounter after the player steps outdoors.
+- Main runtime cart: `apps/game/public/assets/saigon/encounters/coffee-cart-c2g.glb`,
+  the project owner's supplied Coffee Food Cart by AssetFactory, optimized for runtime.
+  The project owner confirmed permission for public distribution of this runtime asset.
+  The original SCAMMAZE model `coffee-cart.glb` remains a fallback if the main file
+  fails to load. Both are scaled to about 2.2 m tall at x=3.75, z=-135.25,
+  on the unmodified sidewalk. Assets start loading within 64 metres outdoors.
 - The visible placard and in-game scan results are scripted demo labels; the PNG’s encoded payload is
   `SCAMMAZE DEMO - KHONG CHUYEN TIEN` (not a URI or a banking payload).
   To check the rendered sign with an external scanner, stand about a metre
   in front of the cart and face the sign straight on. Use a reader that
   displays plain-text QR results; this code does not open a payment app.
-- A private development override can use the owner's supplied Coffee Food Cart
-  by AssetFactory (Sketchfab Standard, asset ID
-  `3aaa668d22eb4014b1321dc23b96975b`). Place a copy of the prepared GLB at
-  `apps/game/.private-assets/coffee-cart.local.glb`; run `pnpm dev:game` and
-  open the localhost game with `?cartAsset=local`. This local-only serving path
-  is not included in production builds. Without it, the original runtime cart
-  is used automatically.
+- The localhost-only override at `apps/game/.private-assets/coffee-cart.local.glb`
+  with `?cartAsset=local` remains available when testing a different model.
+  The normal build does not require this file or URL parameter.
 - The vendor is the character extracted from Franky Monyatsi’s CC BY 4.0
   source; it is a static pose pending a rig. See [credits](../../apps/game/public/assets/saigon/encounters/COFFEE_CART_CREDITS.md).
 - No drink inventory/handheld cup or audio recordings are added in this slice.

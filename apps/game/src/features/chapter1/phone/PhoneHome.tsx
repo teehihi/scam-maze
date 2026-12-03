@@ -118,7 +118,7 @@ export const PhoneHome: React.FC<PhoneHomeProps> = ({
     ? [{ key: "browser", app: "browser", label: t("phone.home.browser"), badge: 0, badgeText: "", testId: "phone-app-browser", onOpen: () => onOpenApp("browser") }]
     : [];
   const cartSlot: Slot[] = showCartBank
-    ? [{ key: "cart-bank", app: "cart-bank", label: t("phone.cartBank.title"), badge: 0, badgeText: "", testId: "phone-app-cart-bank", onOpen: () => onOpenApp("cart-bank") }]
+    ? [{ key: "bank", app: "bank", label: t("device.apps.bank"), badge: 0, badgeText: "", testId: "phone-app-bank", onOpen: () => onOpenApp("cart-bank") }]
     : [];
   const grid = [...cartSlot, ...extras.filter((slot) => slot !== mail), ...browserSlot];
 

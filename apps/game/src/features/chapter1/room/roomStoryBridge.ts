@@ -3,7 +3,6 @@
 // The engine calls the port methods; the layer attaches handlers while it is mounted. Before
 // `attach` and after `detach` every method returns a neutral default.
 // See .kiro/specs/chapter-01-double-deception/design.md, "RoomStoryBridge".
-import type { CartHost } from "./streetCart/cartInteraction";
 import type { RoomPropId, RoomStoryCommands, RoomStoryPort } from "../../roomv2/game/outside";
 
 /**
@@ -39,6 +38,12 @@ interface RoomDogEncounterHost {
   settle(outcome: "escaped" | "bitten", amount: number): number | null;
 }
 
+/** Coffee-cart wallet port, independent of the street implementation. */
+interface RoomCartHost {
+  payment(): "unpaid" | "cash-owed" | "settled" | null;
+  pay(method: "cash" | "transfer"): boolean;
+}
+
 /**
  * What the layer provides while it is mounted. Every member is optional; a missing member uses the
  * same default as "not attached".
@@ -67,7 +72,7 @@ export interface RoomStoryHandlers extends Partial<RoomStoryPort> {
   superCubChoose?(choice: "walk" | "pay-extra"): boolean;
   superCubCancel?(): void;
   dogEncounter?: RoomDogEncounterHost;
-  streetCart?: CartHost;
+  streetCart?: RoomCartHost;
   cartPhoneStopsWalking?(): boolean;
   /** A street NPC reply selected by the player; may return the updated story flags synchronously. */
   onStoryReply?(npcId: string, replyId: string): StoryContextPatch | void;
@@ -162,7 +167,7 @@ export class RoomStoryBridge implements RoomStoryPort {
     return this.handlers?.doorLocked?.() ?? false;
   }
 
-  readonly streetCart: CartHost = {
+  readonly streetCart: RoomCartHost = {
     payment: () => this.handlers?.streetCart?.payment() ?? null,
     pay: (method) => this.handlers?.streetCart?.pay(method) ?? false,
   };
