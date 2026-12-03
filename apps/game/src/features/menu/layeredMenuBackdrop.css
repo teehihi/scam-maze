@@ -1,0 +1,9 @@
+.layered-menu { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #86a9d2; }
+.layered-menu img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.layered-menu__street { animation: menu-street-drift 15s ease-in-out infinite alternate; }
+.layered-menu__cart { animation: menu-cart-drift 15s ease-in-out infinite alternate; }
+@keyframes menu-street-drift { from { transform: scale(1.012) translate(-.16%, .06%); } to { transform: scale(1.012) translate(.16%, -.06%); } }
+@keyframes menu-cart-drift { from { transform: scale(1.012) translate(-.45%, .12%); } to { transform: scale(1.012) translate(.45%, -.12%); } }
+.layered-menu[data-paused="true"] img { animation-play-state: paused; }
+.layered-menu[data-motion="on"] img { animation: none; }
+@media (prefers-reduced-motion: reduce) { .layered-menu:not([data-motion="off"]) img { animation: none; } }

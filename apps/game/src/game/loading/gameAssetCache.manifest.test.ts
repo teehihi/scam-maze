@@ -7,6 +7,8 @@ describe("shipped on-demand asset cache", () => {
     const { entries, streetBytes, frontDoorBytes } = await buildGameAssetRevisions(resolve("public"));
     expect(entries).toHaveProperty(["assets/3d/optimized/MenuBG.optimized.glb"], expect.stringMatching(/^[0-9a-f]{24}$/));
     expect(entries).toHaveProperty(["assets/audio/menu_music.mp3"]);
+    expect(entries).toHaveProperty(["assets/ui/menu/menu-street.webp"]);
+    expect(entries).toHaveProperty(["assets/ui/menu/menu-cart.webp"]);
     expect(entries).toHaveProperty(["audio/ringtone.ogg"]);
     expect(entries).toHaveProperty(["audio/ringtone.mp3"]);
     expect(entries).toHaveProperty(["assets/3d/characters/first_person_animations.glb"]);
