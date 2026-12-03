@@ -1,3 +1,5 @@
+import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
+import { CITY_TRAFFIC_BUDGET, cityPriorityCandidates, cityTrafficSlot, spawnSpotClear, trafficCityCategory, type CityTrafficCategory } from "./cityTrafficSupply";
 import { addHeadlightBeam, attachDynamicLamps, markLampParts } from "../testbus/openworld/simulation/vehicleLights";
 import { mountAtlasVehicleLamps } from "./cityVehicleAtlasLamps";
 /**
@@ -881,7 +883,9 @@ export function prepareCityVehicleVisual(
   category: LoadedCityVehicle["category"],
 ): THREE.Group {
   const chassis = new THREE.Group();
-  const detailed = category === "moto" ? source.getObjectByName("BikeRider_LOD0") : undefined;
+  // The authored/mission bikes retain their native 3-tier rig. The mass fleet uses
+  // the original medium bike+rider mesh instead of duplicating LOD0 on every street.
+  const detailed = category === "moto" ? (source.getObjectByName("BikeRider_LOD1") ?? source.getObjectByName("BikeRider_LOD0")) : undefined;
   const model = (detailed ?? source).clone(true);
   if (category === "moto") model.scale.setScalar(1.9);
   model.rotation.y += cityVehicleYawCorrection(model, category);
@@ -949,21 +953,22 @@ export async function spawnCityVehicles(
   traffic: SaigonTrafficManager,
   extension: CityTrafficExtension,
   parent: THREE.Object3D,
-  options: { perEdge?: number; maxVehicles?: number; isCancelled?: () => boolean } = {},
-): Promise<{ spawned: number; motorcycles: number; cars: number }> {
+  options: { perEdge?: number; maxVehicles?: number; compatibility?:boolean; cooperative?:boolean;
+    player?:()=>{x:number;z:number}; isCancelled?: () => boolean } = {},
+): Promise<{ spawned: number; motorcycles: number; cars: number; priority: Record<string,number> }> {
+  const profile=CITY_TRAFFIC_BUDGET[options.compatibility?"compatibility":"standard"];
   const perEdge = Math.max(1, Math.floor(options.perEdge ?? 2));
-  const maxVehicles = Math.max(0, Math.floor(options.maxVehicles ?? 240));
-  if (options.isCancelled?.() || !extension.edgeIds.length || maxVehicles === 0) {
-    return { spawned: 0, motorcycles: 0, cars: 0 };
-  }
+  const target = Math.max(0, Math.floor(options.maxVehicles ?? profile.total));
+  const result={spawned:0,motorcycles:0,cars:0,priority:{} as Record<string,number>};
+  if (options.isCancelled?.() || !extension.edgeIds.length || target === 0) return result;
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const [loadedCars, loadedMoto, cityScooters] = await Promise.all([
     Promise.all(CAR_MODELS.map((url) => loader.loadAsync(url).catch(() => null))),
     loader.loadAsync(MOTO_MODEL).catch(() => null),
-    loadCityScooters(loader, () => options.isCancelled?.() === true),
+    options.compatibility ? Promise.resolve([]) : loadCityScooters(loader, () => options.isCancelled?.() === true),
   ]);
-  if (options.isCancelled?.()) return { spawned: 0, motorcycles: 0, cars: 0 };
+  if (options.isCancelled?.()) return result;
   const models: LoadedCityVehicle[] = [];
   loadedCars.forEach((gltf, i) => {
     if (!gltf) return;
@@ -974,7 +979,7 @@ export async function spawnCityVehicles(
   if (loadedMoto) models.push({ category: 'moto', url: MOTO_MODEL, chassis: prepareCityVehicleVisual(loadedMoto.scene, 'moto') });
   if (!models.length) {
     console.warn('[citymap] không tải được model xe của map chuẩn', [...CAR_MODELS, MOTO_MODEL].join(', '));
-    return { spawned: 0, motorcycles: 0, cars: 0 };
+    return result;
   }
 
   const byCategory = {
@@ -983,38 +988,38 @@ export async function spawnCityVehicles(
     van: models.filter((model) => model.category === 'van'),
   };
   const categoryIndex = { moto: 0, car: 0, van: 0 };
-  const slots = extension.edgeIds.flatMap((edgeId) =>
-    Array.from({ length: perEdge }, (_, laneSlot) => ({ edgeId, laneSlot })),
-  );
-  const target = Math.min(maxVehicles, slots.length);
-  if (!target) return { spawned: 0, motorcycles: 0, cars: 0 };
-
-  const motoBudget = Math.floor(target / 25) * 18 + Math.min(18, target % 25);
-  const namedRiders = new Map<string, number>();
-  let spawned = 0;
-  let motorcycles = 0;
-  let cars = 0;
-  for (let i = 0; i < target; i += 1) {
-    // Stratified sampling keeps traffic spread over the full street graph instead of filling the first corridors only.
-    const slotIndex = Math.min(slots.length - 1, Math.floor(((i + 0.5) * slots.length) / target));
-    const { edgeId, laneSlot } = slots[slotIndex];
-    const edge = traffic.graph.edges.get(edgeId);
-    if (!edge) continue;
-
-    // 18/25 scooters, 5/25 cars and 2/25 vans (72/20/8%), like a busy Saigon mixed fleet.
-    const cycle = i % 25;
-    const requestedCategory: LoadedCityVehicle['category'] = cycle < 18 ? 'moto' : cycle < 23 ? 'car' : 'van';
-    const pool = byCategory[requestedCategory].length
-      ? byCategory[requestedCategory]
-      : byCategory.car.length
-        ? byCategory.car
-        : models;
-    const selected = pool[categoryIndex[requestedCategory]++ % pool.length];
-    const category = selected.category;
-
+  const broad=extension.edgeIds.flatMap(id=>{
+    const edge=traffic.graph.edges.get(id);
+    return edge ? Array.from({length:perEdge},(_,i)=>({edge,s:edge.length*(.24+.52*(i+.5)/perEdge)})) : [];
+  });
+  const extensionIds=new Set(extension.edgeIds);
+  const noSeed=new Set([...(extension.bus06Connector?.edgeIds??[]),...(extension.d32Connector ?
+    [extension.d32Connector.eastbound,extension.d32Connector.westbound] : [])]);
+  const keepClear=(edge:Parameters<typeof cityTrafficSlot>[0],s:number)=>
+    noSeed.has(edge.id) || (edge.id.startsWith("LTT_") && Math.abs(edge.start.z+edge.tz*s+146)<14);
+  const priority=cityPriorityCandidates(traffic.graph.edges.values(),edge=>
+    !noSeed.has(edge.id)&&(extensionIds.has(edge.id)||/^(LTT_|D32_)/.test(edge.id)));
+  const acceptedPerEdge=new Map<string,number>();
+  const motoBudget=Math.ceil(target*.72);
+  const namedRiders=new Map<string,number>();
+  const hitsStatic=(bounds:Parameters<typeof traffic.collisions.ambientSpawnHitsStatic>[0])=>traffic.collisions.ambientSpawnHitsStatic(bounds);
+  let attempts=0;
+  const trySpawn=(edge:Parameters<typeof cityTrafficSlot>[0],s:number,requestedCategory:CityTrafficCategory,district?:string):boolean=>{
+    if((acceptedPerEdge.get(edge.id)??0)>=3)return false;
+    const pool=byCategory[requestedCategory].length?byCategory[requestedCategory]:byCategory.car.length?byCategory.car:models;
+    const selected=pool[categoryIndex[requestedCategory]%pool.length];
+    const category=selected.category;
+    const spot=cityTrafficSlot(edge,s,category,attempts++,district,keepClear);
+    if(!spot||!spawnSpotClear(spot,traffic.vehicles,hitsStatic,options.player?.()))return false;
+    const {halfWidth,halfLength}=spot;
+    const {spawned,motorcycles}=result;
+    categoryIndex[requestedCategory]++;
     const root = new THREE.Group();
     root.name = `city-vehicle-${spawned}`;
-    const template = category === 'moto' ? selectCityScooter(cityScooters, motorcycles) : undefined;
+    // Focused routes reuse a few extra pre-rigged Vario/Vision drivers, not a new download.
+    const showcase=Boolean(district&&!options.compatibility&&cityScooters.length&&motorcycles%2===0);
+    const template=category==="moto" ?
+      (showcase ? cityScooters[Math.floor(motorcycles/2)%cityScooters.length] : selectCityScooter(cityScooters,motorcycles)) : undefined;
     if (import.meta.env.DEV) root.userData.renderAsset = template?.name ?? selected.url.split("/").at(-1);
     const withMtp = Boolean(template?.mtpChassis && isCityMtpScooterSlot(motorcycles, motoBudget) && (namedRiders.get(template.name) ?? 0) < 2);
     const custom = template ? cloneCityScooter(template, withMtp) : null;
@@ -1025,8 +1030,6 @@ export async function spawnCityVehicles(
         if (wheels.length < 4 && /wheel|banh|tire/i.test(node.name)) wheels.push(node);
       });
     }
-    const halfWidth = category === "moto" ? 0.42 : category === "van" ? 0.98 : 0.92;
-    const halfLength = category === "moto" ? 1.02 : category === "van" ? 1.95 : 2.2;
     const lights = bindCityMovingVehicleLamps(chassis, halfWidth, halfLength, category);
     root.add(chassis);
     parent.add(root);
@@ -1035,16 +1038,17 @@ export async function spawnCityVehicles(
       ? (wheelRadius(wheels[0], 0.27) + wheelRadius(wheels[1], 0.27)) / 2
       : wheels[0] ? wheelRadius(wheels[0], category === 'moto' ? 0.27 : 0.33) : category === 'moto' ? 0.27 : 0.33;
     const wheelBase = custom ? wheels[0].position.z - wheels[1].position.z : undefined;
-    const fraction = 0.18 + ((spawned * 37 + laneSlot * 3) % 7) * 0.1;
-    const s = Math.max(1, Math.min(edge.length - 1, edge.length * fraction));
+    const crewHead = category === "moto" ? chassis.getObjectByName("head") ?? chassis.getObjectByName("Head") ??
+      chassis.getObjectByName("Head_1") : undefined;
 
     try {
       traffic.spawnVehicle({
         id: `CITY_VEH_${spawned}`,
         category,
-        edgeId,
+        edgeId:edge.id,
         s,
-        laneIndex: category === 'moto' ? 1 : (spawned % 2) as 0 | 1,
+        laneIndex:spot.laneIndex,
+        latOffset:spot.latOffset,
         wheelBase,
         halfWidth,
         halfLength,
@@ -1058,20 +1062,57 @@ export async function spawnCityVehicles(
             baseYaw: node.rotation.y,
           })),
           wheelRadius: radius,
-          lights,
+          lights, crewHead, crewHeadRestQ:crewHead?.quaternion.clone(),
         },
       });
       if (category === 'moto') {
-        motorcycles += 1;
+        result.motorcycles += 1;
         if (template && withMtp) namedRiders.set(template.name, (namedRiders.get(template.name) ?? 0) + 1);
       }
-      else cars += 1;
-      spawned += 1;
+      else result.cars += 1;
+      result.spawned += 1;
+      acceptedPerEdge.set(edge.id,(acceptedPerEdge.get(edge.id)??0)+1);
+      if(district)result.priority[district]=(result.priority[district]??0)+1;
+      return true;
     } catch (err) {
-      console.warn('[citymap] không đặt được xe lên', edgeId, err);
+      console.warn("[citymap] Unable to seed traffic on",edge.id,err);
       root.removeFromParent();
+      return false;
     }
-  }
-  console.info('[citymap] phân bố xe trên toàn mạng:', spawned, 'xe ·', motorcycles, 'xe máy ·', cars, 'ô tô/van');
-  return { spawned, motorcycles, cars };
+  };
+
+  const priorityQueue=[...priority].map(([id,items])=>({id,items,cursor:0}));
+  const stratifiedCount=Math.min(target,broad.length);
+  // Keep the rest of the fleet citywide. Extra unused candidates backfill safe gaps.
+  const pickBroad=Array.from({length:stratifiedCount},(_,i)=>Math.floor((i+.5)*broad.length/stratifiedCount));
+  const orderedBroad=[...new Set([...pickBroad,...broad.map((_,i)=>i)])];
+  let group=0,broadCursor=0,ord=0,done=false;
+  const step=()=>{
+    const t=performance.now();
+    let count=0;
+    // One slice may see traffic move: recheck occupancy at the insertion point, never teleport live vehicles.
+    while(!options.isCancelled?.()&&result.spawned<target&&count++<18&&performance.now()-t<4.5){
+      const next=priorityQueue[group++ % priorityQueue.length];
+      if (next && next.cursor<next.items.length&&(result.priority[next.id]??0)<profile.priorityPerDistrict) {
+        const {edge,s}=next.items[next.cursor++];
+        trySpawn(edge,s,trafficCityCategory(ord++),next.id);
+        continue;
+      }
+      if(priorityQueue.some(q=>q.cursor<q.items.length&&(result.priority[q.id]??0)<profile.priorityPerDistrict))continue;
+      const candidate=broad[orderedBroad[broadCursor++]];
+      if(!candidate){done=true;break;}
+      trySpawn(candidate.edge,candidate.s,trafficCityCategory(ord++));
+    }
+    return done||options.isCancelled?.()||result.spawned>=target;
+  };
+  if(options.cooperative&&typeof window!=="undefined"){
+    await new Promise<void>((resolve,reject)=>{
+      const frame=()=>{
+        try { if(step())resolve();else browserFrameWork.enqueue("ambient",frame); }
+        catch(error){reject(error);}
+      };
+      browserFrameWork.enqueue("ambient",frame);
+    });
+  }else{while(!step()){ /* Node fixtures do not have a visual frame scheduler. */ }}
+  return result;
 }
