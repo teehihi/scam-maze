@@ -96,16 +96,13 @@ export function testOBBvsOBB(
   let bestNx = 0;
   let bestNz = 0;
 
-  const axes: [number, number][] = [
-    [a.rx, a.rz],
-    [a.fx, a.fz],
-    [b.rx, b.rz],
-    [b.fx, b.fz],
-  ];
-
+  // Keep axis order (including ties) while avoiding four tiny arrays plus
+  // their container for every geodesic probe and hard-contact check.
   for (let i = 0; i < 4; i++) {
-    const ax = axes[i][0];
-    const az = axes[i][1];
+    const axis = i < 2 ? a : b;
+    const lateral = (i & 1) === 0;
+    const ax = lateral ? axis.rx : axis.fx;
+    const az = lateral ? axis.rz : axis.fz;
     const dist = dx * ax + dz * az;
     const ra =
       Math.abs(a.rx * ax + a.rz * az) * a.halfWidth +

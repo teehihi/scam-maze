@@ -30,6 +30,7 @@ import { mountGameplayDogEncounter } from "./saigonDog/mountDogEncounter";
 import type { DogEncounterHost, DogEncounterHud } from "./saigonDog/dogEncounter";
 import { loadStreetFurniture } from "../../khupho/world/streetFurniture";
 import type { Engine as RoomEngine } from "../../roomv2/game/engine";
+import { waitForRoomPresentation } from "../../roomv2/game/roomEntryTimeout";
 import type { OpenWorldEngine, OpenWorldSnapshot } from "../../testbus/openworld/world/OpenWorldEngine";
 import type { TransitHost, TransitEvent } from "../../testbus/openworld/simulation/transit";
 import type { StoryNpcRuntimeContext } from "../../../game/narrative/chapter1/storyCast";
@@ -408,14 +409,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       settleWindow();
     }
   }).finally(() => hooks.signal?.removeEventListener("abort", relayLayoutAbort));
-  if (hooks.resumePose) {
-    await cityReady;
-    if (!room.disposed && !hooks.signal?.aborted) {
-      room.finishCheckpointRestore(hooks.resumePose);
-      await room.waitForCheckpointFrame?.(hooks.signal);
-    }
-  }
-  return {
+  const handle: OutsideWorldHandle = {
     world,
     selectStoryReply(index) {
       if (cub?.dialogue) { cub.chooseReply(index); return; }
@@ -460,6 +454,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     dispose() {
       if (disposed) return;
       disposed = true;
+      hooks.signal?.removeEventListener("abort", cancelAttachment);
       cityLayoutAbort.abort();
       cancelCityMount?.();
       if (!room.disposed) room.setOutside(null);
@@ -475,4 +470,41 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       world.dispose();
     },
   };
+  let resumeAwaitingFrame = Boolean(hooks.resumePose);
+  const cancelAttachment = () => {
+    handle.dispose();
+    // Detaching after a failed first draw returns the engine to the room. Keep
+    // the original saved street pose available to any subsequent autosave.
+    if (resumeAwaitingFrame && hooks.resumePose && !room.disposed)
+      room.holdStreetCheckpoint(hooks.resumePose);
+  };
+  if (hooks.signal?.aborted || room.disposed) {
+    handle.dispose();
+    return null;
+  }
+  hooks.signal?.addEventListener("abort", cancelAttachment, { once: true });
+  if (hooks.resumePose) {
+    // City preparation can legitimately be slow. The short frame-only timeout
+    // does not begin until the actual saved position has a world to restore to.
+    await cityReady;
+    if (disposed || room.disposed || hooks.signal?.aborted) {
+      handle.dispose();
+      return null;
+    }
+    try {
+      room.finishCheckpointRestore(hooks.resumePose);
+      if (room.waitForCheckpointFrame)
+        await waitForRoomPresentation(signal => room.waitForCheckpointFrame(signal), hooks.signal);
+    } catch (error) {
+      cancelAttachment();
+      if (hooks.signal?.aborted || room.disposed) return null;
+      throw error;
+    }
+    if (disposed || room.disposed || hooks.signal?.aborted) {
+      handle.dispose();
+      return null;
+    }
+  }
+  resumeAwaitingFrame = false;
+  return handle;
 }

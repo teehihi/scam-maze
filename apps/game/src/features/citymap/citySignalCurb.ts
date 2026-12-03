@@ -43,3 +43,34 @@ export function calmetteFarSideSignal(
     }
   }
 }
+
+export function selectGeneratedSignalSite(
+  graph: Pick<SaigonRoadGraph, "intersections" | "crosswalks">,
+  approach: SignalApproach,
+  original: Point,
+  canPlace: (x: number, z: number, radius: number) => boolean,
+): (Point & {out: number; radius: number}) | undefined {
+  const compact = calmetteFarSideSignal(graph, approach, original,
+    ({ x, z }) => canPlace(x, z, CALMETTE_FOOTPRINT_HALF_SIZE));
+  if (compact) return { ...compact, radius: CALMETTE_FOOTPRINT_HALF_SIZE };
+
+  const right = rightOf(approach.heading);
+  const node = graph.intersections.get(approach.intersectionId);
+  const halfJunction = node
+    ? (node.center.x - approach.stopLine.x) * approach.heading.dx +
+      (node.center.z - approach.stopLine.z) * approach.heading.dz
+    : 0;
+  // The 0.8 m inset assumes wider authored pavement. Probe both sides of the
+  // baseline; an opposite-corner mast must stay on the same roadside.
+  const farSide = Math.max(9, 2 * halfJunction + 1.5);
+  const alongOffsets = [0, .5, 1, -.5, 2, 3, -1, 4, 5, 6, 8, 10, 12, 15, 18, -farSide, -farSide - 2, -farSide - 4];
+  const lateralOffsets = [0, -.15, .15, -.3, .3, -.45, .45, -.6, .6, -.75, .9, 1.2, 1.5, 1.8, 2.25, 2.7, 3.2];
+  const radius = .28;
+  for (const back of alongOffsets) {
+    for (const out of lateralOffsets) {
+      const x = original.x + right.x * out - approach.heading.dx * back;
+      const z = original.z + right.z * out - approach.heading.dz * back;
+      if (canPlace(x, z, radius)) return { x, z, out, radius };
+    }
+  }
+}

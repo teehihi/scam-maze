@@ -12,21 +12,28 @@ secondary diagnostic, not a substitute for the playable Chapter 1 flow.
   repeatedly allocating wrap closures. Tests compare against the original formula
   exactly. City chunk tests use squared distance to the same bounds and radius;
   thresholds, geometry and simulation are unchanged.
-- Indoor entry defers the exterior runtime adapter until the room is visible,
-  independently of the monologue. The room never renders the standalone route's
-  prototype skyline: the rain glass remains frosted until the real Q10 exterior
-  is prepared and draws into the window target, then gently reveals that view.
-  Native street and expansion construction use separate post-paint scheduler
-  turns, following a short quiet period if the player is moving or looking. A
-  hidden tab or entry curtain never starts a room-first turn; sustained input
-  gets a bounded deferral so it cannot lock the street forever. Optional
-  population and vehicle models start in separate turns after stepping outside,
-  rather than while the room is being played. No blanket exterior shader pre-draw
-  is performed on the shared room GPU before that reveal. Outdoor Continue still
-  prewarms in parallel and restores only after collision is ready. The exterior
+- New Game prepares the native Q10 opening window under the existing 15-second
+  disclaimer. Indoor Continue defers street work until the room is visible.
+  Neither shows the standalone route's prototype skyline: the rain glass stays
+  frosted until a real exterior frame is ready. Native street and expansion
+  construction use separate scheduler turns; during visible room play, active
+  input can defer them only for a bounded period. Optional population and
+  vehicle models are staged separately after stepping outside. The exterior
   adapter reuses the room renderer and does not construct a duplicate apartment
   or composer. This is progressive initialization, not a claim that every
   individual constructor is already split into fixed-duration slices.
+- Outdoor Continue still waits for collision and restores the saved street
+  pose before the curtain can open. The obscured room does not run simulation
+  or submit compositor frames while it is waiting for that restore. A warm
+  room canvas adopted under the curtain also skips its duplicate warm draw.
+  A regression test drives 60 waiting callbacks and verifies zero world/simulation
+  reads until the checkpoint is applied; this is not a frame-time or FPS result.
+- New Game and both Continue paths require a composited frame at their actual
+  camera. A missing frame after the scene is prepared exposes Retry / Back after
+  25 seconds in the foreground; a hidden tab does not consume that budget. This
+  guard does not time-limit outdoor terrain preparation or shorten the disclaimer.
+  Lost WebGL contexts do not count as a completed frame. Cancel and Retry abort the
+  old frame waiter; outside startup also releases the old city and adapter.
 - Direct optional routes no longer initialize menu-only audio, and changing mute
   no longer re-fetches or decodes menu tracks.
 - A production-only on-demand, hashed service worker cache covers required menu
@@ -94,8 +101,8 @@ and reduced time in that function, not an end-to-end startup measurement.
 
 - Enter from New Game into Alex’s room, finish the opening monologue, and look
   through the glass before and after. The story no longer builds/displays the
-  prototype miniature. The live street is prepared after the room is presented;
-  the window stays frosted until a valid rendered city frame is available.
+  prototype miniature. The live opening street view is prepared during the
+  disclaimer; the window stays frosted until a valid rendered city frame is available.
 - Open the thesis. With writing active the laptop still shows the real thesis
   app, alongside the room HUD; rest is suggested by the room HUD at the existing
   fatigue thresholds and taken at the fridge/bed, not via desktop buttons. Mail

@@ -1,3 +1,5 @@
+import { mountCityMetroConstruction } from "./cityMetroConstruction";
+import { mountCityMetroQuixel } from "./cityMetroQuixel";
 import { planLongQ9Backfill, selectMissionHouseSlots, type CityBuildingAssetSlot } from "./cityBuildingAssetPlan";
 import { mountCityBuildingAssets } from "./cityBuildingAssets";
 import { addDistantFacadeLayer, withDistantFacadeData } from "./cityDistantFacades";
@@ -112,6 +114,7 @@ export interface CityLayer {
   /** Updates distance LOD for small storefront / street-prop batches. */
   update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number): void;
   disposeBuildingAssets?(): void;
+  disposeMetroAsset?(): void;
   trees: number;
   corridorTrees: number;
   furnitureModels: number;
@@ -155,6 +158,10 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
+  const metroFallback = mountCityMetroConstruction(root, city.buildings, SOFT_GL);
+  const metroAsset = import.meta.env.DEV && opts.stageAsset
+    ? mountCityMetroQuixel(root, city.buildings, SOFT_GL, metroFallback, opts.stageAsset)
+    : undefined;
   const parkSolids: CityRect[] = [];
   const furniturePlacementBounds: CityRect[] = [];
   let parkLampsMounted = false;
@@ -1264,6 +1271,7 @@ const addChunked = (
     root,
     surface,
     disposeBuildingAssets: authoredBuildings?.stop,
+    disposeMetroAsset: metroAsset?.stop,
     streetCrossingClearance,
     furniturePlacementBounds,
     rejectedUtilitySites: meshData.rejectedUtilitySites,
@@ -1283,6 +1291,7 @@ const addChunked = (
     update(cameraX, cameraZ, nightFactor = 0, wetness = 0) {
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
       authoredBuildings?.update(cameraX, cameraZ);
+      metroAsset?.update(cameraX, cameraZ);
       riverView?.setNight(nightFactor);
       for (const {mesh,center,radius} of furnitureDraws) {
         const max=(mesh.visible?137:119)+radius;

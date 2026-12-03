@@ -114,7 +114,7 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
           engine = adopt;
           engineRef.current = engine;
           onAdoptedRef.current?.(adopt);
-          adopt.attachTo(el, publishUi);
+          adopt.attachTo(el, publishUi, prepareEntry && entryCurtainRef.current);
         } else {
           engine = new Engine(el, publishUi, quality,
             prepareEntry ? { ...optionsRef.current, standby: true, prepareEntry: true } : optionsRef.current);

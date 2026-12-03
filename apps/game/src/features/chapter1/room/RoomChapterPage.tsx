@@ -16,7 +16,7 @@ import { prefetchStreetStarter } from "../../../game/loading/gameAssetCache";
 import { LoadingScreen } from "../../../components/ui/LoadingScreen";
 import { SceneTransition } from "../../../components/ui/SceneTransition";
 import { NewGameDisclaimer } from "../../loading/NewGameDisclaimer";
-import { waitForRoomEntry } from "../../roomv2/game/roomEntryTimeout";
+import { waitForRoomPresentation } from "../../roomv2/game/roomEntryTimeout";
 import { AssetLoadError, createLoadingError, type LoadingError } from "../../../game/loading/loadingErrors";
 import type { GameSettings } from "@scammaze/shared-types";
 import type { ChapterSession } from "../../../game/chapters/chapterSession";
@@ -79,6 +79,10 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   }, [preloaded]);
   const [engineReady, setEngineReady] = useState(false);
   const [entryError, setEntryError] = useState<LoadingError | null>(null);
+  const handleEntryError = useCallback((error: unknown) => {
+    setEntryError(createLoadingError(error instanceof AssetLoadError ? error.code : "webgl-init",
+      error instanceof Error ? error.message : undefined));
+  }, []);
   const [entryAttempt, setEntryAttempt] = useState(0);
   const [showWarmNotice, setShowWarmNotice] = useState(warmNewGame);
   const [warmNoticeAccepted, setWarmNoticeAccepted] = useState(false);
@@ -140,6 +144,9 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     bridge,
     outsidePose,
     prepareOpeningWindow,
+    // An unusable outdoor frame must keep the curtain closed and enable the
+    // original Retry / Back controls instead of treating it as a ready room.
+    handleEntryError,
   );
   const [cartScannerActive, setCartScannerActive] = useState(false);
   const scannerAligned = outside.cart?.canScan === true;
@@ -171,11 +178,6 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   // The chapter happens in the apartment, whatever scene a new or old session names.
   const layerSession = useMemo<ChapterSession>(() => ({ ...session, sceneId: "apartment" }), [session]);
 
-  const handleEntryError = useCallback((error: unknown) => {
-    setEntryError(createLoadingError(error instanceof AssetLoadError ? error.code : "webgl-init",
-      error instanceof Error ? error.message : undefined));
-  }, []);
-
   useEffect(() => {
     if (!prepareOpeningWindow || !engineReady || outside.openingWindowReady || entryError) return;
     const timer = window.setTimeout(() => {
@@ -195,28 +197,21 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
         setEngineReady(true);
         setRoomEngine(engine);
       };
-      // The exterior host itself waits after applying the saved street camera. For an indoor save,
-      // the first live frame at the actual restored angle is enough.
+      // The exterior host itself waits after applying the saved street camera.
+      // A new room or indoor save needs its first live frame at the exact view.
+      firstFrameScope.current?.abort();
       if (!outsidePose && engine.waitForCheckpointFrame) {
-        if (session.origin === "new-game") {
-          // If WebGL stops before this frame arrives, reveal Retry / Back instead of leaving
-          // the disclaimer up forever. Cancel the frame listener on retry or unmount.
-          firstFrameScope.current?.abort();
-          const scope = new AbortController();
-          firstFrameScope.current = scope;
-          void waitForRoomEntry(engine.waitForCheckpointFrame(scope.signal), scope.signal).then(() => {
-            if (!scope.signal.aborted) publishReady();
-          }).catch((error: unknown) => {
-            if (scope.signal.aborted || engineRef.current !== engine) return;
-            scope.abort();
-            handleEntryError(error);
-          });
-        } else {
-          void engine.waitForCheckpointFrame().then(publishReady);
-        }
+        const scope = new AbortController();
+        firstFrameScope.current = scope;
+        void waitForRoomPresentation(signal => engine.waitForCheckpointFrame(signal), scope.signal).then(() => {
+          if (!scope.signal.aborted) publishReady();
+        }).catch((error: unknown) => {
+          if (scope.signal.aborted || engineRef.current !== engine || engine.disposed) return;
+          handleEntryError(error);
+        });
       } else publishReady();
     },
-    [bridge, handleEntryError, outsidePose, savedPose, session.origin],
+    [bridge, handleEntryError, outsidePose, savedPose],
   );
 
   const soundOn = settings.soundEnabled;
