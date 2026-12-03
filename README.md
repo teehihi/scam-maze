@@ -81,6 +81,20 @@ Captured from the playable chapter through New Game or Continue, not from a mode
 
 The street shots are player captures, cropped only to remove browser chrome and the edge of the cart’s QR placard. No transfer screen or account details are included.
 
+### Places to explore
+
+These are location views rendered by the game. They are separate from the Chapter 1 playthrough above.
+
+| Sông Xanh lobby | Sông Xanh pool |
+| :---: | :---: |
+| ![The indoor lobby at Sông Xanh](docs/assets/gameplay/song-xanh-lobby.webp) | ![The outdoor pool beside the residential towers](docs/assets/gameplay/song-xanh-pool.webp) |
+| Main entrance and apartment lift access. | Outdoor pool and landscaped courtyard in daylight. |
+
+| Light Garden at night | Pechonimex station |
+| :---: | :---: |
+| ![An overview of the illuminated Sông Xanh Light Garden at night](docs/assets/gameplay/song-xanh-light-garden.webp) | ![Pechonimex fuel station along Đường 3/2](docs/assets/gameplay/pechonimex-station.webp) |
+| A scenic overview of the court after dark. | The station and its pumps on the city exploration route. |
+
 ## World and systems
 
 | System | How it appears in play |
