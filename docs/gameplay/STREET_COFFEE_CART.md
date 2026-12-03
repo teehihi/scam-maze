@@ -6,7 +6,8 @@ is just past the shelter. The market and Cô Ba are on the other side of the roa
 This is an optional encounter in the real Chapter 1 street (New Game/Continue),
 not a menu route, a quiz card, or a change to the bus or main story.
 
-1. The vendor calls to Alex once as he passes on the sidewalk. Turn toward the
+1. The vendor calls to Alex as he passes on the sidewalk and can invite him again
+   after a cooldown while there is no active order. Turn toward the
    counter and press **E** to choose iced milk coffee, iced black coffee, or bạc xỉu.
    All three cost 15,000₫; choose with the arrow keys and Enter, 1–3, or a click.
    The vendor walks around the end of the cart, hands Alex the selected cup,
@@ -15,16 +16,16 @@ not a menu route, a quiz card, or a change to the bus or main story.
    The camera frame uses the actual street view. Walk with **WASD**, and drag or
    use the arrows to aim. Hold the printed plaque near the center to scan;
    **Esc** closes only the camera; **P** stows the whole phone. There is no permission prompt or real camera.
-2. Read the recipient information before deciding. In the mismatch dialogue
-   the vendor walks to the customer side of the cart and looks down at the placard. The app does not announce
+2. Read the recipient information before deciding. The app does not announce
    that the recipient and sign disagree.
-3. Put the phone away and press **E** to ask the vendor before transferring.
-   Paying the vendor in cash costs 15,000 ₫ from Alex's in-game wallet.
-4. Or confirm in the simulated banking app, use **Space** or **Enter** to fill
-   the local demo OTP, and deliberately press Verify to commit the in-game debit.
+3. To ask before transferring, stow the phone with **P**, face the vendor
+   at the counter, and press **E**. She walks around the cart to check her
+   placard before replying. Paying in cash costs 15,000 ₫ from Alex's wallet.
+4. Or confirm in the simulated banking app, use **Auto fill** (or **Space** or **Enter**) for the in-game OTP,
+   then press Verify to commit the simulated debit.
    Put the phone away and try to leave. The vendor calls Alex back: movement and camera are held locally, not
-   teleported. When Alex shows the recipient, the vendor turns toward the
-   held phone, and the saved in-game receipt is presented in the dialogue.
+   teleported. Alex raises the successful transfer screen on his phone. The
+   vendor reads it, turns back to inspect the cart’s placard, and only then replies.
    Settle the purchase in cash to continue. This branch costs two
    separate 15,000 ₫ in-game payments. The wrong transfer is never refunded
    automatically.
@@ -32,10 +33,8 @@ not a menu route, a quiz card, or a change to the bus or main story.
 The ledger is saved immediately and replayed on Continue, including the
 transfer needed to show the receipt if the cash settlement is still pending. Repeated button clicks
 do not debit again, and the episode closes after cash settlement. The initial
-choice leaves sufficient funds for Bus 06. No network transaction, camera
-permission, third-party URL or real account is involved. An external QR scanner
-gets simulation warning text only. The original payment QR is not shipped, and
-any actual contribution feature is separate.
+choice leaves sufficient funds for Bus 06. The in-game scanner requests no camera permission, and the Bank app does
+not initiate an external transaction. Do not scan or pay with a real banking app.
 
 ## Assets and local art preview
 
@@ -54,7 +53,7 @@ any actual contribution feature is separate.
   with `?cartAsset=local` remains available when testing a different model.
   The normal build does not require this file or URL parameter.
 - The vendor is the character extracted from Franky Monyatsi’s CC BY 4.0
-  source; it is a static pose pending a rig. See [credits](../../apps/game/public/assets/saigon/encounters/COFFEE_CART_CREDITS.md).
+  source; the game supplies a lightweight rig for walking, handoff and inspection. See [credits](../../apps/game/public/assets/saigon/encounters/COFFEE_CART_CREDITS.md).
 - The three owner-supplied cup GLBs are derived from `lycf2.glb`, `lycfstb.glb`,
   and `lycfstb2.glb` with Meshopt, WebP maps up to 256 px and mesh simplification.
   They stream only in the cart area; missing cups have a low-poly fallback.

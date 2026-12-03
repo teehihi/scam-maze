@@ -1,317 +1,179 @@
 # SCAMMAZE
 
 <p align="center">
-  <img src="apps/game/public/assets/branding/scammaze-logo.png" alt="SCAMMAZE Official Game Logo" width="560" />
+  <img src="apps/game/public/assets/branding/scammaze-logo.webp" alt="SCAMMAZE" width="520" />
+</p>
+
+<p align="center"><strong>An ordinary day in Sài Gòn. A suspicious call. A choice that changes what happens next.</strong></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Kiroween_2026-Frankenstein-E16D41?style=for-the-badge" alt="Kiroween 2026 · Frankenstein" />
+  <a href="https://teehihi.github.io/scam-maze/"><img src="https://img.shields.io/badge/Knowledge_Hub-GitHub_Pages-387864?style=for-the-badge" alt="Public landing page" /></a>
+  <img src="https://img.shields.io/badge/Three.js-r174-272437?style=for-the-badge" alt="Three.js r174" />
+  <img src="https://img.shields.io/badge/EN_%7C_VI-Bilingual-7051AE?style=for-the-badge" alt="Available in English and Vietnamese" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-CDA351?style=for-the-badge" alt="MIT source code license" /></a>
 </p>
 
 <p align="center">
-  <strong><em>"Trust no one. Question everything. Every scam starts on an ordinary day."</em></strong>
+  <img src="docs/assets/gameplay/chapter1-bus06.webp" alt="First-person view from a seat on Bus 06 in Chapter 1 at dusk" width="100%" />
+  <br />
+  <em>Chapter 1 · On the way to Chợ Lớn aboard Bus 06</em>
 </p>
 
 <p align="center">
-  <a href="https://github.com/teehihi/scam-maze"><img src="https://img.shields.io/badge/Kiroween-2026_Hackathon-FF6B00?style=for-the-badge&logo=ghost&logoColor=white" alt="Kiroween 2026" /></a>
-  <a href="https://teehihi.github.io/scam-maze/"><img src="https://img.shields.io/badge/Live_Landing-GitHub_Pages-22c55e?style=for-the-badge&logo=githubpages&logoColor=white" alt="Live Demo" /></a>
-  <img src="https://img.shields.io/badge/Three.js-r174-000000?style=for-the-badge&logo=threedotjs&logoColor=white" alt="Three.js r174" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
-  <img src="https://img.shields.io/badge/i18n-EN_%7C_VI-8B5CF6?style=for-the-badge" alt="Bilingual English and Vietnamese" />
-  <img src="https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge" alt="MIT License" />
-</p>
-
-<p align="center">
-  <img src="apps/game/public/assets/ui/loading_bg.jpg" alt="SCAMMAZE 3D Cinematic Street Scene" width="100%" />
-</p>
-
-<div align="center">
-
-### 🧭 Quick Navigation
-
-<p align="center">
-  <a href="#about-the-game"><img src="docs/assets/buttons/v2/btn-about.png" width="31%" alt="About The Game" /></a>
-  <a href="#core-gameplay-loop"><img src="docs/assets/buttons/v2/btn-gameplay.png" width="31%" alt="Gameplay Loop" /></a>
-  <a href="#scam-scenarios-and-vectors"><img src="docs/assets/buttons/v2/btn-scenarios.png" width="31%" alt="Scam Scenarios" /></a>
+  <a href="#about-the-game"><img src="docs/assets/buttons/v2/btn-about.png" width="31%" alt="About the game" /></a>
+  <a href="#gameplay"><img src="docs/assets/buttons/v2/btn-gameplay.png" width="31%" alt="Gameplay loop" /></a>
+  <a href="#scenarios"><img src="docs/assets/buttons/v2/btn-scenarios.png" width="31%" alt="Scam scenarios" /></a>
 </p>
 <p align="center">
-  <a href="#ui--systems-showcase"><img src="docs/assets/buttons/v2/btn-ui.png" width="31%" alt="UI &amp; Systems" /></a>
-  <a href="#immersive-3d-worlds"><img src="docs/assets/buttons/v2/btn-worlds.png" width="31%" alt="3D Worlds" /></a>
-  <a href="#technology-stack"><img src="docs/assets/buttons/v2/btn-tech.png" width="31%" alt="Tech Stack" /></a>
+  <a href="#in-game-screenshots"><img src="docs/assets/buttons/v2/btn-ui.png" width="31%" alt="Gameplay screenshots" /></a>
+  <a href="#world-and-systems"><img src="docs/assets/buttons/v2/btn-worlds.png" width="31%" alt="World and systems" /></a>
+  <a href="#technology"><img src="docs/assets/buttons/v2/btn-tech.png" width="31%" alt="Technology" /></a>
 </p>
 <p align="center">
   <a href="#controls"><img src="docs/assets/buttons/v2/btn-controls.png" width="31%" alt="Controls" /></a>
-  <a href="#getting-started"><img src="docs/assets/buttons/v2/btn-quickstart.png" width="31%" alt="Quickstart" /></a>
-  <a href="#safety--ethics"><img src="docs/assets/buttons/v2/btn-safety.png" width="31%" alt="Safety &amp; Ethics" /></a>
+  <a href="#getting-started"><img src="docs/assets/buttons/v2/btn-quickstart.png" width="31%" alt="Local setup" /></a>
+  <a href="#safety-and-ethics"><img src="docs/assets/buttons/v2/btn-safety.png" width="31%" alt="Safety and ethics" /></a>
 </p>
 
-</div>
-
 ---
 
-<a id="about-the-game"></a>
-## 🎮 About the Game
+## About the game
 
-**SCAMMAZE** is an interactive, browser-based, first-person 3D narrative game built for **Kiroween 2026** (Frankenstein category).
+**SCAMMAZE** is a first-person 3D narrative game about recognizing scams in everyday life. Play as Alex in a fictional, Sài Gòn-inspired city. Compare what people say with what you see in the world, on your phone, and on your laptop. Your choices affect what happens and what you learn from it.
 
-In the real world, scams never look like multiple-choice quizzes or dry security warnings. They happen while you are walking down your street, relaxing in your room, or heading to work. 
+Built for **Kiroween 2026 · Frankenstein**. The [public landing page and Knowledge Hub](https://teehihi.github.io/scam-maze/) are separate from the 3D game. To play the repository build, [run the game locally](#getting-started).
 
-Crucially, **scams do not only happen on phones**. While an in-game smartphone serves as one prominent digital interaction surface, SCAMMAZE is designed around a **multi-channel threat landscape**. Players experience diverse, evolving scam vectors that manifest across both digital devices (calls, SMS, emails, rogue portals) and physical in-person interactions (street recruiters, counterfeit goods, fraudulent flyers, impersonated service agents).
+## Gameplay
 
-In **SCAMMAZE**, you live an ordinary life in a living fictional neighborhood. You must inspect both physical clues and digital signals to uncover contradictions, resist psychological manipulation, and make high-stakes decisions with lasting consequences.
+### Chapter 1: The Urgent Call
 
-* **Target Audience:** Young adults, university students, and everyday internet users in Vietnam and worldwide (equal weight).
-* **Core North Star:** *A safe, living world where people learn to spot scams before facing them in real life.*
-* **Full Product Definition:** [`docs/product/PRODUCT_POSITIONING.md`](docs/product/PRODUCT_POSITIONING.md)
-* **Live Landing Portal:** [https://teehihi.github.io/scam-maze/](https://teehihi.github.io/scam-maze/)
+1. **Start at home.** New Game goes straight to Alex’s room at Sông Xanh, not through the former `/khupho` prologue. The opening notice stays up for a minimum reading window while the room and its view prepare. Continue resumes a saved Chapter 1 session in the same browser.
+2. **Live the day.** Work on the thesis, use the laptop and phone in the scene, and go out through the apartment complex into the city. Conversations, time, and the route to an appointment matter.
+3. **Compare what you know.** Read messages, replay calls or check records where available, examine suspicious requests, and verify them through another source. The journal connects evidence and deductions.
+4. **Decide, then see the consequences.** Your reply can change what happens next, including the in-game wallet. The chapter debrief tracks choices and lessons; encounters are not stand-alone quizzes.
 
----
+## Scenarios
 
-<a id="core-gameplay-loop"></a>
-## 🔄 Core Gameplay Loop
+| Playable encounter | What the player does |
+| --- | --- |
+| **The Urgent Call** · Chapter 1 | Question a bank-security claim using the in-game phone and laptop. A follow-up can look like the fix; compare its claims with information obtained independently. |
+| **Cô Ba at Chợ Bình Tây** · Chapter 1 | Travel to the appointment by Bus 06 or the available street routes. The conversation depends on timing and whether an appointment was rescheduled. |
+| **Phin Nhỏ** · Optional, near the Chợ Lớn bus stop | Order from the cart, open Bank on Alex’s phone and scan the placard in the simulated camera. Compare the recipient with the name on the sign. Asking first or paying first changes what happens to Alex’s cash. |
 
-The detective loop connects the physical world with the digital world:
+The game supports English and Vietnamese UI and subtitles; voice coverage varies by scene and language. The [product notes](docs/product/PRODUCT_POSITIONING.md) also describe future scam scenarios, not additional released chapters.
 
-```
-┌────────────────────────┐      ┌────────────────────────┐      ┌────────────────────────┐
-│  1. Physical 3D World  │ ───► │ 2. Deception Trigger   │ ───► │ 3. Cross Investigation │
-│  Explore neighborhood, │      │ Urgent call, street NPC│      │ Compare physical clues │
-│  talk to local NPCs    │      │ SMS, or suspicious flyer│     │ against digital claims │
-└────────────────────────┘      └────────────────────────┘      └────────────────────────┘
-                                                                            │
-                                                                            ▼
-┌────────────────────────┐      ┌────────────────────────┐      ┌────────────────────────┐
-│  6. Forensic Debrief   │ ◄─── │ 5. Consequence Branch  │ ◄─── │  4. Critical Decision  │
-│  Full timeline review, │      │ Real-time simulated    │      │ Hang up, verify, stall,│
-│  missed red flags & tips│     │ aftermath & story shift│      │ or comply with threat  │
-└────────────────────────┘      └────────────────────────┘      └────────────────────────┘
-```
+## In-game screenshots
 
-1. **Physical World Exploration:** Walk freely in first person through a living 3D environment.
-2. **Deception Trigger:** Encounter a suspicious situation through phone calls, street flyers, stranger requests, or SMS alerts.
-3. **Cross-World Investigation:** Clues in the physical world contradict deceptive claims (e.g. an "undelivered package" message arrives when you already collected it from the locker downstairs; or an in-person flyer promises unrealistic wages).
-4. **Critical Decision:** Confront psychological pressure (authority impersonation, fake urgency, guilt trips, too-good-to-be-true deals). Choose how to respond.
-5. **Branching Consequences:** Choices trigger deterministic scenario outcomes that carry forward across chapters.
-6. **Forensic Debrief:** Every chapter concludes with an educational breakdown detailing every red flag and where it could have been detected.
+Captured from the playable chapter through New Game or Continue, not from a model viewer, UI fixture, or free camera. These are separate play sessions across recent builds.
 
----
+| 01 · New Game | 02 · Alex’s room, Sông Xanh |
+| :---: | :---: |
+| ![The real New Game opening notice](docs/assets/gameplay/new-game-opening.webp) | ![First-person view of Alex’s room with the thesis task visible in the HUD](docs/assets/gameplay/chapter1-room.webp) |
+| The opening notice before the chapter begins. | Back in the room with the thesis objective on screen. |
 
-<a id="scam-scenarios-and-vectors"></a>
-## 🕵️ Diverse Scam Scenarios & Vectors (Under Continuous Development)
+**03 · Ride Bus 06.** The banner at the top is the view from inside the bus during Chapter 1.
 
-SCAMMAZE is designed as an extensible platform for a wide spectrum of modern social engineering and fraud techniques. The scam vectors span digital channels, physical street life, and hybrid interactions:
+| 04 · Route planning with Map M | 05 · Phin Nhỏ |
+| :---: | :---: |
+| ![The live city map with a player-selected route near the Chợ Lớn stop](docs/assets/gameplay/chapter1-map-route.webp) | ![Phin Nhỏ vendor at a nighttime stop in the playable chapter](docs/assets/gameplay/phin-nho-night.webp) |
+| A route pinned near the market area. | A coffee stop between the bus shelter and the market. |
 
-| Scam Vector | Channel | Attack Mechanism & Scenario | Key Defensive Reflex |
-|---|---|---|---|
-| **The Urgent Voice Call (Vishing)** | Audio Call | Scammer impersonates a bank security officer or police authority demanding immediate verification under threat of legal action. | Never share OTPs; hang up and call official public hotline. |
-| **The Missing Parcel (Smishing & Quishing)** | SMS / QR Code | Look-alike logistics tracking link claiming a parcel is held, asking for fee payment or identity upload. Physical parcel locker contradicts the claim. | Verify tracking code directly on the official courier portal. |
-| **The Dream Job (Advance-Fee Recruitment)** | Café Flyer / Chat | High-paying remote tasks or job flyers placed around campus/cafés requiring an upfront "equipment deposit" or "training fee". | Legitimate employers never ask candidates to pay for employment. |
-| **The Impossible Deal (Marketplace Fraud)** | Marketplace / In-Person | Second-hand electronics sale meeting on the street; seller insists on off-platform gift cards or fake escrow payment apps. | Inspect physical item carefully; refuse off-platform payment methods. |
-| **The Family Emergency (Social Engineering)** | Voice / Message | Spoofed message or voice claiming a loved one is hospitalized or arrested, demanding instant money transfers. | Perform out-of-band verification by contacting family directly. |
-| **Street Impersonation & Rogue Solicitations** | In-Person NPC | Shady street encounters, bogus donation drives, fake building utility inspectors requesting cash or personal data. | Demand official physical credentials; verify with building management. |
+The street shots are player captures, cropped only to remove browser chrome and the edge of the cart’s QR placard. No transfer screen or account details are included.
 
-> *Status: only the first row is built so far, as Chapter 1 "The Urgent Call" (a fake bank-security call, then a second deception that looks like the fix). The other rows are planned scenarios ("The Missing Parcel" is deferred to a later chapter).*
+## World and systems
 
----
+| System | How it appears in play |
+| --- | --- |
+| **Sông Xanh** | Alex’s room, accessible interiors, elevator travel, courtyard, pool and light garden. |
+| **The streets** | First-person exploration past townhouses and shops; pedestrians, traffic lights, scooters, cars and city buses. |
+| **Chợ Lớn** | The Bus 06 stop, Phin Nhỏ, and Cô Ba’s stall inside Chợ Bình Tây. |
+| **Navigation and clock** | A minimap, expandable city map with routes and pins, time of day, and weather. The map is available in the normal story flow, not just the debug menu. |
+| **Devices and decisions** | Calls, messages, laptop workflows, evidence, simulated payments and consequences in the HUD. A carried phone can use a 3D model with a 2D fallback. |
+| **City stops** | VinFast showroom and Pechonimex complement the story route as additional explorable locations; they are not required chapters. |
 
-<a id="ui--systems-showcase"></a>
-## 📱 UI & Systems Showcase
+## Controls
 
-The interface is engineered to seamlessly blend a 3D game engine with an authentic, interactive smartphone, in-world physical inspection, and forensic HUD:
+| Key | In Chapter 1 |
+| --- | --- |
+| `W` `A` `S` `D` + mouse | Move and look around |
+| `E` | Interact with the object or person in front of you |
+| `P` | Take out or stow the phone |
+| `M` | Open the city map outdoors; scroll to zoom and select a destination for directions |
+| `R` | Open the radio picker when available |
+| `1`–`3` | Pick a numbered dialogue option when shown |
+| `Esc` | Close the active overlay or pause the game |
 
-### 1. In-Game Phone and Laptop (Digital Interaction Surfaces)
-What exists in Chapter 1 today:
-* **Incoming and active calls on a 3D phone:** an iPhone 17 Pro model (2D fallback when WebGL or the model is unavailable) with a status bar showing the in-game clock, a Dynamic Island, round Accept / Decline buttons, and in-call Mute, Speaker and Replay. The caller's lines appear as subtitles next to the phone; your replies are cards you pick with `1`-`3`, arrows or Enter.
-* **Phone records:** call history, messages and voicemail, shown on the phone screen in the 3D view. Opening an item can reveal evidence.
-* **Laptop:** a fictional bank app, a security notification, a compare view and a Review Security page, shown on the laptop screen in the 3D view. No text inputs, forms or live links.
-* **Evidence journal:** collected evidence (combine 2 to 3 items to form deductions) and hints.
-* All numbers and domains are fictional and plain text (reserved domains `.test`, `.example`, `.invalid`), and nothing is functional banking.
+Vehicle, call, and laptop controls are shown in context.
 
-Planned, not built yet: a simulated mobile web browser and a parcel app.
+## Getting started
 
-### 1b. Prologue HUD: minimap, quests, conversations
-In the New Game prologue (`/khupho`): a round **minimap** top-left (it turns with the camera, shows the street, houses and the tracked quest) with the in-game **clock** to its right; a **quest list** button under it (red mark for a new quest); the tracked quest shown as the **objective** with its distance. Pressing the quest (or `Q`) lights a **guide trail** on the ground to the person. The first quest, "Go see Auntie Mai", leads to the banh mi vendor, who has a quest icon above her head. Talking to her (`E`) opens a branching conversation (replies with `1`-`3`) about the scams going around: a fake bank call that asks for the OTP, a fake police call, and what they have in common. Voice for these lines is not recorded yet.
-
-### 2. Main Menu & Cinematic 3D Scene
-* **First-Person Street Camera:** Camera breathing, mouse parallax and a customizable Field of View (FOV).
-* **Atmospheric Environment:** Low-poly city pack, animated moving vehicles, customizable sky dome with cloud drift.
-* **Bilingual Switcher:** Instant runtime language toggle between **English** and **Tiếng Việt**.
-* **Settings & Credits Modals:** Full control over graphics quality tiers, audio volume, and verified asset licenses.
-
-### 3. In-World Inspection & Evidence Journal
-* **Contextual prompts:** a prompt appears next to the item you aim at in the room (`[E]` to inspect or use).
-* **Evidence Journal (`J`):** logs collected evidence and deductions; `H` toggles hints.
-* **Dual-language subtitles and voice:** 88 generated voice clips (English and Vietnamese) with synchronized text.
-* **Forensic debrief:** timeline of your decisions, missed clues and trust analysis at the end of the chapter.
-
----
-
-<a id="immersive-3d-worlds"></a>
-## 🗺️ Immersive 3D Worlds
-
-SCAMMAZE features multiple custom-built 3D environments crafted with Three.js, React Three Fiber, and optimized low-poly assets:
-
-| Environment | Route | Atmosphere & Narrative Setting |
-|---|---|---|
-| **Main Menu Street** | `/` | Cinematic dusk street scene with parallax camera, moving cars, and low-poly city backdrop. New Game and Continue start from here. |
-| **Khu Phố** | `/khupho` | Vietnamese neighborhood with alleyways, shophouses, model residents and shop staff, a banh mi vendor, parked bikes and scooter traffic (including one reckless rider who weaves, pulls wheelies and revs his engine). House no. 59 leads to the player's room. |
-| **Room V2** | `/roomv2` | The player's apartment room: warm desk lighting, rain, interactive items. In New Game it is the setting of Chapter 1. |
-| **Street test** | `/testmove` | Street scene with a driveable Lexus GX 550 (first-person driving test). |
-| **Miền Tây (Mekong Delta)** | `/mientay` | River waterways, wooden sampans, tropical greenery, floating market. |
-| **Huế Heritage** | `/hue` | Citadel architecture, ancient bridges, royal tombs. |
-| **UEH Campus** | `/ueh` | University campus with interactive vehicle exploration. |
-
-**Chapter 1 "The Urgent Call"** has no route of its own. Start it with **New Game**: the neighborhood prologue in `/khupho` leads through the white doorway of house no. 59 into the room, where the chapter plays. **Continue** resumes a saved chapter in the room (save format v3).
-
----
-
-<a id="technology-stack"></a>
-## 🛠️ Technology Stack
-
-SCAMMAZE is architected as an ultra-fast, modern **pnpm monorepo**:
-
-| Layer | Technologies | Purpose |
-|---|---|---|
-| **Core 3D Engine** | Three.js r174 · React Three Fiber v9 · Drei v10 | First-person camera, scene rendering, lighting, and low-poly shaders |
-| **Frontend Framework** | React 19 · Vite 8 · TypeScript 5.8 | High-performance client-side rendering with instant HMR |
-| **Styling & Design** | Tailwind CSS v4 · Lucide React | Modern dark-mode UI with custom glassmorphism and keycap components |
-| **Audio & Voice** | Web Audio API · Native HTML5 Audio | Dual-language voiced dialogue (EN/VI) with typed text synchronization |
-| **Localization (i18n)** | i18next v27 · react-i18next v18 | Seamless bilingual support across all UI, subtitles, and world text |
-| **State & Logic** | Pure TypeScript Deterministic Engine | Decoupled game state, branching consequences, and scenario rules |
-| **Testing & Quality** | Vitest · TypeScript Workspace Check | 182 test files, 1,618 unit, component and property tests (no browser or end-to-end tests yet) |
-
----
-
-<a id="controls"></a>
-## ⌨️ Controls
-
-| Action | Primary Key | Secondary Key |
-|---|---|---|
-| **Move** | `W` `A` `S` `D` | Arrow keys |
-| **Sprint (street)** | `Shift` | — |
-| **Look Around** | `Mouse Movement` | — |
-| **Interact / Inspect** | `E` | `Space` (street), `Left Click` |
-| **Answer / Decline a ringing phone (room)** | `F` / `R` | Round Accept / Decline buttons |
-| **Pick a reply during a call** | `1`-`3` | Arrows + `Enter` |
-| **Leave an inspected object (room)** | `Q` | `Backspace` |
-| **Quest list / show the path to the tracked quest (street)** | `J` / `Q` | Click the quest name or the quest icon (free the cursor with `Ctrl`) |
-| **Evidence Journal / Hints (room)** | `J` / `H` | — |
-| **Free the mouse cursor** | `Ctrl` | — |
-| **Pause / Main Menu** | `Escape` | — |
-| **Street extras (`/khupho` prototype route only)** | `T` pause time · `R` rain · `M` mute · `G` tour | — |
-
----
-
-<a id="getting-started"></a>
-## 🚀 Getting Started
-
-### Prerequisites
-* **Node.js:** `>= 22.12.0`
-* **pnpm:** `>= 10.0.0` (`corepack enable pnpm`)
-
-### Installation & Run
+Use **Node.js 22.12+** and **pnpm 10.26.0** (the workspace pin). CI uses Node.js 24. A desktop browser with WebGL2, a keyboard, and a mouse is recommended for the 3D game. No API key is required for the core local game.
 
 ```bash
-# Clone the repository
 git clone https://github.com/teehihi/scam-maze.git
 cd scam-maze
-
-# Install workspace dependencies
 pnpm install
-
-# Run the 3D Game & Worlds locally (Port 5174)
 pnpm dev:game
-
-# Run the Landing Page & Knowledge Hub locally (Port 5173)
-pnpm dev:landing
 ```
 
-### Verification & Quality Gates
+Open **http://localhost:5174/** and choose **New Game**. Use a separate terminal for `pnpm dev:landing` if you want the landing page (Vite defaults to port **5173**).
+
+| Where | What it is |
+| --- | --- |
+| `/` in the game app | Main menu → New Game or Continue. Start here for the story. |
+| `/saigon` | Standalone city exploration, separate from the story save flow. |
+| `/khupho`, `/roomv2`, `/testbus`, `/testmove` | Standalone prototypes and test scenes, not the current opening sequence. |
+| `/ueh`, `/hue`, `/mientay` | Separate world previews, loaded on demand rather than during Chapter 1. |
+
+### Checks and production builds
 
 ```bash
-# Run workspace-wide TypeScript verification
 pnpm typecheck
-
-# Run Vitest test suites (182 files, 1,618 tests)
 pnpm test
-
-# Build production artifacts for game and landing
 pnpm build
+pnpm --filter @scammaze/game preview
 ```
 
----
+`pnpm build:game` and `pnpm build:landing` build the apps individually. Output is in `apps/game/dist` and `apps/landing/dist`. The repository’s [Pages workflow](.github/workflows/deploy.yml) publishes **only the landing app**. For hardware measurements and reproducible browser benchmarks, see the [phased benchmark guide](docs/performance/PHASED_BENCHMARK.md) and [main-flow verification notes](docs/performance/MAIN_FLOW_VERIFICATION.md).
 
-<a id="project-structure"></a>
-## 📁 Project Structure
+## Technology
+
+| Area | Main tools and open-source libraries |
+| --- | --- |
+| Frontend | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Lucide React |
+| 3D | Three.js r174, React Three Fiber 9, Drei 10; WebGL for normal play |
+| Assets and rendering | glTF/GLB, glTF Transform, Meshoptimizer, sharp, postprocessing, N8AO |
+| Localization and audio | i18next, react-i18next, Web Audio and HTML audio |
+| Gameplay and saves | Client-side TypeScript scenario logic and browser-local saves |
+| Verification | Vitest, Testing Library, TypeScript checks, GitHub Actions; Playwright benchmark scripts |
+
+WebGPU work is a [separate renderer pilot](docs/rendering/SONG_XANH_RENDERER_PILOT.md), not a requirement for Chapter 1 or a claim that WebGPU is faster across the city.
 
 ```text
-scam-maze/
-├── apps/
-│   ├── game/                         # 3D First-Person Game Application
-│   │   ├── public/
-│   │   │   ├── assets/branding/      # Official game logos & title banners
-│   │   │   ├── assets/ui/            # Cinematic backgrounds & UI frames
-│   │   │   ├── assets/3d/            # Optimized GLTF/GLB models & textures
-│   │   │   └── audio/                # Voiced dialogue clips (EN & VI) & BGM
-│   │   └── src/
-│   │       ├── app/                  # Route manager & global settings state
-│   │       ├── components/ui/        # Reusable UI (Modals, Buttons, LoadingScreen)
-│   │       ├── features/
-│   │       │   ├── chapter1/         # Chapter 1 UI: room layer, call/phone, laptop, journal, debrief
-│   │       │   ├── prologue/         # New Game prologue: neighborhood to house no. 59 to the room
-│   │       │   ├── menu/             # Main menu overlay, Settings, Credits
-│   │       │   ├── khupho/           # Vietnamese neighborhood world engine
-│   │       │   ├── roomv2/           # Room engine (host of Chapter 1)
-│   │       │   ├── mientay/          # Mekong Delta world engine
-│   │       │   ├── hue/              # Imperial Citadel world engine
-│   │       │   ├── ueh/, testmove/   # Campus and street driving explorers
-│   │       │   └── player/, vehicle/ # Shared first-person controller and vehicle audio
-│   │       ├── game/narrative/       # Deterministic chapter core (reducer, evidence, debrief)
-│   │       ├── game/world/           # Shared world lifecycle, stats & quality probe
-│   │       ├── legacy/               # Parked street version of Chapter 1 (not maintained)
-│   │       └── i18n/                 # Localization dictionaries (en / vi)
-│   │
-│   └── landing/                      # Marketing portal & Full-Page Knowledge Hub
-│       ├── public/                   # Favicons, Halloween art, custom cursors
-│       └── src/                      # Marketing landing sections & documentation
-│
-├── packages/
-│   └── shared-types/                 # Framework-agnostic contracts & scenario types
-│
-├── docs/                             # Architecture, product positioning, and progress
-├── .kiro/                            # Kiro steering rules, specs, and hooks
-└── README.md                         # Main repository documentation
+apps/game/               3D game, narrative runtime, worlds, models and audio
+apps/landing/            Public portal and Knowledge Hub
+packages/shared-types/   Shared TypeScript contracts
+docs/                    Gameplay, rendering, benchmarks, and asset records
+.kiro/                   Specs, steering, task agents, skills, and validation hooks
 ```
 
----
+### AI and development tooling
 
-<a id="safety--ethics"></a>
-## 🛡️ Safety & Ethics
+**Kiro** supports spec-driven development, repository steering, and validation hooks; see [the checked-in workflow](.kiro/steering/kiro-workflow.md), the [scenario validation hook](.kiro/hooks/scenario-change-validation.json), and [gameplay QA tasks](.kiro/specs/gameplay-qa-automation/tasks.md). **OpenAI ChatGPT and Codex** assisted with development, debugging, tests and documentation. These are development tools, not a runtime requirement: the game’s decisions and outcomes are authored and deterministic. The screenshots above are game captures, not AI-generated illustrations.
 
-SCAMMAZE is designed with strict cybersecurity education and safety guidelines:
-* **Fictional Brands Only:** All organizations, companies, banks, and authorities are completely fictitious.
-* **Reserved Domains Only:** All digital URLs strictly utilize RFC-reserved domains (`.test`, `.example`, `.invalid`). Live links are never generated.
-* **No Real Credentials or OTPs:** The game never asks for, accepts, or transmits real usernames, passwords, bank account numbers, or authentication codes.
-* **Defensive Reflexes:** The educational objective is strictly defensive: identifying psychological manipulation, verifying out-of-band, checking domain strings, and rejecting urgency traps.
-* **Offline-First Deterministic Core:** All gameplay logic, choices, and consequences execute entirely inside the client browser.
+## Assets and credits
 
----
+| Included assets | Inventory and attribution |
+| --- | --- |
+| City and environment | Sky dome, Calipo’s city packs, and Poly Haven surfaces; see [Third-party notices](THIRD_PARTY_NOTICES.md). |
+| Vehicles, buildings and characters | Runtime models and textures under [Saigon assets](apps/game/public/assets/saigon/), with [asset records](docs/assets/) and [third-party notices](THIRD_PARTY_NOTICES.md). |
+| Phin Nhỏ | Coffee cart, vendor, signage and cups; see [encounter notes](docs/gameplay/STREET_COFFEE_CART.md) and [asset credits](apps/game/public/assets/saigon/encounters/COFFEE_CART_CREDITS.md). |
+| Fonts and icons | [Font and icon attributions](THIRD_PARTY_NOTICES.md#4-typography--fonts). |
+| Music and voice | Men Le’s “Trick or Trust,” “Welcome to the SCAMMAZE,” and “Blue Hours”; “Nước Hoa” by Nart, Diizy, Lay, with Kiper T among the credited performers. See the [soundtrack list](docs/architecture/SOUNDTRACK.md) for full credits and track sources. Chapter voice coverage varies by scene and language. |
 
-<a id="license--credits"></a>
-## 📜 License & Credits
+The source code is [MIT-licensed](LICENSE). Music, third-party art, models, fonts, and other non-code assets retain their own terms. The MIT license does not grant rights to redistribute those assets independently.
 
-### Source Code
-The source code is licensed under the [MIT License](LICENSE).
+## Safety and ethics
 
-### Verified 3D Asset Attribution
-Detailed licensing and provenance are maintained in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md):
-* **Low Poly City Asset Pack:** By Calipo (Sketchfab, CC-BY 4.0).
-* **Low Poly Cars Pack:** By matisosanimation (Sketchfab, CC-BY 4.0).
-
-### Original Soundtrack & Audio
-* **Original Soundtrack (`apps/game/public/reality/`):** Composed by **Lê Quốc Khánh (Men Le)**. All rights reserved (not covered by the MIT license).
-* **Voice Acting Narration:** Recorded specifically for SCAMMAZE bilingual chapters.
-
----
-
-<p align="center">
-  Built with ❤️ for <strong>Kiroween 2026</strong>.
-</p>
+The story is fiction; the warning signs are real. Play with the supplied in-game data. Never enter real credentials, verification codes, or financial information. The game does not initiate a real money transfer. The goal is to practice checking identities, comparing evidence, and verifying requests independently before acting.
