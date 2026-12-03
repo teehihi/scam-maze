@@ -1,10 +1,11 @@
 # SCAMMAZE deployment
 
-> **Last reviewed:** 7 Nov 2026 · Status labels as defined in [OVERVIEW.md](OVERVIEW.md#1-status-legend).
+> **Last reviewed:** 3 Dec 2026 · Status labels as defined in [OVERVIEW.md](OVERVIEW.md#1-status-legend).
 >
-> **Nothing in sections 3–6 has been deployed or provisioned.** No AWS resources exist for
-> SCAMMAZE. **No custom domain has been purchased.** Do not deploy, provision or buy anything
-> without the owner's explicit approval (see [AGENTS.md](../../AGENTS.md)).
+> The game client is deployed on Cloudflare Workers Static Assets (section 1). The Vercel,
+> AWS API, S3/CloudFront and custom-domain plans remain unprovisioned. No AWS resources exist
+> for SCAMMAZE. **No custom domain has been purchased.** Follow
+> [AGENTS.md](../../AGENTS.md) before provisioning additional services or buying a domain.
 
 ## 1. Current deployment (`IMPLEMENTED`)
 
@@ -12,17 +13,21 @@
 |---|---|---|---|
 | Landing page | <https://teehihi.github.io/scam-maze/> | GitHub Actions `.github/workflows/deploy.yml` on every push to `main`; build target `apps/landing/dist` with `VITE_BASE=/scam-maze/` | `IMPLEMENTED` |
 | Pull request builds | Artifact `landing-dist` on each CI run | `.github/workflows/ci.yml` validates workspace `pnpm typecheck` and `pnpm build` | `IMPLEMENTED` |
-| Game client (`apps/game`) | Independent client build in `apps/game/dist` (port 5174 in dev) | Ready for Vercel deployment project | `IMPLEMENTED` (local & build ready) |
+| Game client (`apps/game`) | <https://scammaze-game.tee21052005.workers.dev/> | `pnpm build:game`, then `cf deploy ./dist` from `apps/game` | `IMPLEMENTED` |
 | Backend API | `TBD` | — | `PLANNED` |
-| Static asset CDN | `TBD` | — | `PLANNED` |
+| AWS static asset origin (S3/CloudFront) | `TBD` | — | `PLANNED` |
 
 ## 2. Environments and configuration
 
 | Environment | Landing URL | Game URL | Status |
 |---|---|---|---|
 | Local development | `http://localhost:5173` (`pnpm dev:landing`) | `http://localhost:5174` (`pnpm dev:game`) | `IMPLEMENTED` |
-| Pull request preview | CI artifact today; Vercel preview URL later | Vercel preview URL later | `IMPLEMENTED` |
-| Production | GitHub Pages URL above; Vercel project later | Vercel project later (e.g. `play.*` subdomain when domain purchased) | Landing `IMPLEMENTED`; Game `DEPLOYMENT READY` |
+| Pull request preview | CI artifact for landing | Not configured | Landing build artifact `IMPLEMENTED`; game preview `PLANNED` |
+| Production | GitHub Pages URL above | <https://scammaze-game.tee21052005.workers.dev/> | `IMPLEMENTED` |
+
+The game is a static-assets-only Worker deployed manually from the local build. Git-based
+automatic deployment is not configured. The current production Worker serves the game from `/`;
+players use **New Game** or **Continue** in the game menu.
 
 ### Environment variables
 
@@ -34,7 +39,7 @@
 | `VITE_API_BASE_URL` | Game client | Backend base URL (AWS-provided URL until custom domain exists) | `PROPOSED` |
 | `VITE_ASSET_BASE_URL` | Game client | CloudFront base URL for heavy assets | `PROPOSED` |
 
-## 3. Frontend on Vercel (`READY FOR DEPLOYMENT`)
+## 3. Vercel frontend option (not currently used)
 
 The repository is structured as a pnpm monorepo ready for independent Vercel projects:
 
@@ -142,9 +147,9 @@ infrastructure code should be applied without owner approval.**
 | Backend API | `api.<selected-domain>` | Not configured |
 | Static assets | `assets.<selected-domain>` or the CloudFront default domain | Not configured |
 
-Until a domain exists, use the GitHub Pages or Vercel default URL for the frontend, the
-AWS-provided endpoint for the API, and `localhost` in development, all through environment
-variables.
+Until a domain exists, use GitHub Pages for the landing page, the Cloudflare `workers.dev` URL
+for the game, the AWS-provided endpoint for the API, and `localhost` in development, all through
+environment variables.
 
 ### 6.2 How a domain would be connected later (high level, after purchase)
 
