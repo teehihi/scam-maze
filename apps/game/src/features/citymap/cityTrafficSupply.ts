@@ -3,13 +3,13 @@ import type { OBB2D, RoadEdge, VehicleAgent } from "../testbus/openworld/traffic
 import { testOBBvsOBB, vehicleToOBB } from "../testbus/openworld/traffic/collisionSystem";
 
 export const CITY_TRAFFIC_BUDGET = {
-  compatibility: { total:160, priorityPerDistrict:3 },
-  standard: { total:272, priorityPerDistrict:6 },
+  compatibility: { total:196, priorityPerDistrict:5, candidatesPerEdge:3 },
+  standard: { total:352, priorityPerDistrict:10, candidatesPerEdge:4 },
 } as const;
 
 type District = {id:string;x0:number;x1:number;z0:number;z1:number};
 export const CITY_TRAFFIC_DISTRICTS: readonly District[] = [
-  {id:"binh-tay",x0:-24,x1:24,z0:-185,z1:-88},
+  {id:"binh-tay",x0:-33,x1:32,z0:-192,z1:-70},
   {id:"hoa-hung",x0:-170,x1:-24,z0:5,z1:71},
   {id:"song-xanh",x0:122,x1:270,z0:-33,z1:18},
   {id:"vinfast",x0:129,x1:285,z0:-94,z1:-55},
@@ -61,7 +61,7 @@ export function cityPriorityCandidates(edges:Iterable<RoadEdge>, eligible:(edge:
   for(const edge of edges){
     if(edge.length<25 || !edge.outgoingTurns.length || !eligible(edge))continue;
     // Mid-block candidates are evenly spaced even on unevenly split avenues.
-    for(const f of [.27,.49,.70]){
+    for(const f of [.23,.35,.47,.59,.71,.79]){
       const s=edge.length*f;const p=sampleEdge(edge,s);
       const district=CITY_TRAFFIC_DISTRICTS.find(d=>p.x>=d.x0&&p.x<=d.x1&&p.z>=d.z0&&p.z<=d.z1);
       if(district)byDistrict.get(district.id)!.push({edge,s});

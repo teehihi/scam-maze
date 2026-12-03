@@ -961,7 +961,7 @@ export async function spawnCityVehicles(
     player?:()=>{x:number;z:number}; isCancelled?: () => boolean } = {},
 ): Promise<{ spawned: number; motorcycles: number; cars: number; priority: Record<string,number> }> {
   const profile=CITY_TRAFFIC_BUDGET[options.compatibility?"compatibility":"standard"];
-  const perEdge = Math.max(1, Math.floor(options.perEdge ?? 2));
+  const perEdge = Math.max(1, Math.floor(options.perEdge ?? profile.candidatesPerEdge));
   const target = Math.max(0, Math.floor(options.maxVehicles ?? profile.total));
   const result={spawned:0,motorcycles:0,cars:0,priority:{} as Record<string,number>};
   if (options.isCancelled?.() || !extension.edgeIds.length || target === 0) return result;

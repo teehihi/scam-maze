@@ -85,6 +85,8 @@ describe("budgeted Saigon route traffic",()=>{
     const run=await spawnCityVehicles(traffic,extension,new T.Group(),{compatibility});
     const cap=CITY_TRAFFIC_BUDGET[compatibility?"compatibility":"standard"];
     expect(run.spawned).toBe(cap.total);
+    expect(run.spawned).toBeGreaterThan(compatibility ? 160 : 272);
+    expect(Object.values(run.priority).reduce((sum,count)=>sum+count,0)).toBeGreaterThan(compatibility ? 12 : 24);
     expect(run.motorcycles).toBeGreaterThan(run.cars);
     expect(CITY_TRAFFIC_DISTRICTS.every(d=>(run.priority[d.id]??0)>0),JSON.stringify(run.priority)).toBe(true);
     expect(Object.values(run.priority).every(n=>n<=cap.priorityPerDistrict)).toBe(true);
