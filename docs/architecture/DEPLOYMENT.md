@@ -13,7 +13,7 @@
 |---|---|---|---|
 | Landing page | <https://scammaze.fun/> (custom domain; DNS/TLS setup pending) | GitHub Actions `.github/workflows/deploy.yml` on every push to `main`; build target `apps/landing/dist` with `VITE_BASE=/` and `VITE_GAME_URL=https://play.scammaze.fun/` | `IMPLEMENTED` (workflow); custom-domain verification `PENDING` |
 | Pull request builds | Artifact `landing-dist` on each CI run | `.github/workflows/ci.yml` validates workspace `pnpm typecheck` and `pnpm build` | `IMPLEMENTED` |
-| Game client (`apps/game`) | <https://play.scammaze.fun/>; fallback <https://scammaze-game.tee21052005.workers.dev/> | `pnpm build:game`, then `cf deploy ./dist` from `apps/game`; custom domain attached to Production Worker | `IMPLEMENTED` |
+| Game client (`apps/game`) | <https://play.scammaze.fun/>; fallback <https://scammaze-game.tee21052005.workers.dev/> | `.github/workflows/deploy-game.yml` builds `apps/game` and deploys the static assets to the existing Production Worker with `cf deploy ./dist` on relevant pushes to `main` | Workflow configured; requires GitHub Actions secrets |
 | Backend API | `TBD` | — | `PLANNED` |
 | AWS static asset origin (S3/CloudFront) | `TBD` | — | `PLANNED` |
 
@@ -25,9 +25,22 @@
 | Pull request preview | CI artifact for landing | Not configured | Landing build artifact `IMPLEMENTED`; game preview `PLANNED` |
 | Production | <https://scammaze.fun/> (GitHub Pages custom domain; DNS/TLS verification pending) | <https://play.scammaze.fun/> | Landing deployment workflow and Worker custom domain are configured; GitHub Pages HTTPS remains `PENDING` |
 
-The game is a static-assets-only Worker deployed manually from the local build. Git-based
-automatic deployment is not configured. The current production Worker serves the game from `/`;
-players use **New Game** or **Continue** in the game menu.
+The game is a static-assets-only Worker. Pull request CI builds it and runs `cf deploy ./dist
+--dry-run`; pushes to `main` that change game code, shared types, the workspace manifests, or the
+deployment workflow build and deploy it to the existing Production Worker. Manual runs are also
+available with `workflow_dispatch` from `main`. The Worker serves the game from `/`; players use
+**New Game** or **Continue** in the game menu.
+
+The deployment workflow requires these repository Actions secrets:
+
+| Secret | Purpose |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare token scoped to the SCAMMAZE account and the existing game Worker with deploy/edit access |
+| `CLOUDFLARE_ACCOUNT_ID` | Account containing the Worker |
+
+Create the token with the narrowest available Worker Editor scope, and add both values under
+**GitHub repository Settings → Secrets and variables → Actions**. Do not put either value in the
+repository or in a `VITE_*` variable. The workflow pins Cloudflare CLI `cf` to `1.0.0-rc.7`.
 
 ### Environment variables
 
