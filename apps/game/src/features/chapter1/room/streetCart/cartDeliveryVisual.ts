@@ -141,7 +141,7 @@ export function createCartDeliveryVisual(
       vendor.keepCupOutsideFingers(palm, current.cup.wallProfile, current.cup.height, gripAngle);
       // Seat the lid under the thumb, on the same horizontal grip axis.
       // Keep the fingertips curled around the outside of the cup.
-      const seatDepth = .068;
+      const seatDepth = .098;
       const fitAngle = actor.rotation.y + gripAngle;
       palm.x -= Math.cos(fitAngle) * seatDepth;
       palm.z += Math.sin(fitAngle) * seatDepth;
