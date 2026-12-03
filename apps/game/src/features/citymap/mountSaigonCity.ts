@@ -150,6 +150,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   };
 
   let stopBuildingAssets: (() => void) | undefined;
+  let stopBroadleaf: (() => void) | undefined;
   let stopMetroAsset: (() => void) | undefined;
   function dispose() {
     if (cancelled) return;
@@ -157,6 +158,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     ambientQueue?.dispose();
     stopBuildingAssets?.();
     stopMetroAsset?.();
+    stopBroadleaf?.();
     displayCars.dispose();
     assetReveal.dispose();
     geometryWarmup.dispose();
@@ -244,6 +246,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
             engine.citySolids.push({x0,x1,z0,z1});
             if (trafficStaticsReady) updateTrafficStatics();
           },
+          nativeBroadleaf: engine.street.nativeBroadleaf,
           nativeMissionLots: engine.street.nativeMissionLots,
           onParkPropMounted: (footprint) => { if (!cancelled) engine.citySolids.push(footprint); },
         })
@@ -268,6 +271,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         };
     if ("disposeBuildingAssets" in layer) stopBuildingAssets = layer.disposeBuildingAssets;
     if ("disposeMetroAsset" in layer) stopMetroAsset = layer.disposeMetroAsset;
+    if ("disposeBroadleaf" in layer) stopBroadleaf = layer.disposeBroadleaf;
     layer.update(
       options.resumePosition?.x ?? engine.camera.position.x,
       options.resumePosition?.z ?? engine.camera.position.z,

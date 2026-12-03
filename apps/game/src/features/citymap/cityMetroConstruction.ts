@@ -1,13 +1,18 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { disposeScene } from "../testbus/openworld/simulation/scene-kit";
+import { constructionFenceURL, instanceClosedRoadFence, mountConstructionNotices } from "./cityDeadEndHoarding";
+import { CONSTRUCTION_KIND } from "./cityConstructionLots";
+import type { StageCityAsset } from "./cityAssetReveal";
 import type { CityBuilding } from "./cityGen";
-import { metroConstructionParts, type SitePart } from "./cityMetroConstructionPlan";
+import { constructionOrientation, hasMetroConstructionVisual, metroConstructionParts, type SitePart } from "./cityMetroConstructionPlan";
 
 type SiteMaterial = SitePart["material"];
 
-function bake(parts: SitePart[]): THREE.BufferGeometry {
+function bake(parts: SitePart[], detailed = true): THREE.BufferGeometry {
   const geometries = parts.map(p => {
-    const largeConcrete = p.material === "concrete";
+    const largeConcrete = detailed && p.material === "concrete";
     const g = new THREE.BoxGeometry(p.w, p.h, p.d,
       largeConcrete ? Math.min(12, Math.ceil(p.w / 1.18)) : 1,
       largeConcrete ? Math.min(5, Math.ceil(p.h / .56)) : 1,
@@ -80,10 +85,15 @@ function fenceMaps(software: boolean): {map: THREE.DataTexture; normalMap: THREE
   return {map:tex(rgb,true),normalMap:software ? null : tex(normals,false)};
 }
 
-/** Local batches only; no extra lights, reflection pass, or render targets in the live world. */
-export function mountCityMetroConstruction(root: THREE.Object3D, buildings: readonly CityBuilding[], software: boolean) {
-  const parts = buildings.flatMap(metroConstructionParts);
-  if (!parts.length) return;
+export type ConstructionFallback = ReadonlyMap<string, readonly THREE.Object3D[]>;
+
+/** Share materials, keep geometry and visibility independent by parcel. */
+export function mountCityMetroConstruction(
+  root: THREE.Object3D, buildings: readonly CityBuilding[], software: boolean, stage?: StageCityAsset,
+): ConstructionFallback {
+  const sites = buildings.filter(hasMetroConstructionVisual);
+  const replaced = new Map<string, THREE.Mesh[]>();
+  if (!sites.length) return replaced;
   const concrete = maps(software), fence = fenceMaps(software);
   const finishes: Record<SiteMaterial, THREE.MeshStandardMaterialParameters> = {
     concrete: {...concrete, roughness: .94, normalScale: new THREE.Vector2(.82,.82)},
@@ -91,15 +101,91 @@ export function mountCityMetroConstruction(root: THREE.Object3D, buildings: read
     fence: {...fence, roughness: .68, metalness: .15},
     yard: {roughness: .98},
   };
-  const replaced: THREE.Mesh[] = [];
-  for (const id of ["concrete", "ground", "fence", "yard"] as const) {
-    const geo = bake(parts.filter(p => p.material === id));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true,...finishes[id]}));
-    mesh.name = "metro-hoa-hung-construction-" + id;
-    mesh.castShadow = !software && (id === "concrete" || id === "fence");
-    mesh.receiveShadow = !software;
-    root.add(mesh);
-    if (id === "concrete" || id === "ground") replaced.push(mesh);
+  const palette = Object.fromEntries(Object.entries(finishes).map(([id, finish]) =>
+    [id, new THREE.MeshStandardMaterial({vertexColors: true,...finish})])) as Record<SiteMaterial, THREE.MeshStandardMaterial>;
+  const neighborhood = sites.filter(b => b.kind === CONSTRUCTION_KIND);
+  for (const site of sites) {
+    const parts = metroConstructionParts(site);
+    const swap: THREE.Mesh[] = [];
+    for (const id of ["concrete", "ground", "fence", "yard"] as const) {
+      const geo = bake(parts.filter(p => p.material === id), site.kind !== CONSTRUCTION_KIND);
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, palette[id]);
+      mesh.name = site.id + "-construction-" + id;
+      mesh.castShadow = !software && (id === "concrete" || id === "fence");
+      mesh.receiveShadow = !software;
+      root.add(mesh);
+      if (id === "concrete" || id === "ground") swap.push(mesh);
+    }
+    replaced.set(site.id, swap);
+  }
+  if (neighborhood.length && typeof document !== "undefined") {
+    const frontage = new THREE.Group();
+    frontage.name = "neighborhood-construction-frontage";
+    root.add(frontage);
+    const notices = new THREE.Group();
+    mountConstructionNotices(notices, [0], 0, 2.35, 1.75);
+    const barrierHeight = .88;
+    const plots = neighborhood.map(site => {
+      const orientation = constructionOrientation(site);
+      const {yaw,cx,cz,w,d} = orientation;
+      const compact = Math.min(w,d) < 12;
+      const parent = new THREE.Group();
+      parent.name = site.id + "-frontage";
+      frontage.add(parent);
+      parent.position.set(cx, 0, cz);
+      parent.rotation.y = yaw;
+      const notice = notices.clone();
+      // The sign plane sits in front of the metal sheet, not inside it.
+      notice.position.set(w * -.19, compact ? -.18 : 0, -d * .5 + .719 * Math.min(1,d/12) - .026);
+      notice.name = site.id + "-construction-notice";
+      parent.add(notice);
+      const z = -d / 2 + .22;
+      const bounds = {x0:-w / 2 + .27,x1:w / 2 - .27,z0:z - .11,z1:z + .11};
+      const centers = Array.from({length:Math.ceil(w / 2.8)}, (_,i) => i);
+      const span = (bounds.x1-bounds.x0) / centers.length;
+      const bars: SitePart[] = [];
+      for (const i of centers) {
+        const x = bounds.x0 + span * (i + .5);
+        for (const y of [.25,.67]) bars.push({x,y,z,w:span-.04,h:.10,d:.06,material:"yard",color:"#a9382e"});
+        bars.push({x:x-span/2+.065,y:.04,z,w:.09,h:.83,d:.085,material:"yard",color:"#a33a30"});
+        bars.push({x:x-span/2+.065,y:0,z,w:.28,h:.075,d:.28,material:"yard",color:"#76675b"});
+      }
+      const fallback = new THREE.Mesh(bake(bars,false),palette.yard);
+      fallback.name = site.id + "-red-barrier-fallback";
+      parent.add(fallback);
+      return {parent,fallback,bounds};
+    });
+    // One GLB, one set of materials and textures. Each lot is independently frustum culled.
+    if (stage) void new GLTFLoader().loadAsync(constructionFenceURL).then(({scene}) => {
+      if (!root.parent) { disposeScene(scene); return; }
+      const instances = new THREE.Group();
+      const fences = plots.map(({parent,bounds}) => {
+        const fenceMesh = instanceClosedRoadFence(scene,bounds,software,barrierHeight);
+        if (fenceMesh) {
+          fenceMesh.name = parent.name + "-red-fence";
+          fenceMesh.position.copy(parent.position);
+          fenceMesh.rotation.copy(parent.rotation);
+          instances.add(fenceMesh);
+        }
+        return fenceMesh;
+      });
+      const discard = () => {
+        for (const fenceMesh of fences) fenceMesh?.dispose();
+        disposeScene(scene);
+      };
+      if (!instances.children.length) { discard(); return; }
+      try {
+        stage(instances, () => {
+          if (!root.parent) { discard(); return; }
+          frontage.add(instances);
+          plots.forEach(({fallback},i) => { if (fences[i]) fallback.visible = false; });
+        }, discard);
+      } catch (error) {
+        discard();
+        throw error;
+      }
+    }).catch(error => console.warn("[saigon] Construction fences unavailable; retaining fallback", error));
   }
   return replaced;
 }

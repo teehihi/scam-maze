@@ -1,3 +1,4 @@
+import { planNeighborhoodConstruction } from "./cityConstructionLots";
 import { retireBlockedRoadSpans } from "./cityBlockedRoadSpans";
 import { THD_LINK_CAP, THD_LINK_HALF, THD_LINK_ID, THD_LINK_X0, THD_LINK_X1, THD_LINK_Z, THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
 import { retireLttRearFrontage, setBackPasteurCorner } from "./cityLttRearFrontage";
@@ -2343,6 +2344,25 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   if(lttSouthSetback) {
     ({buildings,pois}=retireLttRearFrontage(buildings,pois));
     buildings=setBackPasteurCorner(buildings,protectedSolidRects);
+  }
+
+  if (realWorldOn && lttSouthSetback) {
+    const newSites = planNeighborhoodConstruction([
+      ...buildings, ...water, ...decks, ...blocks.flatMap(b => b.courts),
+      ...REAL_WORLD_RECTS, ...authoredLots, ...protectedSolidRects, ...coreReservations,
+      ...(pocketPark ? [pocketPark] : []),
+      ...(apartmentClearance ? [apartmentClearance.parcel] : []),
+    ], streets, pois, rectIntersectsStreetAsphalt);
+    if (newSites.length) {
+      // Do not leave a generated tree, sign or parked scooter inside a fenced lot.
+      // The lots are behind the pavement clearance; street-side props stay in place.
+      props = props.filter(p => !newSites.some(site => overlaps(site, propBounds(p.kind, p.x, p.z, p.rot))));
+      for (const site of newSites) {
+        const x = (site.x0 + site.x1) / 2, z = (site.z0 + site.z1) / 2;
+        const district = districts.find(d => d.tiles.some(t => x >= t.x0 && x <= t.x1 && z >= t.z0 && z <= t.z1));
+        buildings.push({...site,district: district?.id ?? site.district});
+      }
+    }
   }
 
   // --- 7. Đo bằng raster -----------------------------------------------------------------------

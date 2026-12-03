@@ -1,3 +1,4 @@
+import { cityBroadleafSection, enableCityBroadleafPilot, HOA_HUNG_TREE_LIMIT, mountHoaHungTreePilot, type BroadleafSection, type HoaHungTree } from "./cityHoaHungTrees";
 import { mountCityMetroConstruction } from "./cityMetroConstruction";
 import { mountCityMetroQuixel } from "./cityMetroQuixel";
 import { planLongQ9Backfill, selectMissionHouseSlots, type CityBuildingAssetSlot } from "./cityBuildingAssetPlan";
@@ -89,6 +90,7 @@ export interface CityLayerOptions {
   stageAsset?: StageCityAsset;
   missionHouses?: boolean;
   onRescueHouseMounted?: (bounds: CityRect) => void;
+  nativeBroadleaf?: readonly {tree:HoaHungTree;fallback:THREE.Object3D}[];
   nativeMissionLots?: readonly { slot: CityBuildingAssetSlot; legacy: readonly [THREE.Group, THREE.Group] }[];
 }
 
@@ -115,6 +117,7 @@ export interface CityLayer {
   update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number): void;
   disposeBuildingAssets?(): void;
   disposeMetroAsset?(): void;
+  disposeBroadleaf?(): void;
   trees: number;
   corridorTrees: number;
   furnitureModels: number;
@@ -158,8 +161,8 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const root = new THREE.Group();
   root.name = "saigon-procedural-city";
   (opts.parent ?? scene).add(root);
-  const metroFallback = mountCityMetroConstruction(root, city.buildings, SOFT_GL);
-  const metroAsset = import.meta.env.DEV && opts.stageAsset
+  const metroFallback = mountCityMetroConstruction(root, city.buildings, SOFT_GL, opts.stageAsset);
+  const metroAsset = opts.stageAsset
     ? mountCityMetroQuixel(root, city.buildings, SOFT_GL, metroFallback, opts.stageAsset)
     : undefined;
   const parkSolids: CityRect[] = [];
@@ -1051,10 +1054,16 @@ const addChunked = (
     // CÂY: cùng dáng cây tán rộng, thân phân nhánh và lá cong của Lý Thái Tổ trên mọi máy.
     // Máy phần mềm giữ nguyên hình thái nhưng chỉ trồng một nửa số cây, giảm còn 12 thẻ lá/cây và
     // tắt bóng — không đổi thành nón/cylinder; GPU thật giữ mật độ + 20 thẻ lá. Hai lớp vẫn instanced.
+    const allowBroadleaf = opts.stageAsset && enableCityBroadleafPilot(SOFT_GL, typeof window==="undefined" ? "" : window.location.search);
+    const broadleaf: BroadleafSection[] = [];
+    if (allowBroadleaf && opts.nativeBroadleaf?.length) broadleaf.push({
+      id:"market",trees:opts.nativeBroadleaf.map(p=>p.tree),fallbacks:[...new Set(opts.nativeBroadleaf.map(p=>p.fallback))],
+    });
     let treeWind: { uTime: { value: number }; uWind: { value: number } } | null = null;
     let renderedTreeCount = 0;
     if ((meshData.trunks.length && meshData.trunks.length === meshData.canopies.length) || streetscape.shadeTrees.length) {
       const batch = new SaigonBotanicalBatch();
+      const sections=new Map<string,{fallback:SaigonBotanicalBatch;trees:HoaHungTree[]}>();
       const treeLod = resolveCityTreeLod(SOFT_GL);
       for (let i = 0; i < Math.min(meshData.trunks.length, meshData.canopies.length); i += treeLod.stride) {
         const t = meshData.trunks[i];
@@ -1066,7 +1075,20 @@ const addChunked = (
         const radius=GENERATED_TREE_CROWN_RADIUS_M*scale;
         const plantedY=crown?(surface.onSurface(t.x,t.z,"sidewalk")?CURB_HEIGHT:ground.position.y):t.y;
         furniturePlacementBounds.push(boundsAt(t.x,t.z,.24*scale));
-        batch.addShadeTree(t.x,plantedY,t.z,scale,treeLod.leafCards,crown?{
+        const section=crown && Math.min(crown.halfWidthX,crown.halfWidthZ)>=1.15 && allowBroadleaf ? cityBroadleafSection(t.x,t.z) : undefined;
+        let target=batch;
+        if (section && crown) {
+          let entry=sections.get(section);
+          if (!entry) {
+            entry={fallback:new SaigonBotanicalBatch(),trees:[]};
+            sections.set(section,entry);
+          }
+          if (entry.trees.length<HOA_HUNG_TREE_LIMIT) {
+            entry.trees.push({x:t.x,y:plantedY,z:t.z,scale,halfX:crown.halfWidthX,halfZ:crown.halfWidthZ});
+            target=entry.fallback;
+          }
+        }
+        target.addShadeTree(t.x,plantedY,t.z,scale,treeLod.leafCards,crown?{
           x:Math.min(1,crown.halfWidthX/radius),z:Math.min(1,crown.halfWidthZ/radius),
         }:undefined);
         renderedTreeCount += 1;
@@ -1091,7 +1113,15 @@ const addChunked = (
       }
       const trees = new THREE.Group();
       trees.name = "city-trees";
-      batch.commit(trees, createRealTreeBarkPBR(1, 3), wind, treeLod.castTrunkShadow, { castLeafShadow: false });
+      const bark=createRealTreeBarkPBR(1,3);
+      batch.commit(trees, bark, wind, treeLod.castTrunkShadow, { castLeafShadow: false });
+      for (const [id,entry] of sections) {
+        const fallback=new THREE.Group();
+        fallback.name="classic-street-trees-"+id;
+        entry.fallback.commit(fallback,bark,wind,treeLod.castTrunkShadow,{castLeafShadow:false});
+        trees.add(fallback);
+        broadleaf.push({id,trees:entry.trees,fallbacks:[fallback]});
+      }
       root.add(trees);
       // The camera looks along this curb for the entire Long Q9 reveal. Batch the hero trees
       // separately so dense crowns remain visible even on software mode, without thickening
@@ -1267,11 +1297,14 @@ const addChunked = (
   const allHouseSlots = [...buildingSlots, ...nativeLots.map(({slot}) => slot), ...(rescueHouse ? [rescueHouse] : [])];
   const authoredBuildings = opts.stageAsset && allHouseSlots.length
     ? mountCityBuildingAssets(root, allHouseSlots, fallbackGroups, opts.stageAsset, undefined, opts.onRescueHouseMounted) : undefined;
+  const broadleafPilot = allowBroadleaf && opts.stageAsset
+    ? mountHoaHungTreePilot(root,broadleaf,SOFT_GL,opts.stageAsset) : undefined;
   return {
     root,
     surface,
     disposeBuildingAssets: authoredBuildings?.stop,
     disposeMetroAsset: metroAsset?.stop,
+    disposeBroadleaf: broadleafPilot?.stop,
     streetCrossingClearance,
     furniturePlacementBounds,
     rejectedUtilitySites: meshData.rejectedUtilitySites,
@@ -1292,6 +1325,7 @@ const addChunked = (
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
       authoredBuildings?.update(cameraX, cameraZ);
       metroAsset?.update(cameraX, cameraZ);
+      broadleafPilot?.update(cameraX,cameraZ);
       riverView?.setNight(nightFactor);
       for (const {mesh,center,radius} of furnitureDraws) {
         const max=(mesh.visible?137:119)+radius;

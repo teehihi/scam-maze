@@ -27,7 +27,7 @@ describe("Hòa Hưng open construction frame", () => {
   });
   it("replaces the real city footprint with only four opaque, bounded batches and no lights", () => {
     const city = buildSaigonLayout([]);
-    const lots = city.buildings.filter(hasMetroConstructionVisual);
+    const lots = city.buildings.filter(b => b.anchor === "metro-hoa-hung" && hasMetroConstructionVisual(b));
     expect(lots).toHaveLength(1);
     const [site] = lots;
     expect(site.walkable).not.toBe(true);
@@ -41,8 +41,8 @@ describe("Hòa Hưng open construction frame", () => {
     try {
       for (const software of [false, true]) {
         const root = new THREE.Group();
-        const replacements = mountCityMetroConstruction(root, city.buildings, software);
-        expect(replacements).toHaveLength(2); // The private finish can only swap concrete + ground.
+        const replacements = mountCityMetroConstruction(root, lots, software);
+        expect(replacements.get(site.id)).toHaveLength(2); // The private finish can only swap concrete + ground.
         expect(root.children).toHaveLength(4);
         expect(root.children.every(m => m instanceof THREE.Mesh)).toBe(true);
         const meshes = root.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
