@@ -45,7 +45,8 @@ it("lets a street Continue use P and saves the actual phone and cash debits", ()
   }
   render(<Layer />);
   expect(cart.interact(scene)).toBe(true);
-  cart.choose(); cart.choose();
+  cart.choose("order", "bac-xiu"); cart.finishHandoff();
+  expect(cart.view(scene).drink).toBe("bac-xiu");
   fireEvent.keyDown(window, { code: "KeyP", key: "p" });
   const unlock = screen.queryByTestId("phone-unlock");
   if (unlock) fireEvent.click(unlock);

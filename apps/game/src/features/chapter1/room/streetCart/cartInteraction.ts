@@ -1,11 +1,11 @@
 import type { CartPayment, CartPaymentState } from "../../../../game/narrative/streetCartLedger";
-import type { CartTurn } from "./cartDialogue";
+import { CART_MENU, type CartDrink, type CartTurn } from "./cartDialogue";
 
 export type CartHost = { payment: () => CartPaymentState | null; pay: (method: CartPayment) => boolean };
 export type CartPosition = { x: number; y: number; z: number };
 type CartPose = { x: number; y: number; z: number; yaw: number; pitch: number };
 export type CartScene = { near: boolean; counter: boolean; scan: boolean };
-export type CartView = { invitation?: string | null; turn: CartTurn | null; bank: boolean; canScan: boolean; scanned: boolean; paid: boolean; insufficient: boolean };
+export type CartView = { invitation?: string | null; turn: CartTurn | null; drink: CartDrink | null; bank: boolean; canScan: boolean; scanned: boolean; paid: boolean; insufficient: boolean };
 // Chợ Lớn: east sidewalk, past the destination shelter but before the market crossing.
 export const CART_SITE = { x: 3.75, y: 0.147, z: -135.25, yaw: Math.PI / 2 };
 // Uniformly scale both 3 m carts to about 2.2 m; keep the vendor and plaque full-size.
@@ -42,29 +42,29 @@ export function cartRange(pose: CartPose): CartScene {
   };
 }
 
-export function cartReturnLook(pose: CartPose, dt: number) {
-  const dx = CART_VENDOR.x - pose.x, dz = CART_VENDOR.z - pose.z;
+export function cartReturnLook(pose: CartPose, dt: number, target = { ...CART_VENDOR, y: CART_VENDOR.y + 1.55 }) {
+  const dx = target.x - pose.x, dz = target.z - pose.z;
   const heading = Math.atan2(-dx, -dz);
   const yaw = pose.yaw + Math.atan2(Math.sin(heading - pose.yaw), Math.cos(heading - pose.yaw)) * (1 - Math.exp(-dt * 8));
-  const targetPitch = Math.atan2(CART_VENDOR.y + 1.55 - (pose.y + 1.62), Math.hypot(dx, dz));
+  const targetPitch = Math.atan2(target.y - (pose.y + 1.62), Math.hypot(dx, dz));
   return { yaw, pitch: pose.pitch + (targetPitch - pose.pitch) * (1 - Math.exp(-dt * 8)) };
 }
 
 export function createCartInteraction(host: CartHost) {
-  let ordered = false, scanned = false, insufficient = false, turn: CartTurn | null = null;
+  let drink: CartDrink | null = null, scanned = false, insufficient = false, turn: CartTurn | null = null;
   const view = (scene: CartScene): CartView => {
     const payment = host.payment();
     return {
-      turn, insufficient, scanned,
-      bank: scene.near && ((ordered && payment === "unpaid") || payment === "cash-owed"),
-      canScan: scene.scan && ordered && payment === "unpaid" && !turn,
+      turn, drink, insufficient, scanned,
+      bank: scene.near && ((drink !== null && turn !== "serve" && payment === "unpaid") || payment === "cash-owed"),
+      canScan: scene.scan && drink !== null && payment === "unpaid" && !turn,
       paid: payment === "cash-owed",
     };
   };
   const canInteract = (scene: CartScene) => {
     const payment = host.payment();
     return scene.counter && !turn && payment !== null && payment !== "settled" &&
-      (payment === "cash-owed" || !ordered || scanned);
+      (payment === "cash-owed" || drink === null || scanned);
   };
   return {
     view, canInteract,
@@ -73,7 +73,7 @@ export function createCartInteraction(host: CartHost) {
       if (!scene.counter || turn || payment === null || payment === "settled") return false;
       insufficient = false;
       if (payment === "cash-owed") turn = "call-back";
-      else if (!ordered) turn = "order";
+      else if (drink === null) turn = "order";
       else if (scanned) turn = "question";
       else return false;
       return true;
@@ -96,10 +96,15 @@ export function createCartInteraction(host: CartHost) {
       }
       return false;
     },
-    choose() {
+    choose(expectedTurn?: CartTurn, choice?: CartDrink) {
+      if (expectedTurn !== undefined && turn !== expectedTurn) return;
       switch (turn) {
-        case "order": ordered = true; turn = "serve"; break;
-        case "serve": case "cash-safe": case "cash-twice": turn = null; break;
+        case "order":
+          if (!choice || !CART_MENU.some((item) => item.id === choice)) return;
+          drink = choice;
+          turn = "serve";
+          break;
+        case "cash-safe": case "cash-twice": turn = null; break;
         case "call-back": turn = "check-payment"; break;
         case "question": case "check-payment": {
           const twice = turn === "check-payment";
@@ -109,9 +114,12 @@ export function createCartInteraction(host: CartHost) {
         }
       }
     },
+    finishHandoff() {
+      if (turn === "serve") turn = null;
+    },
     close() {
       // Pause/Escape can close optional conversation, but cannot skip the pending payment.
-      if (turn !== "call-back" && turn !== "check-payment") turn = null;
+      if (turn !== "serve" && turn !== "call-back" && turn !== "check-payment") turn = null;
       insufficient = false;
     },
   };

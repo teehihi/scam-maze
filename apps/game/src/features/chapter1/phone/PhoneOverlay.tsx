@@ -161,7 +161,8 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
   const heldLayout = useMemo(() => heldPhoneLayout(viewport, held?.besideLaptop), [viewport, held?.besideLaptop]);
   const [requestedRoute, setRoute] = useState<PhoneRoute>(initialRoute);
   const cartBankAvailable = cartBank !== undefined;
-  const route = requestedRoute === "cart-bank" && !cartBankAvailable ? "home" : requestedRoute;
+  const route = requestedRoute === "cart-bank" && !cartBankAvailable ? "home"
+    : requestedRoute === "device:bank" && cartBankAvailable ? "cart-bank" : requestedRoute;
   useEffect(() => {
     if (requestedRoute === "cart-bank" && !cartBankAvailable) setRoute("home");
   }, [requestedRoute, cartBankAvailable]);
@@ -268,6 +269,7 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
         }
       : null;
 
+  const deviceEntries = device ? deviceAppEntries(device.view, "phone", tx) : [];
   let content: ReactNode;
   if (route === "cart-bank" && cartBank) {
     content = <CartBankApp context={cartBank} />;
@@ -383,10 +385,10 @@ export const PhoneOverlay: React.FC<PhoneOverlayProps> = ({
           onOpenApp={setRoute}
           showVoicemail={!device || records.voicemail !== null || records.summaries.length > 0}
           showBrowser={device !== undefined && mobile !== undefined}
-          showCartBank={cartBankAvailable && !device}
+          showCartBank={cartBankAvailable && !deviceEntries.some((entry) => entry.app === "bank")}
           extraApps={
             device
-              ? deviceAppEntries(device.view, "phone", tx).map((entry) => ({
+              ? deviceEntries.map((entry) => ({
                   id: entry.app,
                   label: entry.label,
                   // The pages of the web live in the mail data but are not messages.

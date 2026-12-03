@@ -1,6 +1,22 @@
 export type CartTurn = "order" | "serve" | "question" | "call-back" | "check-payment" | "cash-safe" | "cash-twice";
 type Pair = { vi: string; en: string };
 
+export const CART_MENU = [
+  { id: "milk", vi: "Cà phê sữa đá", en: "Iced coffee with condensed milk" },
+  { id: "black", vi: "Cà phê đen đá", en: "Iced black coffee" },
+  { id: "bac-xiu", vi: "Bạc xỉu", en: "Bạc xỉu (milk coffee)" },
+] as const;
+export type CartDrink = (typeof CART_MENU)[number]["id"];
+
+export function cartDialogueLine(turn: CartTurn, drink: CartDrink | null) {
+  if (turn !== "serve" || drink === null) return CART_LINES[turn];
+  const item = CART_MENU.find((entry) => entry.id === drink) ?? CART_MENU[0];
+  return {
+    alex: { vi: `Cho con một ly ${item.vi.toLocaleLowerCase("vi-VN")} nghen cô.`, en: `One ${item.id === "bac-xiu" ? "bạc xỉu" : item.en.toLowerCase()}, please.` },
+    vendor: { vi: "Rồi, mười lăm ngàn nghen con. Mã ở ngay trước xe đó.", en: "That’ll be fifteen thousand. The code’s right on the cart." },
+  };
+}
+
 export const CART_SPEAKER: Pair = { vi: "Cô bán cà phê", en: "Coffee vendor" };
 export const CART_LINES: Record<CartTurn, { alex?: Pair; vendor: Pair }> = {
   order: { vendor: { vi: "Uống gì con?", en: "What can I get you?" } },

@@ -1,3 +1,4 @@
+import type { CartDrink, CartTurn } from "./streetCart/cartDialogue";
 import { StreetCartDialogue } from "./streetCart/StreetCartDialogue";
 import type { CartView } from "./streetCart/cartInteraction";
 import { MinhChapterDialogue } from "./MinhChapterDialogue";
@@ -46,7 +47,7 @@ export interface OutsideWorldState {
   radar?: SaigonRadarData | null;
   dog?: DogEncounterHud | null;
   cart?: CartView;
-  chooseCart?: () => void;
+  chooseCart?: (turn: CartTurn, drink?: CartDrink) => void;
   scanCart?: () => boolean;
   transferCart?: () => boolean;
   /** Active street Story NPC conversation when talking outside. */
@@ -266,7 +267,7 @@ export function useOutsideWorld(
     ...state,
     selectStoryReply,
     closeStoryDialogue,
-    chooseCart: () => handleRef.current?.cartActions?.choose(),
+    chooseCart: (turn, drink) => handleRef.current?.cartActions?.choose(turn, drink),
     scanCart: () => handleRef.current?.cartActions?.scan() ?? false,
     transferCart: () => handleRef.current?.cartActions?.transfer() ?? false,
   };
@@ -349,7 +350,7 @@ export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudP
         </p>
       )}
       {state.cart?.turn && (
-        <StreetCartDialogue locale={locale} turn={state.cart.turn} insufficient={state.cart.insufficient} choose={state.chooseCart} />
+        <StreetCartDialogue locale={locale} turn={state.cart.turn} drink={state.cart.drink} insufficient={state.cart.insufficient} choose={state.chooseCart} />
       )}
       {/* Normal street conversations yield while the vendor is speaking. */}
       {!state.cart?.turn && ((isSuperCubStopDialogue(state.storyDialogue) || state.storyDialogue?.npcId === "unverified_driver") ? (
