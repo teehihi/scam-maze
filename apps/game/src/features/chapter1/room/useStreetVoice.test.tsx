@@ -1,7 +1,7 @@
 // The player picks Alex's reply as text. Only the NPC can play voice during the street exchange.
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lineVoiceKey, setLineAudioFactoryForTests, type LineAudio } from "../device/lineVoice";
+import { lineVoiceKey, setLineAudioFactoryForTests, setLineVoiceHeld, type LineAudio } from "../device/lineVoice";
 import type { ActiveStoryNpcDialogue, AmbientStreetBark } from "../../testbus/openworld/simulation/storyNpcs";
 import { useStreetVoice } from "./useOutsideWorld";
 
@@ -107,6 +107,34 @@ describe("street voice", () => {
     await act(async () => created[0].fire("ended"));
     await flush();
     expect(created).toHaveLength(1);
+  });
+
+  it("keeps the same Cô Ba recording across Pause/Settings and does not start a different one under the menu", async () => {
+    setup();
+    const cue = (voiceId: string) => dialogue(null, voiceId);
+    const view = renderHook(
+      ({ paused, voiceId }: { paused: boolean; voiceId: string }) =>
+        useStreetVoice(cue(voiceId), null, "en", { soundEnabled: true, englishFallback: false }, null, paused),
+      { initialProps: { paused: false, voiceId: "m02.coba.after.thanks" } },
+    );
+    await ready(0);
+    const before = created[0];
+    before.currentTime = 2.3;
+    const play = vi.spyOn(before, "play");
+    const pause = vi.spyOn(before, "pause");
+    act(() => setLineVoiceHeld(true));
+    view.rerender({ paused: true, voiceId: "m02.coba.after.recap" });
+    await flush();
+    expect(created).toEqual([before]);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(play).not.toHaveBeenCalled();
+    expect(lineVoiceKey()).toBe("street-line:7");
+    act(() => setLineVoiceHeld(false));
+    view.rerender({ paused: false, voiceId: "m02.coba.after.thanks" });
+    await flush();
+    expect(created).toEqual([before]);
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(before.currentTime).toBe(2.3);
   });
 
   it("is silent with sound off", async () => {

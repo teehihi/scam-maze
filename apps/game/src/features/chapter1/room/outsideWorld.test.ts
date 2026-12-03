@@ -4,6 +4,7 @@ import type { attachOutsideWorld, OutsideWorldHooks } from "./outsideWorld";
 let outsideWorld: typeof import("./outsideWorld");
 import { RoomStoryBridge } from "./roomStoryBridge";
 import { ChapterTimeline } from "../world/chapterTimeline";
+import { CART_BODY, CART_SITE, CART_VENDOR } from "./streetCart/cartInteraction";
 import { resolveStoryNpcDialogue } from "../../../game/narrative/chapter1/storyCast";
 import type { ActiveStoryNpcDialogue } from "../../testbus/openworld/simulation/storyNpcs";
 import type { OpenWorldEngine, OpenWorldSnapshot } from "../../testbus/openworld/world/OpenWorldEngine";
@@ -30,9 +31,11 @@ const mocks = vi.hoisted(() => ({
   nativeDialogue: vi.fn(),
   selectNativeReply: vi.fn(),
   closeNativeDialogue: vi.fn(),
+  mountStreetCart: vi.fn(),
 }));
 
 vi.mock("../../khupho/world/streetFurniture", () => ({ loadStreetFurniture: mocks.furniture }));
+vi.mock("./streetCart/mountStreetCart", () => ({ mountStreetCart: mocks.mountStreetCart }));
 vi.mock("./chapterSuperCub", () => ({ mountChapterSuperCub: mocks.mountCub }));
 vi.mock("../../citymap/mountSaigonCity", () => ({ mountSaigonCity: mocks.mount, prepareSaigonCityLayout: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
@@ -40,6 +43,12 @@ vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
     atmosphere = { state: { nightFactor: .4, rainIntensity: .1 } };
     backdrop = { texture: "street" };
     windowFrameId = 0;
+    street = { solids: [] };
+    outdoorRoot = {};
+    feet = new Vector3();
+    yaw = 0;
+    pitch = 0;
+    onBus = false;
     districts = { startOptionalLife: mocks.startOptionalLife };
     traffic = { signals: { update: vi.fn() }, step: vi.fn() };
     storyNpcs = { getActiveDialogue: mocks.nativeDialogue };
@@ -287,6 +296,55 @@ describe("Chapter 1 embedded Saigon map", () => {
     fixture.view().stepPlay(.016, input);
     expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
     handle?.dispose();
+  });
+
+  it.each([
+    { x: CART_SITE.x - 1.5, z: CART_VENDOR.z },
+    { x: CART_VENDOR.x - .1, z: CART_BODY.z1 + .45 },
+  ])("waits until Continue reveals the saved approach at $x/$z before greeting and accepting E", async ({ x, z }) => {
+    const fixture = makeRoom();
+    fixture.room.isEntryCovered = true;
+    fixture.room.outdoors = true;
+    const initial = { x, y: CART_SITE.y, z };
+    const yaw = Math.atan2(initial.x - CART_VENDOR.x, initial.z - CART_VENDOR.z);
+    const resumePose = {
+      position: [initial.x, initial.y, initial.z], yaw,
+      placement: { version: 1, space: "saigon", pitch: 0 },
+    } as NonNullable<OutsideWorldHooks["resumePose"]>;
+    const bridge = new RoomStoryBridge();
+    const onSnapshot = vi.fn();
+    const timeline = new ChapterTimeline();
+    const pay = vi.fn();
+    bridge.attach({ streetCart: { payment: () => "unpaid", pay } } as Parameters<RoomStoryBridge["attach"]>[0]);
+    vi.mocked(mocks.nativeDialogue).mockReturnValue(null);
+    mocks.mountStreetCart.mockReturnValue({
+      ready: true, step: vi.fn(), stepDelivery: vi.fn(), stepQrInspection: vi.fn(), lookAtReceipt: vi.fn(),
+      inspectedQr: false, dispose: vi.fn(),
+    });
+    const host = (await fixture.attach({ resumePose, onSnapshot, cubBridge: bridge, timeline }))!;
+    host.world.feet.set(initial.x, initial.y, initial.z);
+    host.world.yaw = yaw;
+    const emit = mocks.constructor.mock.calls[0][1] as (snap: OpenWorldSnapshot) => void;
+    const snap = () => emit({ onBus: false, storyDialogue: null, prompt: null } as OpenWorldSnapshot);
+    const input = { ...sampleLens, yaw, pitch: 0, door: 0, keys: new Set<string>() };
+    // The scene can already be stepping under Continue's entry curtain.
+    timeline.setRunning(true);
+    fixture.view().stepPlay(.016, input);
+    snap();
+    expect(onSnapshot.mock.lastCall?.[5]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(4_000);
+    fixture.room.isEntryCovered = false;
+    fixture.view().stepPlay(.016, input);
+    snap();
+    expect(onSnapshot.mock.lastCall?.[0].prompt).toMatch(/^\[E\]/);
+    expect(onSnapshot.mock.lastCall?.[5]?.invitation).toBeTruthy();
+    expect(onSnapshot.mock.lastCall?.[5]?.turn).toBeNull();
+    fixture.view().interact();
+    snap();
+    expect(onSnapshot.mock.lastCall?.[5]?.turn).toBe("order");
+    expect(pay).not.toHaveBeenCalled();
+    host.dispose();
+    mocks.mountStreetCart.mockReset();
   });
 
   it("answers the chosen driver question, rejects stale double-clicks, and only boards after explicit consent", async () => {

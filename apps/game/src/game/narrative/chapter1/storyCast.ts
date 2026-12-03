@@ -26,6 +26,7 @@ export type StoryNpcActivity =
   | "waiting_bus";
 
 export type StoryNpcPropKind =
+  | "none"
   | "cafe_laptop"
   | "phone_chat"
   | "phone_gold"
@@ -329,7 +330,7 @@ export const STORY_NPC_CAST: readonly StoryNpcProfile[] = [
       height: 1.58,
       // Owner-supplied market scan, auto-rigged (scripts/rig-tpose.cjs `cobaMarket`).
       modelFile: "npc-coba-market.optimized.glb",
-      propKind: "clipboard",
+      propKind: "none",
       stagingCue: { en: "At the market office main entrance in Chợ Lớn", vi: "Ở cửa chính văn phòng chợ tại Chợ Lớn" },
       district: { en: "Chợ Lớn Market Office · District 5", vi: "Văn phòng chợ Chợ Lớn · Quận 5" },
     },

@@ -97,7 +97,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   const vendorMayInvite = () => hooks.cubBridge?.streetCart.payment() === "unpaid";
   let cartInviteUntil = 0;
   let serving: { elapsed: number; putAway: boolean } | null = null;
-  const cartLocale = () => i18n.language.startsWith("vi") ? "vi" : "en";
+  const cartLocale = () => i18n.language?.startsWith("vi") ? "vi" : "en";
   let cartReceipt: ReturnType<typeof mountCartReceipt> = null;
   let streetCart: ReturnType<typeof mountStreetCart> = null;
   const cartPose = () => ({ x: world.feet.x, y: world.feet.y, z: world.feet.z, yaw: world.yaw, pitch: world.pitch });
@@ -136,7 +136,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         { ...driver, turn: { ...driver.turn, replies: shownDriverChoices } } : native);
       const snapshot = dialogue ? { ...snap, prompt: null, storyDialogue: dialogue } :
         cub?.active ? { ...snap, prompt: null } : prompt === snap.prompt ? snap : { ...snap, prompt };
-      if (cart && streetCart?.ready && room.outdoors && !world.onBus) {
+      if (cart && streetCart?.ready && room.outdoors && !room.isEntryCovered && !world.onBus) {
         const scene = cartRange(cartPose());
         const view = cart.view(scene);
         const available = hooks.cubBridge?.streetCart.payment() === "unpaid" &&
@@ -148,9 +148,9 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         const canTalk = !dialogue && !cub?.active && !hooks.cubBridge?.overlayOpen() && cart.canInteract(scene);
         if (view.turn || view.bank || invitation || canTalk) {
           const prompt = canTalk
-            ? `[E] ${i18n.language.startsWith("vi") ? "Nói chuyện với cô bán cà phê" : "Talk to the coffee vendor"}` : snapshot.prompt;
+            ? `[E] ${cartLocale() === "vi" ? "Nói chuyện với cô bán cà phê" : "Talk to the coffee vendor"}` : snapshot.prompt;
           const phoneHint = view.bank && !view.paid && !view.scanned && !prompt
-            ? `[P] ${i18n.language.startsWith("vi") ? "Mở điện thoại để quét mã" : "Open phone to scan the code"}` : null;
+            ? `[P] ${cartLocale() === "vi" ? "Mở điện thoại để quét mã" : "Open phone to scan the code"}` : null;
           hooks.onSnapshot({ ...snapshot, prompt: view.turn ? null : prompt ?? phoneHint }, true, dog?.hud, canFastForwardRide, radarMap, {
             ...view, invitation, inspectionPending: isCartInspectionTurn(view.turn) && !streetCart.inspectedQr,
           });
@@ -280,7 +280,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
         const view = nearCart ? cart.view(cartScene) : null;
         const invite = vendorCallout.step({
           position: pose, yaw: pose.yaw, nowMs: now,
-          available: view !== null && delta > 0 && Math.abs(pose.y - CART_SITE.y) < .65 && room.outdoors &&
+          available: view !== null && delta > 0 && Math.abs(pose.y - CART_SITE.y) < .65 && room.outdoors && !room.isEntryCovered &&
             !cub?.active && !hooks.cubBridge?.overlayOpen() && !view.bank && !view.turn &&
             vendorMayInvite() && !world.storyNpcs.getActiveDialogue(),
         });
@@ -329,7 +329,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       // Repeated E in a driver conversation must never pick a paid option on the player's behalf.
       const active = cub ? world.storyNpcs.getActiveDialogue() : null;
       if (cub && active?.npcId === "unverified_driver" && !active.closing) return;
-      if (cart && streetCart?.ready && room.outdoors && !world.onBus && !hooks.cubBridge?.overlayOpen()
+      if (cart && streetCart?.ready && room.outdoors && !room.isEntryCovered && !world.onBus && !hooks.cubBridge?.overlayOpen()
         && !world.storyNpcs.getActiveDialogue()) {
         const scene = cartRange(cartPose());
         if (cart.view(scene).turn || cart.interact(scene)) return;

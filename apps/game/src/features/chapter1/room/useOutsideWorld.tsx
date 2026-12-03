@@ -279,6 +279,8 @@ export interface OutsideHudProps {
   state: OutsideWorldState;
   /** Suppresses the street prompt when the room door prompt is already displayed on screen. */
   suppressPrompt?: boolean;
+  /** Keep the recorded turn mounted while the pause/settings menu hides the street HUD. */
+  paused?: boolean;
   /** Sound settings of the chapter: the recorded street voice obeys them. */
   voice?: StreetVoiceSettings;
 }
@@ -303,6 +305,7 @@ export function useStreetVoice(
   locale: GameLocale,
   voice: StreetVoiceSettings | undefined,
   vendorCue: CartVendorCue | null = null,
+  paused = false,
 ): void {
   const soundOn = voice?.soundEnabled ?? true;
   const englishFallback = voice?.englishFallback ?? false;
@@ -316,27 +319,39 @@ export function useStreetVoice(
   const key = vendorCue ? `street-cart:${vendorCue}` :
     lineKey === null ? `street-bark:${voiceId}` : `street-line:${lineKey}`;
 
+  const lastLiveCue = useRef<{ key: string; locale: GameLocale; clipUrl: string | null } | null>(null);
   useEffect(() => {
-    if (!soundOn || clipUrl === null) return undefined;
+    if (!soundOn) lastLiveCue.current = null;
+    else if (!paused) lastLiveCue.current = { key, locale, clipUrl };
+  }, [soundOn, paused, key, locale, clipUrl]);
+
+  // Preserve the already-requested line and its playback position. An
+  // incidental vendor invitation is not a conversation to resume after pause.
+  const committed = paused ? lastLiveCue.current : { key, locale, clipUrl };
+  const liveKey = committed?.key;
+  const liveLocale = committed?.locale;
+  const liveClip = paused && liveKey === "street-cart:callout" ? null : committed?.clipUrl;
+  useEffect(() => {
+    if (!soundOn || !liveKey || !liveLocale || !liveClip) return undefined;
     const scope = new AbortController();
-    void playLineVoice(key, "", locale, clipUrl, { synthetic: false, signal: scope.signal });
+    void playLineVoice(liveKey, "", liveLocale, liveClip, { synthetic: false, signal: scope.signal });
     return () => {
       scope.abort();
-      if (lineVoiceKey() === key) stopLineVoice();
+      if (lineVoiceKey() === liveKey) stopLineVoice();
     };
-  }, [soundOn, locale, key, clipUrl]);
+  }, [soundOn, liveLocale, liveKey, liveClip]);
 }
 
 /** Street prompt, cinematic district arrival banner, ambient/bump whispers, and cinema Story NPC dialogue while outside. */
-export function OutsideHud({ state, suppressPrompt = false, voice }: OutsideHudProps) {
+export function OutsideHud({ state, suppressPrompt = false, paused = false, voice }: OutsideHudProps) {
   const { t } = useTranslation("chapter1");
   const { t: streetText } = useTranslation("worlds");
   const language = useGameLocale();
   const locale: GameLocale = language === "vi" ? "vi" : "en";
   const vendorInvite = !state.storyDialogue && !suppressPrompt && state.cart?.invitation;
   const vendorCue = state.outdoors ? state.cart?.turn ?? (vendorInvite ? "callout" : null) : null;
-  useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice, vendorCue);
-  if (!state.outdoors) return null;
+  useStreetVoice(state.storyDialogue, state.ambientBark, locale, voice, vendorCue, paused);
+  if (!state.outdoors || paused) return null;
   const dog = state.dog;
   const prompt = state.canFastForwardRide
     ? `[F] ${t("busRide.fastForward")}`

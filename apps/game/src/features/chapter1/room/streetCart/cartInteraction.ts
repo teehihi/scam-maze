@@ -26,7 +26,9 @@ export function isCartCustomerPavement({ x, z }: { x: number; z: number }) {
   if (x <= .35) return false;
   if (x < CART_BODY.x0) return true;
   const pastEnd = z <= CART_BODY.z0 - .12 || z >= CART_BODY.z1 + .12;
-  return pastEnd && x <= CART_SITE.x + .15;
+  // The front corner is not the end of the customer pavement: someone
+  // beside the short edge can be level with the vendor, especially after Continue.
+  return pastEnd && x <= CART_VENDOR.x + .15;
 }
 
 function facing(pose: CartPose, target: CartPosition, threshold: number) {
