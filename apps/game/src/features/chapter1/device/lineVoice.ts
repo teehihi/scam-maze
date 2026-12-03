@@ -150,6 +150,9 @@ export async function playLineVoice(
     clip.addEventListener("error", onEnd, { once: true });
     active = { key, kind: "clip", audio: clip, token: mine };
     emit();
+    // A request can finish buffering after the player opens Settings.
+    // Keep it ready without calling play() under the hold; resume will start it.
+    if (held) return "clip";
     try {
       await Promise.resolve(clip.play());
     } catch {

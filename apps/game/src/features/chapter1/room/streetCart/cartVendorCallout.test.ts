@@ -9,6 +9,9 @@ const passing = { x, z: CART_SITE.z + 3.5 };
 describe("Chợ Lớn cart vendor", () => {
   it("calls to a passing player without starting a conversation", () => {
     const callout = createCartVendorCallout();
+    expect(callout.step({
+      position: { x, z: CART_SITE.z + 9 }, yaw: 0, nowMs: -100, available: true,
+    }).showInvitation).toBe(false);
     expect(callout.step({ position: passing, yaw: 0, nowMs: 0, available: true }))
       .toEqual({ showInvitation: true, canInteract: false });
     const face = { position: aligned, yaw: -Math.PI / 2, available: true };
@@ -31,7 +34,7 @@ describe("Chợ Lớn cart vendor", () => {
 
 
   it.each([CART_BODY.z0 - .35, CART_BODY.z1 + .35])("allows a walk-up from either open end of the counter (%s)", z => {
-    const position = { x: CART_SITE.x, z };
+    const position = { x: CART_VENDOR.x - .10, z };
     const yaw = Math.atan2(position.x - CART_VENDOR.x, position.z - CART_VENDOR.z);
     expect(createCartVendorCallout().step({ position, yaw, available: true, nowMs: 0 }).showInvitation).toBe(true);
     expect(cartRange({ ...position, y: CART_SITE.y, yaw, pitch: 0 })).toMatchObject({ near: true, counter: true, scan: false });

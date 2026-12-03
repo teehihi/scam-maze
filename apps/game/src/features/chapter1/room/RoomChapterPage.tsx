@@ -376,9 +376,10 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
       {playing && !paused && cartScannerActive && (
         <StreetCartScanner vi={settings.language === "vi"} aligned={scannerAligned} onAim={aimCartScanner} onClose={closeCartScanner} />
       )}
-      {playing && !paused && !cartScannerActive && (
+      {playing && !cartScannerActive && (
         <OutsideHud
           state={outside}
+          paused={paused}
           suppressPrompt={Boolean(roomUI?.prompt)}
           voice={{ soundEnabled: settings.soundEnabled, englishFallback: settings.englishVoiceFallback }}
         />

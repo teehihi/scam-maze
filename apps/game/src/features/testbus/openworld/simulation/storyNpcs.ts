@@ -147,6 +147,7 @@ function buildStoryNpcProps(
   npcRoot: T.Group,
   worldGroup: T.Group,
 ): { handProp: T.Group | null } {
+  if (propKind === "none") return { handProp: null };
   const handProp = new T.Group();
   handProp.name = `Prop_${propKind}`;
 
@@ -405,6 +406,10 @@ export function createStoryNpcDirector(
       };
     },
     update(dt, time, playerPos, rain) {
+      // Pause/Settings still render the last scene. Three's mixer can skip
+      // reapplying the same sample; adding a procedural pose again would bend
+      // the character each frozen frame instead of holding the current pose.
+      if (dt <= 0) return;
       currentTime = time;
       if (activeBark && (time >= barkExpiresAt || activeDialogue !== null)) {
         activeBark = null;
