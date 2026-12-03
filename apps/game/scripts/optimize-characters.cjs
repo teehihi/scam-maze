@@ -35,7 +35,7 @@ const fs = require("fs");
 const path = require("path");
 const { NodeIO } = require("@gltf-transform/core");
 const { ALL_EXTENSIONS, EXTTextureWebP } = require("@gltf-transform/extensions");
-const { prune, dedup, weld, resample, quantize, reorder, meshopt, simplify } = require("@gltf-transform/functions");
+const { prune, dedup, weld, resample, quantize, reorder, meshopt, simplify, join } = require("@gltf-transform/functions");
 const { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } = require("meshoptimizer");
 const sharp = require("sharp");
 const { rigScan } = require("./rig-tpose.cjs");
@@ -86,6 +86,11 @@ const CHARACTERS = [
   rigged("npc-minh", "minhModel/lqk_new.glb", "minh"),
   // Mission 02: Cô Ba at the Chợ Lớn market office and the street driver at the Bus 06 stop (owner-supplied scans).
   rigged("npc-coba", "coba/COBA.glb", "coba"),
+  {
+    ...rigged("npc-coba-market", "coba-market/cobamoi.glb", "cobaMarket"),
+    joinScan: true,
+    output: path.resolve(__dirname, "../public/assets/testbus/ow/models/npc-coba-market.optimized.glb"),
+  },
   rigged("npc-driver", "driver/ongxeom.glb", "driver"),
 ];
 
@@ -173,11 +178,20 @@ const triangles = (doc) => doc.getRoot().listMeshes().reduce((s, m) => s + m.lis
 async function optimize(io, c) {
   const input = path.join(SRC, c.file);
   if (!fs.existsSync(input)) throw new Error(`Input not found: ${input}`);
-  const output = path.join(OUT, `${c.id}.optimized.glb`);
+  const output = c.output ?? path.join(OUT, `${c.id}.optimized.glb`);
   const doc = await io.read(input);
   const root = doc.getRoot();
   const before = triangles(doc);
   let note = c.street ? await cleanStreetNpc(doc, c) : "";
+  if (c.joinScan) {
+    await doc.transform(join());
+    const nodes = root.listNodes().filter((node) => node.getMesh());
+    if (nodes.length !== 1 || nodes[0].getMesh().listPrimitives().length !== 1) {
+      throw new Error(`${c.id}: expected a single mesh after joining scan parts`);
+    }
+    const [x, y, z] = nodes[0].getTranslation();
+    nodes[0].setTranslation([x + 0.0064, y + 0.0001, z]);
+  }
   if (c.rig) {
     note = rigScan(doc, MeshoptSimplifier, c.rig, c.triangles);
     // Plain PBR like the street NPCs (the scan only carries a default specular extension).
@@ -201,6 +215,7 @@ async function optimize(io, c) {
   steps.push(resample(), quantize(), reorder({ encoder: MeshoptEncoder }), meshopt({ encoder: MeshoptEncoder, level: "medium" }));
   await doc.transform(...steps);
 
+  fs.mkdirSync(path.dirname(output), { recursive: true });
   await io.write(output, doc);
   const bytes = fs.statSync(output).size;
   const clips = root.listAnimations().map((a) => a.getName()).join(", ");

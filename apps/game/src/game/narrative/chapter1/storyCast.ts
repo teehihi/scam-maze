@@ -327,8 +327,8 @@ export const STORY_NPC_CAST: readonly StoryNpcProfile[] = [
       z: -130,
       yaw: 2.8,
       height: 1.58,
-      // Owner-supplied scan, auto-rigged (scripts/rig-tpose.cjs `coba`).
-      modelFile: "npc-coba.optimized.glb",
+      // Owner-supplied market scan, auto-rigged (scripts/rig-tpose.cjs `cobaMarket`).
+      modelFile: "npc-coba-market.optimized.glb",
       propKind: "clipboard",
       stagingCue: { en: "At the market office main entrance in Chợ Lớn", vi: "Ở cửa chính văn phòng chợ tại Chợ Lớn" },
       district: { en: "Chợ Lớn Market Office · District 5", vi: "Văn phòng chợ Chợ Lớn · Quận 5" },
