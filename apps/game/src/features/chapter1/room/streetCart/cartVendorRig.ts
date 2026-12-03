@@ -19,6 +19,8 @@ export function rigCartVendor(source: T.Group) {
   rig.updateMatrixWorld(true);
   const skeleton = new T.Skeleton([root, rightLeg, leftLeg, rightForearm, head]);
   const geometries: T.BufferGeometry[] = [];
+  const gripSamples: { mesh: T.SkinnedMesh; vertices: number[] }[] = [];
+  const fingerSample = new T.Vector3();
   source.updateMatrixWorld(true);
   const p = new T.Vector3();
   source.traverse((node) => {
@@ -32,8 +34,10 @@ export function rigCartVendor(source: T.Group) {
     const normalTransform = new T.Matrix3().getNormalMatrix(transform);
     const indices = new Uint16Array(position.count * 4);
     const weights = new Float32Array(position.count * 4);
+    const gripVertices: number[] = [];
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(transform).toArray(pos, i * 3);
+      if (p.y >= .915 && p.y <= 1.016 && p.x < -.109 && p.x > -.203 && p.z < -.073) gripVertices.push(i);
       const leg = 1 - T.MathUtils.smoothstep(p.y, .50, .67);
       const forearm = (1 - T.MathUtils.smoothstep(p.y, 1.06, 1.20)) *
         (1 - T.MathUtils.smoothstep(p.x, -.17, -.125)) * T.MathUtils.smoothstep(p.y, .85, .92);
@@ -58,6 +62,7 @@ export function rigCartVendor(source: T.Group) {
     model.bind(skeleton, new T.Matrix4());
     model.frustumCulled = false;
     rig.add(model);
+    if (gripVertices.length) gripSamples.push({ mesh: model, vertices: gripVertices });
     geometries.push(geo);
   });
   return {
@@ -69,6 +74,31 @@ export function rigCartVendor(source: T.Group) {
       rightForearm.rotation.y = reach * .25;
       head.rotation.x = -.50 * lookDown;
       root.position.y = bob;
+    },
+    keepCupOutsideFingers(center: T.Vector3, wallProfile: readonly number[], height: number) {
+      // Slide the cup axis along the inside edge of the palm until the wall is
+      // tangent to the posed finger geometry, not buried inside the mesh.
+      rig.parent?.updateWorldMatrix(true, false);
+      rig.updateMatrixWorld(true);
+      const inwardX = Math.cos(rig.rotation.y), inwardZ = -Math.sin(rig.rotation.y);
+      let offset = 0;
+      for (const { mesh, vertices } of gripSamples) {
+        for (const i of vertices) {
+          mesh.getVertexPosition(i, fingerSample).applyMatrix4(mesh.matrixWorld);
+          const level = (fingerSample.y - center.y) / height;
+          if (level < 0 || level > 1) continue;
+          const slice = level * (wallProfile.length - 1);
+          const clearanceRadius = T.MathUtils.lerp(wallProfile[Math.floor(slice)], wallProfile[Math.ceil(slice)], slice % 1);
+          const dx = fingerSample.x - center.x, dz = fingerSample.z - center.z;
+          const sideways = dx * inwardZ - dz * inwardX;
+          const reachSq = clearanceRadius ** 2 - sideways ** 2;
+          if (reachSq <= 0) continue;
+          const along = dx * inwardX + dz * inwardZ;
+          offset = Math.max(offset, along + Math.sqrt(reachSq));
+        }
+      }
+      center.x += inwardX * offset;
+      center.z += inwardZ * offset;
     },
     release() {
       skeleton.dispose();

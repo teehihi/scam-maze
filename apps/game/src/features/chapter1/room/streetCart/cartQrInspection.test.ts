@@ -16,7 +16,7 @@ describe("vendor's inspection of the cart", () => {
     const rig = new T.Group();
     rig.position.set(CART_VENDOR.x, CART_VENDOR.y, CART_VENDOR.z);
     const pose = vi.fn();
-    const inspection = createCartQrInspection({ rig, pose, palm: new T.Group(), release: () => {} }, []);
+    const inspection = createCartQrInspection({ rig, pose }, []);
     expect(inspection.ready).toBe(false);
     let motion = false;
     for (let i = 0; i < 65 && !inspection.ready; i++) {

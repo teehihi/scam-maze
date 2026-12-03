@@ -10,7 +10,7 @@ export function isCartInspectionTurn(turn?: CartTurn | null) {
 
 const LOOK_TIME = .62;
 
-export function createCartQrInspection(vendor: ReturnType<typeof rigCartVendor>, obstacles: readonly Obstacle[]) {
+export function createCartQrInspection(vendor: Pick<ReturnType<typeof rigCartVendor>, "rig" | "pose">, obstacles: readonly Obstacle[]) {
   let plan: ReturnType<typeof createCartHandoffPlan> | null = null;
   let walkTime = 0, lookTime = 0, returning = false;
   const actor = vendor.rig;

@@ -13,7 +13,34 @@ const ASSETS: Readonly<Record<CartDrink, string>> = {
   "bac-xiu": "cart-drink-bac-xiu.glb",
 };
 
-type Cup = { mesh: T.Group; radius: number; gripY: number };
+type Cup = { mesh: T.Group; radius: number; gripY: number; wallProfile: readonly number[]; height: number };
+const PROFILE_STEPS = 12;
+
+function cupWallProfile(cup: T.Group, height: number, outerRadius: number) {
+  const profile: number[] = Array(PROFILE_STEPS + 1).fill(0);
+  const point = new T.Vector3();
+  cup.updateMatrixWorld(true);
+  cup.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return;
+    const position = node.geometry.getAttribute("position");
+    if (!position) return;
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld);
+      const step = Math.round(T.MathUtils.clamp(point.y / height, 0, 1) * PROFILE_STEPS);
+      profile[step] = Math.max(profile[step], Math.min(outerRadius, Math.hypot(point.x, point.z)));
+    }
+  });
+  // Some asset walls are just two rings. Interpolate where there are no vertices.
+  for (let i = 0; i < profile.length; i++) {
+    if (profile[i] !== 0) continue;
+    let lower = i - 1, upper = i + 1;
+    while (lower >= 0 && profile[lower] === 0) lower--;
+    while (upper < profile.length && profile[upper] === 0) upper++;
+    if (lower < 0 || upper >= profile.length) profile[i] = profile[lower] || profile[upper] || outerRadius;
+    else profile[i] = T.MathUtils.lerp(profile[lower], profile[upper], (i - lower) / (upper - lower));
+  }
+  return profile;
+}
 
 function normalizeCup(model: T.Group): Cup | null {
   const box = new T.Box3().setFromObject(model);
@@ -25,7 +52,11 @@ function normalizeCup(model: T.Group): Cup | null {
   model.scale.multiplyScalar(scale);
   model.position.sub(new T.Vector3(center.x, box.min.y, center.z).multiplyScalar(scale));
   cup.add(model);
-  return { mesh: cup, radius: .42 * Math.max(size.x, size.z) * scale, gripY: Math.min(.055, .42 * size.y * scale) };
+  const diameter = Math.max(size.x, size.z) * scale;
+  const height = size.y * scale;
+  const radialBox = Math.hypot(size.x, size.z) * .5 * scale;
+  return { mesh: cup, radius: .42 * diameter, gripY: Math.min(.055, .42 * height),
+    wallProfile: cupWallProfile(cup, height, radialBox), height };
 }
 
 function fallbackCup(drink: CartDrink): Cup {
@@ -36,7 +67,8 @@ function fallbackCup(drink: CartDrink): Cup {
   const lid = new T.Mesh(new T.CylinderGeometry(.048, .046, .009, 16), new T.MeshStandardMaterial({ color: 0xd1bca1, roughness: .45 }));
   lid.position.y = .124;
   cup.add(body, lid);
-  return { mesh: cup, radius: .038, gripY: .055 };
+  return { mesh: cup, radius: .038, gripY: .055,
+    wallProfile: cupWallProfile(cup, .129, .048), height: .129 };
 }
 
 type Plan = ReturnType<typeof createCartHandoffPlan>;
@@ -98,9 +130,10 @@ export function createCartDeliveryVisual(
     actor.rotation.y += Math.atan2(Math.sin(offset), Math.cos(offset)) * (1 - Math.exp(-dt * 10));
     vendor.pose(frame.gait, frame.reach * (1 - frame.stow), frame.walking ? .022 * Math.abs(frame.gait) : 0);
     vendor.palm.getWorldPosition(palm);
-    palm.x -= Math.sin(actor.rotation.y) * current.cup.radius * .72;
-    palm.z -= Math.cos(actor.rotation.y) * current.cup.radius * .72;
+    palm.x -= Math.sin(actor.rotation.y) * current.cup.radius * .15;
+    palm.z -= Math.cos(actor.rotation.y) * current.cup.radius * .15;
     palm.y += .043 - current.cup.gripY;
+    if (!current.receivedAt) vendor.keepCupOutsideFingers(palm, current.cup.wallProfile, current.cup.height);
     // The same cup is drawn throughout. It hands off from the vendor’s palm to a left-handed
     // first-person grip, then moves below the view before the phone is allowed to open.
     const { guest, arrival } = current.plan;
