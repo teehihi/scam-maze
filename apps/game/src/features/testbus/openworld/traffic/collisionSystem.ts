@@ -196,6 +196,17 @@ export class TrafficCollisionSystem {
     }
   }
 
+  /** Used before a new ambient vehicle is placed, not on the simulation hot path. */
+  ambientSpawnHitsStatic(box:OBB2D):boolean {
+    const radius=Math.hypot(box.halfWidth,box.halfLength);
+    const x0=Math.floor((box.x-radius)/CELL_SIZE),x1=Math.floor((box.x+radius)/CELL_SIZE);
+    const z0=Math.floor((box.z-radius)/CELL_SIZE),z1=Math.floor((box.z+radius)/CELL_SIZE);
+    for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++) {
+      for(const shape of this.staticGrid.get(cellKey(x,z))??[])if(testOBBvsOBB(box,shape.bounds).hit)return true;
+    }
+    return this.largeStaticObstacles.some(shape=>testOBBvsOBB(box,shape.bounds).hit);
+  }
+
   rebuild(vehicles: readonly VehicleAgent[]) {
     this.grid.clear();
     this.obbs.clear();

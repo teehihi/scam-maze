@@ -557,7 +557,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       riderHelmets = mountCityRiderHelmets(engine.traffic.vehicles);
       void spawnCityVehicles(engine.traffic, extension, root, {
         perEdge: 2,
-        maxVehicles: software ? 160 : 260,
+        compatibility:software,
+        cooperative:true,
+        player:() => ({x:engine.feet.x,z:engine.feet.z}),
         isCancelled: () => cancelled,
       }).catch((err) => console.error("[saigon] xe thành phố lỗi", err));
     });
