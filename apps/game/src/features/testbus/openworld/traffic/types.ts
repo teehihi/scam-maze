@@ -194,6 +194,8 @@ export interface VehicleVisualRig {
   chassis: T.Object3D;
   wheels: { node: T.Object3D; sign: number; isFront: boolean; baseYaw: number }[];
   wheelRadius: number;
+  /** Optional visual-only cut-off for expensive ambient models. Physics range is unchanged. */
+  renderDistance?: number;
   crewRoot?: T.Object3D | null;
   crewHead?: T.Object3D | null;
   crewHeadRestQ?: T.Quaternion | null;

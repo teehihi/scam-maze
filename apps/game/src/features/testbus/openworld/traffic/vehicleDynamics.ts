@@ -31,10 +31,10 @@ export function updateVehicleDynamicsAndRig(
   // Simulation continues citywide; the rig becomes visible again as the player approaches.
   rig.root.position.set(v.x, 0, v.z);
   rig.root.rotation.y = v.yaw;
-  rig.root.visible = v.lodTier < 2;
-
-  // Coarse LOD (>135m): skip suspension, steering & head gaze
-  if (v.lodTier === 2) return;
+  // Add a small hysteresis band so same-distance ambient models do not flicker.
+  const visualLimit = rig.renderDistance === undefined ? Infinity : rig.renderDistance + (rig.root.visible ? 5 : 0);
+  rig.root.visible = v.lodTier < 2 && (v.x-playerX)**2 + (v.z-playerZ)**2 < visualLimit**2;
+  if (!rig.root.visible) return;
 
   // 2. Ackermann front-wheel steering angle δ = atan(L * κ) + lateral lane-change steering
   const latSteer = v.speed > 0.35 ? Math.atan2(-v.latVel, Math.max(v.speed, 1.5)) * 0.55 : 0;
