@@ -76,10 +76,10 @@ Captured from the playable chapter through New Game or Continue, not from a mode
 
 | 04 · Route planning with Map M | 05 · Phin Nhỏ |
 | :---: | :---: |
-| ![The live city map with a player-selected route near the Chợ Lớn stop](docs/assets/gameplay/chapter1-map-route.webp) | ![Phin Nhỏ vendor at a nighttime stop in the playable chapter](docs/assets/gameplay/phin-nho-night.webp) |
-| A route pinned near the market area. | A coffee stop between the bus shelter and the market. |
+| ![The live city map with a player-selected route near the Chợ Lớn stop](docs/assets/gameplay/chapter1-map-route.webp) | ![The full Phin Nhỏ cart across the sidewalk near the Chợ Lớn bus shelter in the rain](docs/assets/gameplay/phin-nho-wide.webp) |
+| A route pinned near the market area. | The full coffee cart between the bus shelter and the market. |
 
-The street shots are player captures, cropped only to remove browser chrome and the edge of the cart’s QR placard. No transfer screen or account details are included.
+The bus and map images are player captures cropped to remove browser chrome. The Phin Nhỏ view was captured after Continue, from farther back to show the full cart. Payment details are obscured in the screenshot.
 
 ### Places to explore
 
