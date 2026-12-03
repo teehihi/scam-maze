@@ -1,6 +1,6 @@
 # SCAMMAZE cost estimation (AWS FinOps)
 
-> **Last reviewed:** 7 Nov 2026
+> **Last reviewed:** 3 Dec 2026
 >
 > **These are planning estimates, not AWS invoices or guaranteed prices.** The figures in
 > sections 3–6 were supplied by the project owner as the planning baseline. They are preserved
@@ -23,7 +23,7 @@
 | Of which contingency and testing reserve | $7.50 |
 | Estimated remaining credits | **$171.32** |
 | Credit utilization | **14.34%** |
-| Domain & DNS | **`TBD`** — not purchased, tracked separately, not covered by AWS credits |
+| Domain & DNS | **Purchased/configured outside AWS**; registration and renewal amounts not recorded |
 | Database | `PENDING` — DynamoDB On-Demand is a cost assumption only |
 
 Currency assumption for this document: **1 USD = 26,000 VND** (internal estimate, not a
@@ -231,47 +231,29 @@ See section 8.
 
 - AWS Budgets with alerts, for example at $10, $25 and $50 of actual and forecasted cost.
 - Free Tier usage alerts and AWS Cost Anomaly Detection.
-- A monthly review of **Bills** and **Credits** pages, recorded in the progress file.
+- A monthly review of **Bills** and **Credits** pages.
 - AWS Budgets and alerts are **monitoring tools, not hard spending caps**; charges can exceed a
   budget before an alert is acted on.
 
-## 9. Domain and DNS — Optional / Not Yet Purchased
+## 9. Domain and DNS
 
 | Cost category | Estimated cost | Status |
 |---|---|---|
-| **Domain & DNS — Optional / Not Yet Purchased** | **`TBD`** | No domain selected or purchased |
+| Domain registration (`scammaze.fun`) | `Unknown; check Nhân Hòa invoice and renewal terms` | Owner-purchased; price not recorded in repo |
+| DNS hosting | `$0 shown for current Cloudflare Free zone` | Owner screenshot shows Free plan; recheck account billing if plan changes |
 
-- This category is **separate from AWS infrastructure costs** and is **not** `$0`: no domain
-  has been chosen, so the cost is unknown.
+- These costs are **separate from AWS infrastructure costs** and are **not covered by AWS credits**.
+- The domain is `scammaze.fun`, purchased through Nhân Hòa; its registration amount and renewal
+  price have not been recorded. Check the invoice/account before budgeting renewal.
+- Cloudflare currently displays the zone on its Free plan in the owner's screenshot; this does not
+  establish the domain-registration or future renewal price.
 - **Do not assume AWS credits can pay for it.** Route 53 domain registration is explicitly
   excluded from promotional credits.
 - If DNS is hosted in Route 53, a hosted zone has its own monthly charge (see
   [Route 53 pricing](https://aws.amazon.com/route53/pricing/)).
 
-### 9.1 Extensions to evaluate
-
-Prices below are **reported by third parties or registrars on or before Nov 2026, not verified
-quotes**. Re-check on the registrar's site before any purchase.
-
-| Extension | Reported price | Notes | Sources |
-|---|---|---|---|
-| `.com` | At-cost registrars charge the registry wholesale fee plus the ICANN fee; Verisign's wholesale `.com` fee was reported to rise from $10.26 to $10.97 on 1 Nov 2026. Route 53 `.com` reported at about $16/year by a third-party list. A Vietnamese registrar lists `.com` from 309,000 VND for the first year. | Global audience; renewals follow wholesale changes | [Cloudflare Registrar prices](https://pricing.registrar.cloudflare.com/), [report on Verisign increase](https://dev.to/301st/the-com-price-rises-on-1-november-lock-todays-for-up-to-ten-years-2epn), [tenten.vn price list](https://tenten.vn/en/bang-gia-ten-mien) |
-| `.vn` | A Vietnamese registrar lists `.vn` from about 550,000–558,000 VND for the first year; an international registrar lists about €54/year | Managed by VNNIC; check registrant information requirements and the **renewal** price, which can differ from the first year | [tenten.vn price list](https://tenten.vn/en/bang-gia-ten-mien), [EuroDNS `.vn`](https://www.eurodns.com/es/dominios/dominio-vn) |
-| `.com.vn` | An international registrar lists about €54/year for registration and renewal | Signals Vietnam; less natural for the international audience | [EuroDNS `.com.vn`](https://www.eurodns.com/domain-extensions/com.vn-domain-registration) |
-| Others (for example `.app`, `.dev`, `.org`) | `TBD` | Consider only if `.com` is unavailable; `.app` and `.dev` require HTTPS | — |
-
-### 9.2 Comparison criteria
-
-1. First-year registration price.
-2. **Annual renewal price** (prioritize transparent renewal over a low first-year price).
-3. DNS management features (records needed by Vercel, API Gateway and CloudFront).
-4. Registrar reputation and support.
-5. Transfer policy and transfer-out fees or locks.
-6. Privacy protection (WHOIS redaction) and any extra fees.
-
-Positioning note: SCAMMAZE targets Vietnam **and** worldwide with equal weight
-([product positioning](../product/PRODUCT_POSITIONING.md)); a generic extension such as `.com` fits both audiences,
-while `.vn` or `.com.vn` signal Vietnam only.
+The domain is managed through Nhân Hòa and Cloudflare. Landing-page DNS/TLS verification was still
+in progress on 3 Dec 2026; see [Deployment, section 6](../architecture/DEPLOYMENT.md#6-domain-and-dns--owner-configured-verification-in-progress).
 
 ## 10. Database cost comparison
 

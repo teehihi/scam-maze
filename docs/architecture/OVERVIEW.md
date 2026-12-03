@@ -27,7 +27,9 @@ Every architecture statement in `docs/` uses one of these labels.
 | `PENDING` | A decision that has not been made. |
 | `DEPRECATED` | Previously considered, no longer recommended. |
 
-**Nothing on AWS has been provisioned.** No custom domain has been purchased. The database is not chosen.
+**Nothing on AWS has been provisioned.** The owner purchased `scammaze.fun`; Cloudflare DNS and
+the game Worker custom hostname are configured. GitHub Pages DNS/TLS verification for the landing
+domain is still pending. The database is not chosen.
 
 ## 2. What exists today (`IMPLEMENTED`)
 
@@ -61,11 +63,12 @@ flowchart TD
         Landing -.-> Shared
         Game -.-> Shared
     end
-    GHP["GitHub Pages<br/>(teehihi.github.io/scam-maze)"]
-    Vercel["Independent Hosting<br/>(Vercel / Subdomains)"]
+    GHP["GitHub Pages<br/>(scammaze.fun; root base path)"]
+    CF["Cloudflare Worker<br/>(play.scammaze.fun)"]
+    Vercel["Independent Hosting<br/>(Vercel option)"]
     Landing -->|"CI deploy.yml"| GHP
-    Landing -.->|"Future Subdomain"| Vercel
-    Game -.->|"play.scammaze.com (Example)"| Vercel
+    Game -->|"Production custom hostname"| CF
+    Landing -.->|"Optional hosting alternative"| Vercel
 ```
 
 ## 3. Target architecture
