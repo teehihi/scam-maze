@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   constructor: vi.fn(),
   mount: vi.fn(),
   prepareCity: vi.fn(),
+  prepareResumeResidence: vi.fn(),
+  reflectProbePending: vi.fn(),
+  bakeReflectProbe: vi.fn(),
   update: vi.fn(),
   disposeCity: vi.fn(),
   startAmbientLife: vi.fn(),
@@ -26,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   stepView: vi.fn(),
   stepPlay: vi.fn(),
   enterPlay: vi.fn(),
+  requestHudSnapshot: vi.fn(),
   interact: vi.fn(),
   confirm: vi.fn(),
   mute: vi.fn(),
@@ -42,7 +46,8 @@ vi.mock("./chapterSuperCub", () => ({ mountChapterSuperCub: mocks.mountCub }));
 vi.mock("../../citymap/mountSaigonCity", () => ({ mountSaigonCity: mocks.mount, prepareSaigonCityLayout: mocks.prepareCity }));
 vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
   OpenWorldEngine: class {
-    atmosphere = { state: { nightFactor: .4, rainIntensity: .1 } };
+    atmosphere = { state: { nightFactor: .4, rainIntensity: .1 },
+      get skyProbePending() { return mocks.reflectProbePending(); }, bakeNextSkyProbe: mocks.bakeReflectProbe };
     backdrop = { texture: "street" };
     windowFrameId = 0;
     street = { solids: [] };
@@ -59,6 +64,7 @@ vi.mock("../../testbus/openworld/world/OpenWorldEngine", () => ({
     stepView = mocks.stepView;
     stepPlay = mocks.stepPlay;
     enterPlay = mocks.enterPlay;
+    requestHudSnapshotOnNextFrame = mocks.requestHudSnapshot;
     interact = mocks.interact;
     confirmRide = mocks.confirm;
     setStreetMuted = mocks.mute;
@@ -98,7 +104,9 @@ describe("Chapter 1 embedded Saigon map", () => {
     vi.clearAllMocks();
     mocks.furniture.mockResolvedValue(undefined);
     mocks.prepareCity.mockResolvedValue(undefined);
-    mocks.mount.mockReturnValue({ update: mocks.update, dispose: mocks.disposeCity, startAmbientLife: mocks.startAmbientLife });
+    mocks.prepareResumeResidence.mockResolvedValue(true);
+    mocks.reflectProbePending.mockReturnValue(false);
+    mocks.mount.mockReturnValue({ prepareResumeResidence: mocks.prepareResumeResidence, update: mocks.update, dispose: mocks.disposeCity, startAmbientLife: mocks.startAmbientLife });
     mocks.stepPlay.mockReturnValue({ moved: .3, inRoom: false, position: new Vector3() });
     outsideWorld = await import("./outsideWorld");
   });
@@ -160,6 +168,44 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.disposeCity).toHaveBeenCalledOnce();
     expect(mocks.disposeWorld).toHaveBeenCalledOnce();
     expect(mocks.disposeCity.mock.invocationCallOrder[0]).toBeLessThan(mocks.disposeWorld.mock.invocationCallOrder[0]);
+  });
+
+  it("prepares the original three sky probes on distinct turns before attaching the canonical street", async () => {
+    vi.spyOn(document,"hidden","get").mockReturnValue(false);
+    try {
+      const fixture=makeRoom();
+      fixture.room.isEntryCovered=true;
+      const times: number[]=[];
+      mocks.reflectProbePending.mockImplementation(() => times.length<3);
+      mocks.bakeReflectProbe.mockImplementation(() => times.push(performance.now()));
+      const host = fixture.attach({onSnapshot:vi.fn(),roomFirst:true,onOpeningWindowReady:vi.fn()});
+      await vi.dynamicImportSettled();
+      expect(mocks.bakeReflectProbe).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(150);
+      const result=(await host)!;
+      expect(mocks.bakeReflectProbe).toHaveBeenCalledTimes(3);
+      expect(times[1]).toBeGreaterThan(times[0]);
+      expect(times[2]).toBeGreaterThan(times[1]);
+      expect(mocks.bakeReflectProbe.mock.invocationCallOrder[2]).toBeLessThan(fixture.room.setOutside.mock.invocationCallOrder[0]);
+      result.dispose();
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it("stops queued sky work and disposes the unattached world on abort", async () => {
+    vi.spyOn(document,"hidden","get").mockReturnValue(false);
+    try {
+      const fixture=makeRoom(), abort = new AbortController();
+      mocks.reflectProbePending.mockReturnValue(true);
+      const host=fixture.attach({onSnapshot:vi.fn(),signal:abort.signal});
+      await vi.dynamicImportSettled();
+      expect(mocks.constructor).toHaveBeenCalledOnce();
+      abort.abort();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await host).toBeNull();
+      expect(mocks.bakeReflectProbe).not.toHaveBeenCalled();
+      expect(mocks.disposeWorld).toHaveBeenCalledOnce();
+      expect(fixture.room.setOutside).not.toHaveBeenCalled();
+    } finally { vi.restoreAllMocks(); }
   });
 
   it("prepares core and expansion on separate room-first turns, leaving ambient life for outdoors", async () => {
@@ -296,11 +342,14 @@ describe("Chapter 1 embedded Saigon map", () => {
   it("shares the exterior prewarm and resolves a saved street resume only after terrain, pose and the live composited frame", async () => {
     const fixture = makeRoom();
     fixture.room.isEntryCovered = true;
+    fixture.room.finishCheckpointRestore.mockReturnValueOnce(true);
     const firstWarm = outsideWorld.prewarmStreetCheckpoint();
     await Promise.all([firstWarm, outsideWorld.prewarmStreetCheckpoint()]);
     expect(mocks.furniture).toHaveBeenCalledOnce();
     expect(mocks.mount).not.toHaveBeenCalled();
 
+    let residenceReady!: (ready: boolean) => void;
+    mocks.prepareResumeResidence.mockImplementationOnce(() => new Promise<boolean>((resolve) => { residenceReady = resolve; }));
     let paint!: () => void;
     fixture.room.waitForCheckpointFrame.mockImplementation(() => new Promise<void>((resolve) => { paint = resolve; }));
     const controller = new AbortController();
@@ -309,30 +358,42 @@ describe("Chapter 1 embedded Saigon map", () => {
     const pending = fixture.attach({ onSnapshot: vi.fn(), resumePose: pose, signal: controller.signal }).then((host) => { finished(host); return host; });
     await vi.dynamicImportSettled();
     expect(mocks.furniture).toHaveBeenCalledOnce();
+    expect(mocks.constructor.mock.calls[0][2]).toMatchObject({ roomFirst: false, deferDistrictLife: true });
     expect(mocks.mount).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
-      preparedCity: undefined, recoverAuthoredTraffic: true, skyPresentation: "chapter", deferAmbient: true, resumePosition: { x: 408.2806, z: -187.1525 },
+      preparedCity: undefined, recoverAuthoredTraffic: true, skyPresentation: "chapter", deferAmbient: true, deferResumeResidence: true, resumePosition: { x: 408.2806, z: -187.1525 },
     });
+    expect(mocks.prepareResumeResidence).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    expect(fixture.room.finishCheckpointRestore).not.toHaveBeenCalled();
+    residenceReady(true);
+    await vi.advanceTimersByTimeAsync(0);
     expect(fixture.room.finishCheckpointRestore).toHaveBeenCalledExactlyOnceWith(pose);
+    expect(mocks.requestHudSnapshot).toHaveBeenCalledOnce();
+    expect(fixture.room.finishCheckpointRestore.mock.invocationCallOrder[0]).toBeLessThan(mocks.requestHudSnapshot.mock.invocationCallOrder[0]);
     expect(mocks.mount.mock.invocationCallOrder[0]).toBeLessThan(fixture.room.finishCheckpointRestore.mock.invocationCallOrder[0]);
     expect(fixture.room.waitForCheckpointFrame).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
     expect(finished).not.toHaveBeenCalled();
     const input = { ...sampleLens, yaw: 1.83, pitch: -.24, door: 0, keys: new Set<string>() };
     fixture.view().stepPlay(0, input);
     expect(mocks.startAmbientLife).not.toHaveBeenCalled();
+    expect(mocks.startOptionalLife).not.toHaveBeenCalled();
     paint();
     const handle = await pending;
     expect(finished).toHaveBeenCalledOnce();
     fixture.view().stepPlay(0, input);
     expect(mocks.startAmbientLife).not.toHaveBeenCalled();
+    expect(mocks.startOptionalLife).not.toHaveBeenCalled();
+    fixture.room.outdoors = true;
     fixture.room.isEntryCovered = false;
     fixture.view().stepPlay(.016, input);
     fixture.view().stepPlay(.016, input);
     expect(mocks.startAmbientLife).toHaveBeenCalledOnce();
+    expect(mocks.startOptionalLife).toHaveBeenCalledOnce();
     handle?.dispose();
   });
 
   it("allows slow terrain work, then releases a street renderer that cannot paint the restored camera", async () => {
     const fixture = makeRoom();
+    fixture.room.finishCheckpointRestore.mockReturnValue(false);
     let terrainReady!: () => void;
     mocks.prepareCity.mockReturnValueOnce(new Promise<void>((resolve) => { terrainReady = resolve; }));
     fixture.room.waitForCheckpointFrame.mockReturnValue(new Promise<void>(() => {}));
@@ -346,6 +407,7 @@ describe("Chapter 1 embedded Saigon map", () => {
     terrainReady();
     await vi.advanceTimersByTimeAsync(0);
     expect(fixture.room.waitForCheckpointFrame).toHaveBeenCalledOnce();
+    expect(mocks.requestHudSnapshot).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(ROOM_ENTRY_TIMEOUT_MS);
     await error;
     expect(fixture.room.waitForCheckpointFrame.mock.calls[0][0]?.aborted).toBe(true);

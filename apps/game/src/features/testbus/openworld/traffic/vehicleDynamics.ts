@@ -5,6 +5,30 @@ const GRAVITY = 9.81;
 const _qTmp = new T.Quaternion();
 const _yAxis = new T.Vector3(0, 1, 0);
 
+export type VisualRoadFloor = (x:number,z:number)=>number|undefined;
+
+// Only wide-area terrain that explicitly returns a floor pose changes a rig.
+const groundTilted=new WeakSet<T.Object3D>();
+export function placeVehicleOnRoad(v:VehicleAgent,groundAt?:VisualRoadFloor) {
+  const root=v.rig?.root;
+  if(!root)return;
+  const at=groundAt?.(v.x,v.z);
+  if(at===undefined){
+    root.position.set(v.x,0,v.z);
+    if(groundTilted.delete(root))root.rotation.x=0;
+    root.rotation.y=v.yaw;
+    return;
+  }
+  const wheelbase=Math.max(.6,v.wheelBase);
+  const half=wheelbase*.5;
+  const dx=Math.sin(v.yaw)*half,dz=Math.cos(v.yaw)*half;
+  const nose=groundAt?.(v.x+dx,v.z+dz)??at;
+  const rear=groundAt?.(v.x-dx,v.z-dz)??at;
+  root.position.set(v.x,(nose+rear)*.5,v.z);
+  root.rotation.set(Math.atan2(rear-nose,wheelbase),v.yaw,0,"YXZ");
+  groundTilted.add(root);
+}
+
 /**
  * Second-order Spring-Damper Chassis Suspension, Physical Motorcycle Lean,
  * Ackermann Front-Wheel Steering & Rider Head-Gaze Controller.
@@ -23,14 +47,14 @@ export function updateVehicleDynamicsAndRig(
   curvature: number,
   playerX: number,
   playerZ: number,
+  roadFloor?: VisualRoadFloor,
 ) {
   const rig = v.rig;
   if (!rig) return;
 
   // 1. Place the outer root and cull detailed rigs beyond the shared 135 m traffic LOD.
   // Simulation continues citywide; the rig becomes visible again as the player approaches.
-  rig.root.position.set(v.x, 0, v.z);
-  rig.root.rotation.y = v.yaw;
+  placeVehicleOnRoad(v,roadFloor);
   // Add a small hysteresis band so same-distance ambient models do not flicker.
   const visualLimit = rig.renderDistance === undefined ? Infinity : rig.renderDistance + (rig.root.visible ? 5 : 0);
   rig.root.visible = v.lodTier < 2 && (v.x-playerX)**2 + (v.z-playerZ)**2 < visualLimit**2;

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
-import { LayeredMenuBackdrop, shouldUseMenuCapture } from "../features/menu/LayeredMenuBackdrop";
+import { LayeredMenuBackdrop } from "../features/menu/LayeredMenuBackdrop";
 import { MainMenuOverlay } from "../features/menu/MainMenuOverlay";
 import { MenuStartupLoading } from "../features/loading/MenuStartupLoading";
 import { ChapterLoadingFlow } from "../features/loading/ChapterLoadingFlow";
@@ -11,15 +11,12 @@ import { readContinueAvailability } from "./continueAvailability";
 import { createNewChapterSession, type ChapterSession } from "../game/chapters/chapterSession";
 import { useInstantNewGame } from "./useInstantNewGame";
 import type { ChapterLoadRequest } from "../game/loading/chapterLoader";
-import { checkBasicWebGLSupport } from "../game/loading/deviceCapabilities";
 import { createLocalStorageSaveSource } from "../game/saves/saveGame";
 import type { GameSettings } from "@scammaze/shared-types";
 import { applyLocale, i18n } from "../i18n";
 import { loadPreviewWorldLocales } from "../i18n/previewWorldLocales";
 import { loadSettings, saveSettings } from "./settingsStorage";
-
-// The menu scene preloads its 3D street and sky. Keep those requests out of direct game-world routes.
-const GameCanvas = lazy(() => import("../game/core/GameCanvas").then(module => ({ default: module.GameCanvas })));
+import { MobileOrientationBoundary, type MobileViewport } from "./MobileOrientationBoundary";
 
 // Standalone playgrounds and map previews must not ride along with the menu or Chapter 1.
 const TestMovePage = lazy(async () => {
@@ -101,12 +98,14 @@ function getAppRoute(): AppRoute {
   return "menu";
 }
 
-export const App: React.FC = () => {
+export const App: React.FC = () => (
+  <MobileOrientationBoundary>{(viewport) => <AppRuntime {...viewport} />}</MobileOrientationBoundary>
+);
+
+const AppRuntime: React.FC<MobileViewport> = ({ touchMode, orientationBlocked }) => {
   const [route, setRoute] = useState<AppRoute>(() => getAppRoute());
   const [sceneReady, setSceneReady] = useState(false);
-  // Without WebGL the canvas shows its own fallback, so the startup screen would never finish.
-  const [showLoading, setShowLoading] = useState(() => checkBasicWebGLSupport());
-  const [sceneError, setSceneError] = useState<string | null>(null);
+  const [showLoading, setShowLoading] = useState(true);
   const [screen, setScreen] = useState<Screen>({ kind: "menu" });
   const [continueAvailability, setContinueAvailability] = useState(readSavedContinueAvailability);
 
@@ -170,10 +169,6 @@ export const App: React.FC = () => {
 
   const handleLoadingFinished = useCallback(() => {
     setShowLoading(false);
-  }, []);
-
-  const handleSceneError = useCallback((message: string) => {
-    setSceneError(message);
   }, []);
 
   // Functional updates make repeated clicks harmless: only the first transition applies.
@@ -653,19 +648,10 @@ export const App: React.FC = () => {
   // Route: / -> Original Main Menu Scene & Overlay
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#13111f]">
-      {/* Keep the menu for Cancel during loading, not for the whole gameplay session.
-          A paused render loop still retains its WebGL context and resident GPU assets. */}
-      {(screen.kind === "menu" || screen.kind === "chapter-loading") && <Suspense fallback={null}>
-        {checkBasicWebGLSupport() && shouldUseMenuCapture(settings.graphicsQuality,
-          typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse) and (hover: none)").matches)
-          ? <LayeredMenuBackdrop paused={screen.kind !== "menu"} motion={settings.reducedMotion} onReady={handleSceneReady} />
-          : <GameCanvas
-          settings={settings}
-          onSceneReady={handleSceneReady}
-          onSceneError={handleSceneError}
-          paused={screen.kind !== "menu"}
-        />}
-      </Suspense>}
+      {/* Both desktop and touch use composited stills. WebGL is initialized only for actual gameplay. */}
+      {(screen.kind === "menu" || screen.kind === "chapter-loading") && (
+        <LayeredMenuBackdrop paused={screen.kind !== "menu"} motion={settings.reducedMotion} onReady={handleSceneReady} />
+      )}
 
       {/* HTML / React Menu Overlay */}
       {screen.kind === "menu" && (
@@ -698,6 +684,8 @@ export const App: React.FC = () => {
             <Suspense fallback={<div className="h-full w-full bg-black" aria-busy="true" />}>
               <RoomChapterPage
                 session={roomSession}
+                touchMode={touchMode}
+                orientationBlocked={orientationBlocked}
                 entryCurtain={roomUnderCurtain}
                 warmNewGame={screen.kind === "chapter" && screen.warmNewGame}
                 onEntryStatus={roomUnderCurtain ? setResumeEntryStatus : undefined}
@@ -712,11 +700,11 @@ export const App: React.FC = () => {
         ) : (
           <ChapterPlaceholder session={roomSession} onBackToMenu={handleReturnToMenu} />
         ))}
-      {/* Startup screen for the menu's own 3D scene */}
+      {/* Startup screen for the menu backdrop assets */}
       {showLoading && (
         <MenuStartupLoading
           sceneReady={sceneReady}
-          sceneError={sceneError}
+          sceneError={null}
           onFinished={handleLoadingFinished}
         />
       )}

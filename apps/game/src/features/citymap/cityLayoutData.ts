@@ -10,6 +10,7 @@ export type CityLayoutReply = CityLayoutSuccess | { error: string };
 export function buildSaigonLayout(protectedSolidRects: readonly CityRect[], onPhase?: (label: string, elapsedMs: number) => void): City {
   return generateCity(undefined, {
     realWorld: true, protectedSolidRects, onPhase, apartmentClearance: true, reserveVinfastShowroom: true, urbanStandardization: true, lttSouthSetback: true,
+    waterfrontPilot: true, lttPerimeterLink: true, thiNgheBridgeCleanup: true, thiNgheSouthCollector: true, thiNgheNorthCollector: true, shortPedestrianLinks: true, lttLandmarkBypass: true, buiThiXuanBank: true,
   });
 }
 

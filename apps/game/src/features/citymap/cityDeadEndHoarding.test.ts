@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateCity } from "./cityGen";
 import { buildCitySurface } from "./citySurface";
-import { planCityDeadEndCaps } from "./cityDeadEndHoarding";
+import { planCityDeadEndCaps, planVinfastCurbHoarding } from "./cityDeadEndHoarding";
 import { SHOWROOM_LOT } from "./cityAuthoredSiteBounds";
 import { D32_EAST_CENTER_Z, D32_EAST_LINK_ID } from "./roadSpec";
 
@@ -41,6 +41,16 @@ describe("verified closed road spur beside Long Q9",()=>{
       onSurface: (x: number, z: number, kind?: "asphalt" | "sidewalk") => x > 128.2 && x < 129.6 || clear.onSurface(x,z,kind),
     };
     expect(planCityDeadEndCaps(testCity,withCrossLane,[tower,wall])[0].bounds.x1).toBe(128);
+  });
+  it("keeps both local hoardings after the distant Thị Nghè bank bend",()=>{
+    const surface=buildCitySurface(city,{protectedSolids:[tower,wall]});
+    const moved={...city,streets:city.streets.map(street=>street.id==="st-x-120"
+      ? {...street,points:[street.points[0],[111.65,-309],[120,-232],street.points[1]] as [number,number][]}
+      : street)};
+    const closed=planVinfastCurbHoarding(city,surface,[]);
+    expect(closed).not.toBeNull();
+    expect(planVinfastCurbHoarding(moved,surface,[])).toEqual(closed);
+    expect(planCityDeadEndCaps(moved,surface,[tower,wall])).toEqual(planCityDeadEndCaps(city,surface,[tower,wall]));
   });
   it("does not fence a road once its obstruction or alignment changes",()=>{
     const unblocked=buildCitySurface(city,{protectedSolids:[tower]});

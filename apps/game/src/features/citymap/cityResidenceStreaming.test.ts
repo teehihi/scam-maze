@@ -102,6 +102,40 @@ describe("Sông Xanh progressive staging", () => {
     expect(showDetail).toHaveBeenCalledOnce();
   });
 
+  it("yields one covered Continue slice at a time and publishes detail only after colliders", async () => {
+    const {stream, frame, buildStep, build, showDetail, queue} = staged();
+    const ready = stream.prepareCovered(150,150);
+    expect(stream.prepareCovered(150,150)).toBe(ready);
+    expect(buildStep).not.toHaveBeenCalled();
+    expect(stream.update(150,150)).toBe(false); // Covered frame updates cannot drain the generator.
+    for (let i=1; i<=2; i++) {
+      frame();
+      expect(buildStep).toHaveBeenCalledTimes(i);
+      expect(queue.size).toBe(1);
+      expect(showDetail).not.toHaveBeenCalled();
+    }
+    frame();
+    expect(await ready).toBe(true);
+    expect(stream.detailed).toBe(true);
+    expect(build).not.toHaveBeenCalled();
+    expect(showDetail).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("aborts covered work and doesn't build any far-away residences to restore a save", async () => {
+    const {stream, frame, buildStep, queue} = staged();
+    expect(await stream.prepareCovered(-90,-90)).toBe(true);
+    expect(queue.size).toBe(0);
+    const abort = new AbortController();
+    const ready = stream.prepareCovered(150,150,abort.signal);
+    frame();
+    abort.abort();
+    expect(await ready).toBe(false);
+    expect(queue.size).toBe(0);
+    frame();
+    expect(buildStep).toHaveBeenCalledOnce();
+    expect(stream.detailed).toBe(false);
+  });
+
   it("starts a fast approach before the ordinary radius, then pauses again outside its cap", () => {
     const {stream,frame,build,buildStep,showDetail}=staged();
     expect(stream.update(-48,150,.1)).toBe(false); // 148m from the west edge.

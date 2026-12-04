@@ -392,7 +392,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
         let map:SaigonMinimapMap|undefined;
         const refreshRadar=(requested=false)=>{
           if(!engine)return;
-          if(requested) map??=createSaigonMinimapMap(city,layer.surface??null,authoredRadarBuildings,layer.vinfastSiteReady,engine.traffic.graph);
+          if(requested) map??=createSaigonMinimapMap(city,layer.surface??null,authoredRadarBuildings,layer.vinfastSiteReady,engine.traffic.graph,qs.get("city")!=="0");
           setRadar({position:{x:engine.feet.x,z:engine.feet.z},headingDeg:-engine.yaw*180/Math.PI,travelMode:engine.onBus?"vehicle":"walk",map});
         };
         let lastRadarAt=0;

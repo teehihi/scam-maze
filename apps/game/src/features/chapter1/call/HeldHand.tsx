@@ -4,12 +4,11 @@
 // folded away. It lives in the phone's own canvas, as a child of the phone rig, so it follows the
 // phone and the phone (and the page on its screen) are drawn over it. DOM-free; no light: the skin
 // takes the same studio reflections as the phone.
-import { useGLTF } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
-import { useEffect, useMemo, type FC } from "react";
+import { use, useEffect, useMemo, type FC } from "react";
 import * as THREE from "three";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
-import { ARMS_MODEL_PATH } from "../../player/runtime/CharacterAssetCache";
+import { CharacterAssetCache } from "../../player/runtime/CharacterAssetCache";
 import { createPhoneReflectionMap } from "./phoneReflections";
 
 /** The pose: a clip and the time it is frozen at (the relaxed idle hand curls its fingers). */
@@ -90,7 +89,7 @@ export function heldHandTransform(arms: THREE.Object3D): THREE.Matrix4 | null {
 }
 
 export const HeldHand: FC = () => {
-  const gltf = useGLTF(ARMS_MODEL_PATH);
+  const gltf = use(CharacterAssetCache.loadArmsModel());
   const gl = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
   const arms = useMemo(() => {
@@ -146,4 +145,3 @@ export const HeldHand: FC = () => {
   }, [arms, gl, invalidate]);
   return <primitive object={arms} />;
 };
-useGLTF.preload(ARMS_MODEL_PATH);

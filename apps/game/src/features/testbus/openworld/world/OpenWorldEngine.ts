@@ -1,5 +1,6 @@
+import { lttEastJunctionHeightFraction, lttMidblockHeightFraction } from "../simulation/lttMidblockCrossing";
 import { createStaticSolidResolver, resolveSolids, type StaticSolidResolver } from "./staticSolidCollision";
-import { readSaigonPreference, resolveSaigonRenderBudget, saigonDpr, type SaigonRenderBudget } from "../../../citymap/saigonRenderBudget";
+import { readSaigonPreference, resolveSaigonRenderBudget, resolveSaigonStreetEffects, isSaigonSoftwareContext, saigonDpr, type SaigonQualityPreference, type SaigonRenderBudget } from "../../../citymap/saigonRenderBudget";
 import { atThdMouth, inThdLink } from "./tranHungDaoLink";
 import { onLttSouthShoulder } from "../simulation/lttSouthFrontage";
 import { onPechonimexMouth } from "./d32PechonimexMouth";
@@ -31,6 +32,7 @@ import {
   toWorld as busToWorld,
   type PassengerSeat,
   type Solid,
+  ROAD_WIDTH,
 } from "../simulation/boarding";
 import { buildStreet } from "../simulation/street";
 import { buildBus } from "../simulation/bus";
@@ -112,6 +114,8 @@ export interface OpenWorldSnapshot {
 /** Bus 06 status line in the game language (`testbus.world.bus.<phase>`). */
 const phaseLabel = (phase: string) => tr(`bus.${phase}`);
 
+const HUD_SNAPSHOT_PERIOD_SECONDS = 0.12;
+
 const LAPTOP_DRAFT =
   "Chào chị Linh,\nEm gửi chị bản báo cáo quý trước 10h sáng mai ạ. Phần chi phí em đã đối chiếu xong, còn phần tổng hợp em sẽ rà lần cuối đầu giờ sáng.\nCảm ơn chị nhiều.";
 
@@ -121,16 +125,6 @@ function formatClock24(hours: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-function detectSoftwareRenderer(renderer: T.WebGLRenderer): boolean {
-  try {
-    const gl = renderer.getContext();
-    const ext = gl.getExtension("WEBGL_debug_renderer_info");
-    const info = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
-    return /swiftshader|llvmpipe|software|mesa offscreen/i.test(info);
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Embedded mode: the Chapter 1 room (roomv2 engine) owns the renderer, the canvas, the input and the frame loop.
@@ -145,6 +139,10 @@ export interface ExternalHost {
   viewTarget: T.WebGLRenderTarget;
   /** Protect the live room from whole-scene pre-draws while the street is non-playable. */
   roomFirst?: boolean;
+  /** Keep optional district downloads off a covered street checkpoint restore. */
+  deferDistrictLife?: boolean;
+  /** Let Chapter 1 spread the sky probes across covered preparation frames. */
+  deferSkyProbes?: boolean;
   /** Hours of the day from the story clock, or null to let the world run its own day. */
   clockHours?: () => number | null;
   /** E at Room 6.07's door from the corridor: open / close the room's real door. */
@@ -296,6 +294,8 @@ export class OpenWorldEngine {
    * chạy y như cũ.
    */
   public cityBounds: { x0: number; x1: number; z0: number; z1: number } | null = null;
+  /** Extra surveyed pavement at the perimeter, never a general terrain unlock. */
+  public cityEdgePavement?: (x:number,z:number)=>boolean;
   public citySolids: Solid[] = [];
   private citySolidResolver?: { source: Solid[]; index: StaticSolidResolver };
 
@@ -436,9 +436,10 @@ export class OpenWorldEngine {
         powerPreference: "high-performance",
         stencil: false,
       });
-    const detectedSoftware = this.isSoftwareRenderer = detectSoftwareRenderer(this.renderer);
+    const detectedSoftware = this.isSoftwareRenderer = isSaigonSoftwareContext(this.renderer.getContext());
+    const requestedQuality = cityExpansion ? readSaigonPreference(new URLSearchParams(window.location.search)) : undefined;
     this.cityRenderBudget=cityExpansion ? resolveSaigonRenderBudget(
-      readSaigonPreference(new URLSearchParams(window.location.search)),detectedSoftware,{
+      requestedQuality,detectedSoftware,{
         memoryGiB:(navigator as Navigator & {deviceMemory?:number}).deviceMemory,
         logicalCores:navigator.hardwareConcurrency,
       },
@@ -665,7 +666,8 @@ export class OpenWorldEngine {
     this.atmosphere = new AtmosphereSystem(this.scene, this.renderer, this.software, (intensity) => {
       if (this.external) this.external.onThunder?.(intensity);
       else if (this.audio.started) this.audio.thunder(intensity * 0.45);
-    }, this.cityExpansion);
+    }, this.cityExpansion, external?.deferSkyProbes,
+      cityExpansion ? resolveSaigonStreetEffects(requestedQuality,this.cityRenderBudget) : undefined);
     // Seen from the room, a full lightning flash whites out the doorway and the window; keep it a soft flicker.
     if (this.external) this.atmosphere.lightningScale = 0.3;
 
@@ -740,7 +742,7 @@ export class OpenWorldEngine {
     this.traffic = new SaigonTrafficManager();
 
     // 5b. FOUNDATIONAL BUS STATION HUB (ĐƯỜNG LÝ THÁI TỔ — EXACT SOURCE HUB + UNIFIED TRAFFIC FLEET)
-    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion, thdLink: cityExpansion, missionHouses: cityExpansion });
+    this.street = buildStreet(streetScene, this.software, undefined, onAssetLoaded, this.traffic, { lttSouthSetback: cityExpansion, thdLink: cityExpansion, pasteurThroughRoad: cityExpansion, missionHouses: cityExpansion });
     this.street.blocks.forEach((blk, idx) => {
       this.streamer.register({
         id: `ly-thai-to-block-${idx}`,
@@ -803,7 +805,7 @@ export class OpenWorldEngine {
       onAssetLoaded,
       this.traffic,
       this.humanPresence,
-      {cityExpansion, deferOptionalLife: external?.roomFirst},
+      {cityExpansion, deferOptionalLife: external?.roomFirst || external?.deferDistrictLife},
     );
     this.storyNpcs = createStoryNpcDirector(onAssetLoaded, this.humanPresence);
     this.exteriorGroup.add(this.storyNpcs.group);
@@ -1335,6 +1337,8 @@ export class OpenWorldEngine {
     if (structureFloor !== undefined) return structureFloor;
     const pedestrianGround=this.cityPedestrianGround?.(x,z);
     if(pedestrianGround!==undefined)return pedestrianGround;
+    const nativeCrossing=lttMidblockHeightFraction(x,z,ROAD_WIDTH) ?? lttEastJunctionHeightFraction(x,z);
+    if(nativeCrossing!==undefined)return nativeCrossing*CURB_HEIGHT;
     // Seamless staircase ramp zone (X: 14.2 .. 19.2, Z: -14.55 .. -12.55)
     if (x >= STAIR.xBottom - 0.35 && x <= STAIR.xTop + 0.05 && z >= STAIR.z0 - 0.22 && z <= STAIR.z1 + 0.22) {
       const t = T.MathUtils.clamp((x - STAIR.xBottom) / (STAIR.xTop - STAIR.xBottom), 0, 1);
@@ -1464,7 +1468,7 @@ export class OpenWorldEngine {
       x <= this.cityBounds.x1 &&
       z >= this.cityBounds.z0 &&
       z <= this.cityBounds.z1;
-    if (!inCity && !this.districts.isWithinOpenWorld(x, z)) {
+    if (!inCity && !this.cityEdgePavement?.(x,z) && !this.districts.isWithinOpenWorld(x, z)) {
       return { x: this.feet.x, z: this.feet.z };
     }
 
@@ -1850,6 +1854,13 @@ export class OpenWorldEngine {
     this.activeModal = null;
   }
 
+  setChapterGraphicsQuality(requested: SaigonQualityPreference) {
+    if (!this.cityExpansion || !this.external) return;
+    const budget = resolveSaigonRenderBudget(requested,this.isSoftwareRenderer);
+    this.atmosphere.setStreetEffects(resolveSaigonStreetEffects(requested,budget));
+    // The room host owns canvas size and renderer flags in embedded mode.
+  }
+
   public setWeather(w: WeatherPreset) {
     this.atmosphere.setWeather(w);
   }
@@ -2212,6 +2223,11 @@ export class OpenWorldEngine {
   }
 
   /** Embedded: the player walked out of the room door. `eye` is the room camera position (room-local). */
+  /** A restored street needs its HUD on the first draw even before the story clock resumes. */
+  public requestHudSnapshotOnNextFrame() {
+    this.hudTimer = HUD_SNAPSHOT_PERIOD_SECONDS;
+  }
+
   public enterPlay(eye: T.Vector3, yaw: number, pitch: number) {
     if (!this.external || this.disposed) return;
     this.viewMode = false;
@@ -2927,7 +2943,7 @@ export class OpenWorldEngine {
     }
 
     this.hudTimer += dt;
-    if (this.hudTimer >= 0.12 && this.onSnapshot) {
+    if (this.hudTimer >= HUD_SNAPSHOT_PERIOD_SECONDS && this.onSnapshot) {
       this.hudTimer = 0;
       const deg = (((-this.yaw * 180) / Math.PI) % 360 + 360) % 360;
       const snap: OpenWorldSnapshot = {

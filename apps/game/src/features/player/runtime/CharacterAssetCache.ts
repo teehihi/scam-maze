@@ -12,7 +12,6 @@ const ARMS_TIMEOUT_MS = 18_000;
 
 class CharacterAssetCacheSingleton {
   private gltfPromise: Promise<GLTF> | null = null;
-  private cachedGltf: GLTF | null = null;
 
   private audioCtx: AudioContext | null = null;
   private hitBuffer: AudioBuffer | null = null;
@@ -23,10 +22,9 @@ class CharacterAssetCacheSingleton {
    * Preload or fetch the first-person arms model asynchronously.
    * Returns a cached raw GLTF container.
    */
-  public async loadArmsModel(): Promise<GLTF> {
-    if (this.cachedGltf) {
-      return this.cachedGltf;
-    }
+  public loadArmsModel(): Promise<GLTF> {
+    // Return the exact same promise to the imperative player and React's phone
+    // view. An async wrapper would create a new thenable on every render.
     if (this.gltfPromise) {
       return this.gltfPromise;
     }
@@ -41,10 +39,7 @@ class CharacterAssetCacheSingleton {
         reject(new AssetLoadError(code, error instanceof Error ? error.message : 'Could not load the player hands model.'));
       });
     });
-    this.gltfPromise = load.then((gltf) => {
-      this.cachedGltf = gltf;
-      return gltf;
-    }).catch((error: unknown) => {
+    this.gltfPromise = load.catch((error: unknown) => {
       // Do not leave the next room entry or Retry waiting on a stalled request forever.
       this.gltfPromise = null;
       throw error;

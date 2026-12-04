@@ -14,10 +14,12 @@ const settings = {
       high: "High",
     },
     description: {
-      low: "Lower resolution scale (0.75x) for smoother performance on integrated GPUs.",
-      medium: "Native resolution scale (1.0x) with balanced environmental lighting.",
-      high: "High-DPI rendering (up to 1.5x) with enhanced shadows and depth.",
+      low: "Lower render resolution. Turns off dynamic shadows, bloom and road reflections to reduce GPU load.",
+      medium: "Keeps dynamic shadows and road reflections at moderate detail. No extra indoor contact shading.",
+      high: "Sharper outdoor shadows and road reflections, plus sharper indoor rendering and indoor contact shading where supported.",
     },
+    live: "Applies immediately without restarting the game.",
+    softwareFallback: "The browser is using software rendering. Low is active on this device.",
   },
   fov: {
     heading: "Field of View (FOV)",

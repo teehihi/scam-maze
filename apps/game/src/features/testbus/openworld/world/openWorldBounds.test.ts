@@ -145,7 +145,7 @@ describe("points of interest", () => {
 
 describe("roads the minimap draws", () => {
   it("is the documented street network", () => {
-    expect(SAIGON_ROADS.length).toBe(8);
+    expect(SAIGON_ROADS.length).toBe(11);
   });
 
   it("never leaves the walkable footprint for more than 3 m", () => {

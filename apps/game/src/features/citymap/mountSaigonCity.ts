@@ -1,3 +1,9 @@
+import { benSongConnectorFloor, hasBenSongConnector } from "./cityBenSongConnector";
+import { LTT_SOUTH_LINK, LTT_WEST_JOIN_HALF_WIDTH, LTT_WEST_JOIN_Z } from "./cityLttLandmarkBypass";
+import { mountThiNgheBridgeAsset } from "./cityThiNgheBridgeAsset";
+import { hasThiNgheGrade, thiNgheGradeAt, thiNgheVehicleFloor, thiNgheWalkerFloor } from "./cityThiNgheGrade";
+import { applyThiNgheMarkingGrade } from "./cityThiNgheGradeMesh";
+import { makeLttPerimeterBoundary } from "./cityLttPerimeterLink";
 import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
 import { mountCityDeadEndCaps, mountVinfastCurbHoarding, planCityDeadEndCaps, planVinfastCurbHoarding } from "./cityDeadEndHoarding";
 import { createCityDisplayCars } from "./cityDisplayCars";
@@ -56,6 +62,8 @@ export interface SaigonCityOptions {
   /** Critical terrain/solids are still built now; the caller starts life after exposing the restored frame. */
   resumePosition?: { x: number; y?: number; z: number };
   deferAmbient?: boolean;
+  /** Keep a covered Chapter Continue responsive while parcel layout is completed. */
+  deferResumeResidence?: boolean;
   wildlife?: boolean;
   onCoreError?: (error: unknown) => void;
   preparedCity?: PreparedSaigonCity;
@@ -97,6 +105,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   root.name = "saigon-city-expansion";
   engine.outdoorRoot.add(root);
   const previousBounds = engine.cityBounds;
+  const previousCityEdgePavement = engine.cityEdgePavement;
   const previousSolids = engine.citySolids;
   const previousStructure = engine.cityStructure;
   const previousDisplaySeatAt = engine.cityDisplaySeatAt;
@@ -122,9 +131,11 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let restoreLeashCollisions: (() => void) | undefined;
   let restoreMotoTurnGuard: (() => void) | undefined;
   let restoreTrafficRecovery: (() => void) | undefined;
+  let restoreBridgeVehicleFloor: (() => void) | undefined;
   let showroom: ReturnType<typeof mountCityShowroom> = null;
   let cityCrosswalks: THREE.Group | null = null;
   let cancelled = false;
+  let lttWestMouthOpen=false;
   const ambientQueue = options.deferAmbient || options.resumePosition ? createCityAmbientQueue() : null;
   // Own this per WebGL context/mount. Never hold a staged GLB across route disposal.
   const geometryWarmup = createCityGeometryWarmup(engine.renderer);
@@ -152,13 +163,16 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
   let stopBuildingAssets: (() => void) | undefined;
   let stopBroadleaf: (() => void) | undefined;
   let stopMetroAsset: (() => void) | undefined;
+  let thiNgheBridge: ReturnType<typeof mountThiNgheBridgeAsset>;
   function dispose() {
     if (cancelled) return;
     cancelled = true;
+    if(lttWestMouthOpen)engine.districts.setLttRiversideWestMouth?.(false);
     ambientQueue?.dispose();
     stopBuildingAssets?.();
     stopMetroAsset?.();
     stopBroadleaf?.();
+    thiNgheBridge?.dispose();
     displayCars.dispose();
     assetReveal.dispose();
     geometryWarmup.dispose();
@@ -178,16 +192,19 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     wildlife?.dispose();
     restoreTrafficRecovery?.();
     restoreMotoTurnGuard?.();
+    restoreBridgeVehicleFloor?.();
     cityPopulation?.dispose();
     coreAttachment.dispose();
     root.removeFromParent();
     disposeScene(root);
     root.clear();
     engine.cityBounds = previousBounds;
+    engine.cityEdgePavement = previousCityEdgePavement;
     engine.citySolids = previousSolids;
     engine.cityStructure = previousStructure;
     engine.cityDisplaySeatAt = previousDisplaySeatAt;
     engine.cityPedestrianGround=previousCityPedestrianGround;
+    engine.districts.setBenSongSouthMouth?.(false);
     if (legacySkyline && skylineParent && !legacySkyline.parent) skylineParent.add(legacySkyline);
     restoreDaySky?.();
     engine.atmosphere.useSaigonLightBalance = previousLightBalance;
@@ -286,6 +303,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       // MỞ KHOÁ BIÊN GIỚI: map chuẩn chỉ cho đi trong 9 vùng dựng tay, bước ra là bị đẩy lại.
       // Nhà và dải phân cách cao đều thành vật cản trong cùng collision pass của engine.
       engine.cityBounds = { x0: city.frame.x0, x1: city.frame.x1, z0: city.frame.z0, z1: city.frame.z1 };
+      engine.cityEdgePavement = layer.surface ? makeLttPerimeterBoundary(city,layer.surface) : undefined;
       const buildingSolids = city.buildings
         .filter((b) => !b.walkable)
         .map((b) => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 }));
@@ -298,16 +316,36 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       ];
       engine.indexCityBuildingSolids(buildingSolids.length);
     }
-    if(layer.streetCrossingClearance&&layer.surface){
+    lttWestMouthOpen=cityEnabled && !!layer.surface &&
+      plannedExtension?.corridorStreetIds.includes(LTT_SOUTH_LINK)===true &&
+      plannedExtension.edgeIds.some(id=>engine.traffic.graph.edges.get(id)?.toNode==="J_LTT_VH");
+    engine.districts.setLttRiversideWestMouth?.(lttWestMouthOpen);
+    const benSongOpen=cityEnabled&&!!layer.surface&&hasBenSongConnector(city.streets);
+    engine.districts.setBenSongSouthMouth?.(benSongOpen);
+    const bridgeGrade=cityEnabled && !!layer.surface && hasThiNgheGrade(city);
+    if(bridgeGrade)restoreBridgeVehicleFloor=engine.traffic.installVisualRoadFloor(thiNgheVehicleFloor);
+    const npcBridgeGround=bridgeGrade&&layer.surface ? ((surface)=>(x:number,z:number)=>
+      thiNgheWalkerFloor(surface,x,z,undefined,false))(layer.surface) : undefined;
+    if((layer.streetCrossingClearance||engine.cityEdgePavement||bridgeGrade||lttWestMouthOpen||benSongOpen)&&layer.surface){
       const crossings=layer.streetCrossingClearance,surface=layer.surface;
       engine.cityPedestrianGround=(x,z)=>{
-        const ramp=crossings.rampAt(x,z);
-        if(ramp!==undefined)return ramp*CURB_HEIGHT;
-        if(crossings.onCrossing(x,z)&&surface.onSurface(x,z))return 0;
-        return previousCityPedestrianGround?.(x,z);
+        const ramp=crossings?.rampAt(x,z);
+        const lift=bridgeGrade?thiNgheGradeAt(x,z):0;
+        if(ramp!==undefined)return ramp*CURB_HEIGHT+lift;
+        if(crossings?.onCrossing(x,z)&&surface.onSurface(x,z))return lift;
+        if(lttWestMouthOpen && x>=-100 && x<=-12.8 &&
+            Math.abs(z-LTT_WEST_JOIN_Z)<LTT_WEST_JOIN_HALF_WIDTH && surface.onSurface(x,z))return 0;
+        const benSongGround=benSongOpen?benSongConnectorFloor(surface.onSurface,x,z,CURB_HEIGHT):undefined;
+        if(benSongGround!==undefined)return benSongGround;
+        if(engine.cityEdgePavement?.(x,z))return surface.onSurface(x,z,"sidewalk")?CURB_HEIGHT:0;
+        const previous=previousCityPedestrianGround?.(x,z);
+        return (bridgeGrade?thiNgheWalkerFloor(surface,x,z,previous):undefined)??previous;
       };
     }
     if (layer.surface) {
+      thiNgheBridge=mountThiNgheBridgeAsset(root,city,assetReveal.stage,software);
+      const bridgeApproach=options.resumePosition ?? engine.camera.position;
+      thiNgheBridge?.update(bridgeApproach.x,bridgeApproach.z);
       const registerLotSolid = (rect: { x0:number; x1:number; z0:number; z1:number }) => {
         if (!cancelled) engine.citySolids.push(rect);
         return () => {
@@ -363,7 +401,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           parcel,
           // Residence build slices share the scene-wide preparation budget with texture uploads
           // and ordinary chunk hydration; earlier prefetch cannot start a second queue per frame.
-          schedule: (task) => browserFrameWork.enqueue("hydrate",task),
+          schedule: (task, urgent) => browserFrameWork.enqueue("hydrate",task,urgent),
           // A direct spawn or doorway reached before prefetch ended must still have collision before entry.
           build: () => { while(!buildResidenceStep()) { /* complete during critical preparation */ } },
           buildStep: buildResidenceStep,
@@ -376,7 +414,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         });
         // A saved pose inside the parcel needs the real layout before validation.
         const entry = options.resumePosition ?? engine.feet;
-        residenceStream.prepare(entry.x, entry.z);
+        if (!options.deferResumeResidence) residenceStream.prepare(entry.x, entry.z);
       }
     }
     const cityBuildingSolidCount = cityEnabled ? city.buildings.filter((b) => !b.walkable).length : 0;
@@ -508,6 +546,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     trafficStaticsReady = true;
     if (extension.crosswalkIds.length) {
       cityCrosswalks = addCityCrosswalkVisuals(root, engine.traffic.graph, extension.crosswalkIds, layer.surface?.onSurface);
+      if(bridgeGrade)applyThiNgheMarkingGrade(cityCrosswalks);
     }
     if (cityEnabled && layer.surface) {
       restoreMotoTurnGuard = installCityMotoTurnGuard(engine.traffic, layer.surface.onSurface);
@@ -526,6 +565,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       cityPopulation = addCityPedestrianPopulation(engine.traffic, city, extension, root, {
         software,
         humanPresence: engine.humanPresence,
+        groundHeightAt: npcBridgeGround,
         ambient: layer.surface ? {
           localSites: CITY_LOCAL_SOCIAL_SITES,
           coverRects: [...CITY_LOCAL_SOCIAL_SITES.map((site) => site.roof), ...layer.pedestrianAwnings],
@@ -619,6 +659,13 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
       getStreamingPerf: () => ({ gpu: assetReveal.gpuStats(), hydration: engine.streamer.hydrationStats() }),
       poolOpticsAt: poolAppearanceAt,
       prepareResidenceAt(x: number,z: number) { residenceStream?.prepare(x,z); },
+      async prepareResumeResidence(signal: AbortSignal) {
+        const pose = options.resumePosition;
+        if (!residenceStream || !pose) return !signal.aborted;
+        const ready = await residenceStream.prepareCovered(pose.x,pose.z,signal);
+        if (ready && residence) residence.prefetchPool(new THREE.Vector3(pose.x,pose.y ?? 1.62,pose.z));
+        return ready;
+      },
       getResidenceStreamStats: () => ({
         built: residenceStream?.built ?? false,
         detailed: residenceStream?.detailed ?? false,
@@ -630,8 +677,9 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
         if (cancelled) return;
         coreAttachment.update(dt, elapsedSeconds);
         const { x, z } = engine.camera.position;
-        const { nightFactor, wetness, timeOfDay } = engine.atmosphere.state;
-        layer.update(x, z, nightFactor, wetness);
+        const { nightFactor, wetness, timeOfDay, rainIntensity } = engine.atmosphere.state;
+        layer.update(x, z, nightFactor, wetness, elapsedSeconds, rainIntensity, engine.atmosphere.sunDir);
+        thiNgheBridge?.update(x,z);
         const residenceInView=residenceStream?.update(x,z,rawFrameSeconds);
         // The district can prefetch props even while only its distant skyline is attached.
         residence?.prefetchPool(engine.camera.position);

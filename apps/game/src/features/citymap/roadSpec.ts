@@ -1,3 +1,5 @@
+import { BEN_SONG_CONNECTOR_ID, BEN_SONG_CONNECTOR_WALK } from "./cityBenSongConnector";
+import { BUI_THI_XUAN_BANK_WALK, isBuiThiXuanBank } from "./cityBuiThiXuan";
 import type { CityStreet } from "./cityGen";
 import { ROAD_WIDTH } from "../testbus/openworld/simulation/boarding";
 
@@ -47,7 +49,7 @@ interface UrbanRoadProfile {
   lanesPerDirection:0|1|2;
   marking:"four-lane"|"center"|"none";
   designTurnM:number;
-  motorAccess:"all"|"cars-and-motos"|"motos-and-pedestrians";
+  motorAccess:"all"|"cars-and-motos"|"motos-and-pedestrians"|"pedestrians";
   signals:"eligible"|"junction-only"|"none";
 }
 const ROAD_PROFILES:Record<UrbanRoadTier,UrbanRoadProfile>={
@@ -57,12 +59,14 @@ const ROAD_PROFILES:Record<UrbanRoadTier,UrbanRoadProfile>={
   access:{tier:"access",sidewalkM:1.05,speedKmh:20,lanesPerDirection:1,marking:"none",designTurnM:3,motorAccess:"cars-and-motos",signals:"none"},
   alley:{tier:"alley",sidewalkM:.45,speedKmh:12,lanesPerDirection:0,marking:"none",designTurnM:1.65,motorAccess:"motos-and-pedestrians",signals:"none"},
 };
-export function urbanRoadProfile(street:Pick<CityStreet,"id"|"klass"|"widthM"|"insideBlock">):UrbanRoadProfile {
+export function urbanRoadProfile(street:Pick<CityStreet,"id"|"klass"|"widthM"|"insideBlock"|"pedestrianOnly">):UrbanRoadProfile {
+  if(street.id===BEN_SONG_CONNECTOR_ID)return {...ROAD_PROFILES.neighborhood,sidewalkM:BEN_SONG_CONNECTOR_WALK,speedKmh:20};
   if(street.id===D32_EAST_LINK_ID)return {...ROAD_PROFILES.arterial,sidewalkM:D32_EAST_SIDEWALK_M,lanesPerDirection:2,marking:"four-lane"};
+  if(street.pedestrianOnly)return {...ROAD_PROFILES.alley,sidewalkM:0,motorAccess:"pedestrians"};
   if(street.klass==="alley")return ROAD_PROFILES.alley;
   if(street.klass==="avenue" && street.widthM>=CITY_AVENUE_WIDTH-.01)return ROAD_PROFILES.boulevard;
   if(street.klass==="bridge" || street.klass==="avenue" || street.widthM>=10)return ROAD_PROFILES.arterial;
   if(street.widthM>=6.2&&!street.insideBlock)return ROAD_PROFILES.neighborhood;
   return ROAD_PROFILES.access;
 }
-export const sidewalkWidthOf = (street: CityStreet):number => urbanRoadProfile(street).sidewalkM;
+export const sidewalkWidthOf = (street: CityStreet):number => isBuiThiXuanBank(street)?BUI_THI_XUAN_BANK_WALK:urbanRoadProfile(street).sidewalkM;

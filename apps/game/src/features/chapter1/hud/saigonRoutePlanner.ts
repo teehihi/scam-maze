@@ -6,7 +6,13 @@ export type NavPoint = { x: number; z: number };
 export type NavigationMode = "walk" | "vehicle";
 export type NavGraph = Pick<SaigonRoadGraph, "edges" | "turns">;
 export type SaigonRoute = { points: NavPoint[]; meters: number; destination: NavPoint };
-type Snap = { edge: RoadEdge; t: number; p: NavPoint; gap: number };
+type PathSegment = Pick<RoadEdge, "id" | "start" | "end" | "length">;
+type Snap<T extends PathSegment = RoadEdge> = { edge: T; t: number; p: NavPoint; gap: number };
+export type WalkingSurvey = Readonly<{
+  id:string; points:readonly NavPoint[]; anchorEdgeIds:readonly [string,string];
+  blocksPoint:(point:NavPoint)=>boolean;
+  canSnap:(point:NavPoint,projected:NavPoint,segment:number)=>boolean;
+}>;
 export const NAV_PLACES = [
   { key: "landmark", point: { x: 26, z: -311 } },
   { key: "vinfast", point: { x: 153, z: -74.7 } },
@@ -15,7 +21,7 @@ export const NAV_PLACES = [
 ] as const;
 
 const distance = (a: NavPoint,b: NavPoint) => Math.hypot(a.x-b.x,a.z-b.z);
-function snap(edge: RoadEdge,p: NavPoint): Snap {
+function snap<T extends PathSegment>(edge: T,p: NavPoint): Snap<T> {
   const dx=edge.end.x-edge.start.x, dz=edge.end.z-edge.start.z;
   const t=Math.max(0,Math.min(1,((p.x-edge.start.x)*dx+(p.z-edge.start.z)*dz)/(dx*dx+dz*dz||1)));
   const q={x:edge.start.x+dx*t,z:edge.start.z+dz*t};
@@ -62,10 +68,10 @@ class Queue {
 }
 
 /** Follow the live traffic graph and its legal turns. Never draw a straight shortcut across blocks. */
-export function findSaigonRoute(graph: NavGraph,start: NavPoint,goal: NavPoint,mode: NavigationMode = "vehicle"): SaigonRoute | null {
+export function findSaigonRoute(graph: NavGraph,start: NavPoint,goal: NavPoint,mode: NavigationMode = "vehicle", survey?: WalkingSurvey): SaigonRoute | null {
+  if(mode==="walk") return findWalkingRoute(graph,start,goal,survey);
   const starts=nearest(graph,start,65), goals=nearest(graph,goal,42);
   if(!starts.length||!goals.length) return null;
-  if(mode==="walk") return findWalkingRoute(graph,starts,goals);
   const targets=new Map(goals.map(s=>[s.edge.id,s]));
   const costs=new Map<string,number>(), prev=new Map<string,{from:string;turn:string}>();
   const seed=new Map<string,Snap>();
@@ -122,13 +128,15 @@ export function findSaigonRoute(graph: NavGraph,start: NavPoint,goal: NavPoint,m
 }
 
 type WalkLink = { to:string; cost:number; points:readonly NavPoint[]; reverse?:boolean };
-type WalkNetwork = { edgeCount:number; turnCount:number; links:Map<string,WalkLink[]> };
+type WalkAnchor = { node:string; edge:RoadEdge; t:number; p:NavPoint };
+type WalkNetwork = { edgeCount:number; turnCount:number; survey?:WalkingSurvey; links:Map<string,WalkLink[]>;
+  surveySegments:PathSegment[]; anchors:WalkAnchor[] };
 const walkingNetworks=new WeakMap<NavGraph,WalkNetwork>();
-const endpoint=(edge:RoadEdge,end:boolean)=>`${edge.id}:${end?"end":"start"}`;
+const endpoint=(edge:PathSegment,end:boolean)=>`${edge.id}:${end?"end":"start"}`;
 
-function walkingLinks(graph:NavGraph) {
+function walkingNetwork(graph:NavGraph,survey?:WalkingSurvey): WalkNetwork {
   const cached=walkingNetworks.get(graph);
-  if(cached && cached.edgeCount===graph.edges.size && cached.turnCount===graph.turns.size) return cached.links;
+  if(cached && cached.edgeCount===graph.edges.size && cached.turnCount===graph.turns.size && cached.survey===survey) return cached;
   const links=new Map<string,WalkLink[]>();
   const add=(from:string,link:WalkLink)=>{
     const adjacent=links.get(from);
@@ -146,18 +154,63 @@ function walkingLinks(graph:NavGraph) {
     const from=graph.edges.get(turn.fromEdgeId),to=graph.edges.get(turn.toEdgeId);
     if(from&&to&&from.length>0&&to.length>0) connect(endpoint(from,true),endpoint(to,false),turn.length,turn.lut);
   }
-  walkingNetworks.set(graph,{edgeCount:graph.edges.size,turnCount:graph.turns.size,links});
-  return links;
+  const surveySegments:PathSegment[]=[], anchors:WalkAnchor[]=[];
+  if (survey) {
+    const portals = [survey.points[0], survey.points.at(-1)!].map((point,i)=>{
+      const edge=graph.edges.get(survey.anchorEdgeIds[i]);
+      return edge && edge.length>0 && snap(edge,point);
+    });
+    if (portals.every(p=>p && p.t>0 && p.t<1 && p.gap<.01)) {
+      for (const [i,p] of portals.entries()) {
+        if (!p) continue;
+        const node=`${survey.id}/anchor/${i}`;
+        anchors.push({node,edge:p.edge,t:p.t,p:p.p});
+        for(const end of [false,true]) {
+          connect(node,endpoint(p.edge,end),(end?1-p.t:p.t)*p.edge.length,[p.p,end?p.edge.end:p.edge.start]);
+        }
+      }
+      for (let i=0;i+1<survey.points.length;i++) {
+        const start=survey.points[i],end=survey.points[i+1];
+        const edge={id:`${survey.id}/${i}`,start,end,length:distance(start,end)};
+        connect(endpoint(edge,false),endpoint(edge,true),edge.length,[start,end]);
+        const before=surveySegments[i-1];
+        if(before) connect(endpoint(before,true),endpoint(edge,false),0,[start]);
+        else connect(anchors[0].node,endpoint(edge,false),0,[start]);
+        surveySegments.push(edge);
+      }
+      connect(endpoint(surveySegments.at(-1)!,true),anchors[1].node,0,[survey.points.at(-1)!]);
+    }
+  }
+  const result={edgeCount:graph.edges.size,turnCount:graph.turns.size,survey,links,surveySegments,anchors};
+  walkingNetworks.set(graph,result);
+  return result;
 }
 
-/** Walk both ways on the same connected road surface, without changing simulation turns/lanes. */
-function findWalkingRoute(graph:NavGraph,starts:Snap[],goals:Snap[]):SaigonRoute|null {
+/** Walk both ways on connected surfaces. The vehicle graph remains unchanged. */
+function findWalkingRoute(graph:NavGraph,startPoint:NavPoint,goalPoint:NavPoint,survey?:WalkingSurvey):SaigonRoute|null {
   const queue=new Queue(),costs=new Map<string,number>();
-  const links=walkingLinks(graph);
+  const {links,surveySegments,anchors}=walkingNetwork(graph,survey);
+  const walkingSnaps=(point:NavPoint,max:number):Snap<PathSegment>[]=>{
+    if (survey && surveySegments.length) {
+      if(survey.blocksPoint(point)) return [];
+      const onSurvey=surveySegments.map(edge=>snap(edge,point))
+        .filter(({p},i)=>survey.canSnap(point,p,i));
+      if(onSurvey.length)return onSurvey;
+    }
+    return nearest(graph,point,max);
+  };
+  const starts=walkingSnaps(startPoint,65), goals=walkingSnaps(goalPoint,42);
+  if (!starts.length || !goals.length) return null;
+  type Access = { id:string; at:NavPoint; cost:number };
+  const access=(s:Snap<PathSegment>):Access[]=>[
+    {id:endpoint(s.edge,false),at:s.edge.start,cost:s.gap+s.t*s.edge.length},
+    {id:endpoint(s.edge,true),at:s.edge.end,cost:s.gap+(1-s.t)*s.edge.length},
+    ...anchors.filter(a=>a.edge.id===s.edge.id).map(a=>({id:a.node,at:a.p,cost:s.gap+Math.abs(a.t-s.t)*s.edge.length})),
+  ];
   const parent=new Map<string,{from:string;link:WalkLink}>();
-  const seeds=new Map<string,Snap>();
-  const targets=new Map<string,{goal:Snap;cost:number}>();
-  let bestCost=Infinity,bestEnd:string|undefined,bestGoal:Snap|undefined,bestDirect:Snap|undefined;
+  const seeds=new Map<string,{start:Snap<PathSegment>;at:NavPoint}>();
+  const targets=new Map<string,{goal:Snap<PathSegment>;at:NavPoint;cost:number}>();
+  let bestCost=Infinity,bestEnd:string|undefined,bestGoal:Snap<PathSegment>|undefined,bestDirect:Snap<PathSegment>|undefined;
   const push=(id:string,cost:number)=>{
     if(cost>=(costs.get(id)??Infinity)) return false;
     costs.set(id,cost);
@@ -170,16 +223,14 @@ function findWalkingRoute(graph:NavGraph,starts:Snap[],goals:Snap[]):SaigonRoute
       const cost=start.gap+goal.gap+Math.abs(goal.t-start.t)*start.edge.length;
       if(cost<bestCost){bestCost=cost;bestGoal=goal;bestDirect=start;}
     }
-    for(const end of [false,true]) {
-      const id=endpoint(start.edge,end);
-      const cost=start.gap+(end?1-start.t:start.t)*start.edge.length;
-      if(push(id,cost)) seeds.set(id,start);
+    for(const {id,at,cost} of access(start)) {
+      if(push(id,cost)) seeds.set(id,{start,at});
     }
   }
   for(const goal of goals) {
-    for(const end of [false,true]) targets.set(endpoint(goal.edge,end),{
-      goal,cost:goal.gap+(end?1-goal.t:goal.t)*goal.edge.length,
-    });
+    for(const {id,at,cost} of access(goal)) {
+      if(cost<(targets.get(id)?.cost??Infinity)) targets.set(id,{goal,at,cost});
+    }
   }
   for(let q=queue.pop();q&&q.cost<bestCost;q=queue.pop()) {
     if(q.cost!==costs.get(q.id))continue;
@@ -199,13 +250,11 @@ function findWalkingRoute(graph:NavGraph,starts:Snap[],goals:Snap[]):SaigonRoute
     const route:WalkLink[]=[];
     let id=bestEnd;
     for(let arc=parent.get(id);arc;arc=parent.get(id)) {route.push(arc.link);id=arc.from;}
-    const start=seeds.get(id);
-    if(!start)return null;
-    const startAt=id===endpoint(start.edge,true)?start.edge.end:start.edge.start;
-    const endAt=bestEnd===endpoint(bestGoal.edge,true)?bestGoal.edge.end:bestGoal.edge.start;
-    points=[start.p,startAt];
+    const seed=seeds.get(id);
+    if(!seed)return null;
+    points=[seed.start.p,seed.at];
     for(const link of route.reverse()) points.push(...(link.reverse?[...link.points].reverse():link.points));
-    points.push(endAt,bestGoal.p);
+    points.push(targets.get(bestEnd)!.at,bestGoal.p);
   }
   const distinct=points.filter((p,i)=>i===0||distance(p,points[i-1])>1e-6);
   return {points:distinct,meters:distinct.slice(1).reduce((sum,p,i)=>sum+distance(p,distinct[i]),0),destination:bestGoal.p};

@@ -3,7 +3,7 @@ import type { CityRect, CityStreet } from "./cityGen";
 import { CITY_STREET_SURFACE_CAP_M, urbanRoadProfile } from "./roadSpec";
 
 type V=readonly [x:number,z:number];
-export type StreetEndKind="junction"|"map-edge"|"authored-handoff"|"planned-terminus"|"unresolved";
+export type StreetEndKind="junction"|"map-edge"|"authored-handoff"|"planned-terminus"|"pedestrian-handoff"|"unresolved";
 export interface UrbanRoadArm {streetId:string; angle:number; x:number; z:number}
 export interface UrbanJunction {
   id:string; at:V; arms:UrbanRoadArm[];
@@ -117,10 +117,12 @@ export function buildUrbanStreetPlan(streets:readonly CityStreet[],options:{
     }
     return null;
   };
+  const shoulderStarts=new Set(streets.flatMap(s=>s.pedestrianOnly&&s.pedestrianShoulder
+    ? [`${s.pedestrianShoulder.streetId}:${s.pedestrianShoulder.end}`]:[]));
   const ends=streets.flatMap(street=>(["start","end"] as const).map(end=>{
     const at=street.points[end==="start"?0:street.points.length-1];
     const r=bbox(at,at,.81);
-    const connected=[...nearby(r)].some(o=>{
+    const joins=[...nearby(r)].filter(o=>{
       if(o.street===street)return false;
       const x=at[0]-o.a[0],z=at[1]-o.a[1];
       const t=Math.max(0,Math.min(o.length,x*o.tx+z*o.tz));
@@ -129,7 +131,10 @@ export function buildUrbanStreetPlan(streets:readonly CityStreet[],options:{
     const f=options.frame;
     const edge=f&&Math.min(Math.abs(at[0]-f.x0),Math.abs(at[0]-f.x1),Math.abs(at[1]-f.z0),Math.abs(at[1]-f.z1))<1;
     const intentionalWestCap = street.id===THD_OLD_STREET_ID && end==="end" && Math.abs(at[0]-THD_WEST_END_X)<EPS;
-    const kind:StreetEndKind = connected?"junction":intentionalWestCap||street.pavedTermini?.includes(end)?"planned-terminus":
+    const through=joins.some(o=>!street.pedestrianOnly&&!o.street.pedestrianOnly);
+    const throughFoot=joins.length>0||shoulderStarts.has(`${street.id}:${end}`)||
+      end==="start"&&street.pedestrianOnly&&street.pedestrianShoulder;
+    const kind:StreetEndKind = through?"junction":throughFoot?"pedestrian-handoff":intentionalWestCap||street.pavedTermini?.includes(end)?"planned-terminus":
       options.authored?.some(a=>inside(a,at,2))?"authored-handoff":edge?"map-edge":
       options.plannedTerminus?.has(`${street.id}:${end}`)?"planned-terminus":"unresolved";
     return {streetId:street.id,end,at,kind};

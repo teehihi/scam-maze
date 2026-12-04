@@ -25,7 +25,13 @@ secondary diagnostic, not a substitute for the playable Chapter 1 flow.
 - Outdoor Continue still waits for collision and restores the saved street
   pose before the curtain can open. The obscured room does not run simulation
   or submit compositor frames while it is waiting for that restore. A warm
-  room canvas adopted under the curtain also skips its duplicate warm draw.
+  room canvas adopted under the curtain also skips its duplicate warm draw. A
+  cold outdoor Continue with a validated street pose no longer explicitly
+  compiles and draws the hidden indoor preview before it can attach the street.
+  It still prepares the same room engine and arms; the app reveals only after
+  restoring terrain, collision and the actual saved street frame. A warm room
+  may still be reused. A street-only warmup is never accepted for an indoor entry.
+  This removes one known redundant submission, not a measured whole-game gain.
   A regression test drives 60 waiting callbacks and verifies zero world/simulation
   reads until the checkpoint is applied; this is not a frame-time or FPS result.
 - New Game and both Continue paths require a composited frame at their actual
@@ -34,6 +40,21 @@ secondary diagnostic, not a substitute for the playable Chapter 1 flow.
   guard does not time-limit outdoor terrain preparation or shorten the disclaimer.
   Lost WebGL contexts do not count as a completed frame. Cancel and Retry abort the
   old frame waiter; outside startup also releases the old city and adapter.
+- The embedded native street no longer compiles the unused equirectangular
+  PMREM conversion at boot. It builds the same day, sunset, and night probes
+  in separate preparation turns, before the first exterior frame is eligible.
+  The normal renderer still switches to the same baked textures by time of day.
+- Near Sông Xanh, a covered outdoor Continue yields between apartment layout
+  stages and validates the exact saved pose only after colliders commit. Far
+  street saves do not wait for the residence. This does not remove the existing
+  emergency synchronous collision path when a live player reaches the parcel
+  before any scheduled preparation completes.
+- Native opaque street batches expand indexed geometry directly, instead of
+  cloning each vertex attribute before expansion. An isolated CPU-only
+  construction diagnostic measured median 2,955 ms → 1,961 ms across four
+  sequential samples per version. The 915 ordered mesh objects, 494,870
+  position vertices and collision hashes matched. This measures native
+  street construction, not total loading time, GPU time or Mac/iPhone FPS.
 - Direct optional routes no longer initialize menu-only audio, and changing mute
   no longer re-fetches or decodes menu tracks.
 - A production-only on-demand, hashed service worker cache covers required menu
@@ -122,3 +143,27 @@ and reduced time in that function, not an end-to-end startup measurement.
   don't disappear at the detailed-facade cutoff. The verified matched capture
   kept the same draw and triangle counters in a scoped software-rendered scene,
   not in a playable hardware performance comparison.
+
+## Live Chapter 1 graphics budget
+
+The pause settings update the same renderer and exterior adapter; they do not
+reload the map, reset the camera, restart a conversation, or touch saved data.
+The game keeps the same world and geometry; changing the preset during a session
+does not reconstruct traffic, stream already loaded lots again or rebuild the
+pool/park detail selected at world construction.
+
+| Setting | Room compositor | Native street effects |
+| --- | --- | --- |
+| Low | 72% render scale at 1×, capped to a 720p pixel budget; no MSAA, bloom or dynamic shadows | No planar road reflection pass; the existing sky, rain and weather continue |
+| Medium | Up to 1.05× with 2× MSAA; bloom/shadows, no room AO | 512² directional shadow map; 256×128 wet-road buffer, renewed every fourth eligible frame |
+| High | Up to 1.5× with 4× MSAA and room contact AO | 1024² directional shadow map; 384×192 wet-road buffer, renewed every third eligible frame |
+
+Room ambient occlusion is deliberately not redrawn while the player is
+outside: it cannot shade the exterior backdrop. When a software renderer is
+detected, the effective tier stays Low and the pause menu reports the fallback.
+
+Unit tests cover changing presets in place and restoring render passes, software
+fallback, retaining the current pose object, and separating the lighting budgets.
+The settings do not promise representative FPS or high-resolution screenshots:
+the public cloud browser could not create a WebGL context, and software Chrome
+exited before capturing a verified frame in the normal main flow.

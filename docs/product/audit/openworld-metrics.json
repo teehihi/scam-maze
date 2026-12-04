@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T17:49:48.831Z",
+  "generatedAt": "2026-12-04T05:14:50.112Z",
   "units": "metres",
   "bbox": {
     "x0": -54,
@@ -102,7 +102,7 @@
     "worstNearestPoiMetres": 202
   },
   "roads": {
-    "count": 8,
+    "count": 11,
     "blockedRuns": []
   }
 }

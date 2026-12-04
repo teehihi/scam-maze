@@ -27,7 +27,7 @@ import type {
   VehicleCategory,
   VehicleVisualRig,
 } from "./types";
-import { updateVehicleDynamicsAndRig } from "./vehicleDynamics";
+import { placeVehicleOnRoad, updateVehicleDynamicsAndRig, type VisualRoadFloor } from "./vehicleDynamics";
 
 function busDwellSeconds(r: number): number {
   const { dwellMin, dwellMax } = VN_TRAFFIC_TUNING.bus;
@@ -116,6 +116,7 @@ export class SaigonTrafficManager {
   private busJam = 0;
   private simTime = 0;
   private lastDt = 0.05;
+  private visualRoadFloor:VisualRoadFloor|undefined;
   private tickCount = 0;
   private rngState = 133791;
   /** Separate seeded stream for overtake and dwell decisions, so behaviour tuning never shifts route picks. */
@@ -379,10 +380,7 @@ export class SaigonTrafficManager {
     this.vehicles.push(agent);
     this.vehicleById.set(agent.id, agent);
 
-    if (agent.rig) {
-      agent.rig.root.position.set(agent.x, 0, agent.z);
-      agent.rig.root.rotation.y = agent.yaw;
-    }
+    if (agent.rig) placeVehicleOnRoad(agent,this.visualRoadFloor);
     return agent;
   }
 
@@ -391,8 +389,17 @@ export class SaigonTrafficManager {
     const v = this.vehicleById.get(vehicleId);
     if (!v) return;
     v.rig = rig;
-    rig.root.position.set(v.x, 0, v.z);
-    rig.root.rotation.y = v.yaw;
+    placeVehicleOnRoad(v,this.visualRoadFloor);
+  }
+
+  /** Keep simulation, steering and OBB collision in the authoritative XZ graph.
+   * A city mount can install an optional Y/axle pitch only for its visible rigs. */
+  installVisualRoadFloor(roadFloor:VisualRoadFloor):()=>void {
+    const previous=this.visualRoadFloor;
+    this.visualRoadFloor=roadFloor;
+    return ()=>{
+      if(this.visualRoadFloor===roadFloor)this.visualRoadFloor=previous;
+    };
   }
 
   /** Register city-owned static geometry with the shared vehicle hazard forecast. */
@@ -1291,7 +1298,7 @@ export class SaigonTrafficManager {
     v.yawRate = dYaw / Math.max(dt, 0.004);
 
     // STAGE 5: Update 3D visual rig (suspension pitch/roll, moto lean, Ackermann wheels, brake/blinker lamps, head gaze)
-    updateVehicleDynamicsAndRig(v, dt, this.simTime, stepDist, curvature, input.playerX, input.playerZ);
+    updateVehicleDynamicsAndRig(v, dt, this.simTime, stepDist, curvature, input.playerX, input.playerZ, this.visualRoadFloor);
     if (v.reckless) this.updateStunt(v, dt, hazard.gap);
   }
   /**

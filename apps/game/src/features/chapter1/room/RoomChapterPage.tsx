@@ -9,7 +9,7 @@
  * loader (`session.restored`) is replayed by the layer's store. This page adds the host pause menu
  * (Escape, settings, return to menu), which it skips while a chapter overlay is open.
  */
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChapterTimeline } from "../world/chapterTimeline";
 import { useTranslation } from "react-i18next";
 import { prefetchStreetStarter } from "../../../game/loading/gameAssetCache";
@@ -46,6 +46,8 @@ export interface RoomChapterPageProps {
   /** Cached New Game skips the loading artwork but still covers the live room with the notice. */
   warmNewGame?: boolean;
   onEntryStatus?: (status: RoomEntryStatus) => void;
+  touchMode?: boolean;
+  orientationBlocked?: boolean;
   session: ChapterSession;
   settings: GameSettings;
   onUpdateSettings: (updates: Partial<GameSettings>) => void;
@@ -66,11 +68,16 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   entryCurtain = false,
   warmNewGame = false,
   onEntryStatus,
+  touchMode = false,
+  orientationBlocked = false,
 }) => {
   // One bridge per page, created once, so the engine and the layer always share the same port.
   // A room built ahead on the main menu (same quality and language) is adopted; its bridge is the one
   // the engine was built with. Without one, the page builds the room itself, as before.
-  const [preloaded] = useState(() => peekReadyRoom(settings.graphicsQuality === "high" ? "high" : "low", settings.language));
+  const savedPose = session.origin === "saved-game" && isPlacedPlayerPose(session.restored?.pose)
+    ? session.restored.pose : undefined;
+  const outsidePose = savedPose?.placement.space === "saigon" ? savedPose : undefined;
+  const [preloaded] = useState(() => peekReadyRoom(settings.graphicsQuality === "high" ? "high" : "low", settings.language, outsidePose !== undefined));
   const [bridge] = useState(() => preloaded?.bridge ?? new RoomStoryBridge());
   const [timeline] = useState(() => new ChapterTimeline());
   useEffect(() => {
@@ -105,6 +112,11 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     isPaused: () => dogPaused.current,
   }), [bridge]);
   const engineRef = useRef<RoomEngine | null>(null);
+  const graphicsPreference = useRef(settings.graphicsQuality);
+  graphicsPreference.current = settings.graphicsQuality;
+  useLayoutEffect(() => {
+    engineRef.current?.applyChapterGraphics?.(settings.graphicsQuality);
+  }, [settings.graphicsQuality]);
   const firstFrameScope = useRef<AbortController | null>(null);
   useEffect(() => () => firstFrameScope.current?.abort(), []);
   // The Saigon open world around the room: live through the window and the open door, walkable with no cut.
@@ -117,11 +129,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
     bridge.commands = null;
   }, [bridge]);
 
-  const savedPose = session.origin === "saved-game" && isPlacedPlayerPose(session.restored?.pose)
-    ? session.restored.pose : undefined;
-  const outsidePose = savedPose?.placement.space === "saigon" ? savedPose : undefined;
   // For New Game, use the notice as the exterior's work window. Indoor
-  // Continue still presents the restored room first; outdoor Continue is unchanged.
+  // Continue still presents the restored room first; outdoor Continue gates on the saved street frame.
   const [prepareOpeningWindow] = useState(() => session.origin === "new-game" && (entryCurtain || warmNewGame));
   useEffect(() => {
     if (!prepareOpeningWindow) return;
@@ -189,6 +198,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const handleReady = useCallback(
     (engine: RoomEngine) => {
       engineRef.current = engine;
+      if (touchMode) engine.setTouchMode?.(true);
+      engine.applyChapterGraphics?.(graphicsPreference.current);
       bridge.commands = engine;
       if (outsidePose) engine.holdStreetCheckpoint?.(outsidePose);
       else if (savedPose?.placement.space === "room-607") engine.finishCheckpointRestore?.(savedPose);
@@ -211,13 +222,30 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
         });
       } else publishReady();
     },
-    [bridge, handleEntryError, outsidePose, savedPose],
+    [bridge, handleEntryError, outsidePose, savedPose, touchMode],
   );
 
+  const motionPaused = paused || settingsOpen || orientationBlocked;
+  useLayoutEffect(() => {
+    dogPaused.current = motionPaused;
+    timeline.setHostPaused(motionPaused);
+  }, [motionPaused, timeline]);
+  useLayoutEffect(() => {
+    roomEngine?.setTouchMode?.(touchMode);
+  }, [roomEngine, touchMode]);
+  const touchActions = useMemo(() => ({
+    onMove: (forward: number, strafe: number) => engineRef.current?.setTouchMove?.(forward, strafe),
+    onLook: (dx: number, dy: number) => engineRef.current?.lookWithTouch?.(dx, dy),
+    onInteract: () => engineRef.current?.tapTouchInteract?.(),
+    onConfirm: () => engineRef.current?.tapTouchConfirm?.(),
+    onBack: () => engineRef.current?.tapTouchBack?.(),
+    onInspect: (key: "F" | "R") => engineRef.current?.tapTouchInspectAction?.(key),
+    setBlocked: (blocked: boolean) => engineRef.current?.setTouchInputBlocked?.(blocked),
+  }), []);
   const soundOn = settings.soundEnabled;
   useEffect(() => {
-    engineRef.current?.audio.setMuted(entryCovered || !soundOn);
-  }, [entryCovered, soundOn, engineReady]);
+    engineRef.current?.audio.setMuted(entryCovered || orientationBlocked || !soundOn);
+  }, [entryCovered, orientationBlocked, soundOn, engineReady]);
 
   const playing = !entryCovered && readyToPlay && !!roomUI?.started && !roomUI.ended;
   const resumedControls = useRef<RoomEngine | null>(null);
@@ -292,7 +320,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
   const showRoomLoading = !entryCurtain && (!showWarmNotice || !!entryError) &&
     (Boolean(entryError) || (!engineReady && (!preloaded || entryAttempt > 0 || preloaded.engine.disposed)) || restoringStreet);
   const cursorMode = !!roomUI?.cursorMode;
-  const showResume = playing && !mapToggle[0] && !paused && !inStreetDialogue && !cartScannerActive && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
+  const showResume = !touchMode && playing && !mapToggle[0] && !paused && !inStreetDialogue && !cartScannerActive && !roomUI?.locked && !cursorMode && !roomUI?.inspecting;
 
   return (
     <div className="absolute inset-0 bg-black" data-testid="room-chapter-page">
@@ -302,6 +330,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
           settings={settings}
           onBackToMenu={returnToMenu}
           embedded
+          touchMode={touchMode}
           prepareEntry
           entryCurtain={entryCovered}
           onPreparationError={handleEntryError}
@@ -319,7 +348,15 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
               bridge={bridge}
               saveSource={saveSource}
               engineReady={readyToPlay && !entryCovered}
-              clockPaused={paused || settingsOpen}
+              clockPaused={motionPaused}
+              touchControls={touchMode ? {
+                ...touchActions,
+                visible: playing,
+                inspecting: roomUI?.inspecting ?? null,
+                seated: roomUI?.seated === true,
+                prompt: roomUI?.prompt || outside.prompt || (outside.dog?.canProvoke ? (settings.language === "vi" ? "Chọc chó" : "Provoke dog") : null),
+                canConfirmRide: outside.canFastForwardRide === true || /^\[F\]/.test(outside.prompt ?? ""),
+              } : undefined}
               timeline={timeline}
               onOpenSettings={openPause}
               onReturnToMenu={returnToMenu}
@@ -389,7 +426,7 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
       {playing && !cartScannerActive && (
         <OutsideHud
           state={outside}
-          paused={paused}
+          paused={motionPaused}
           suppressPrompt={Boolean(roomUI?.prompt)}
           voice={{ soundEnabled: settings.soundEnabled, englishFallback: settings.englishVoiceFallback }}
         />
@@ -408,6 +445,8 @@ export const RoomChapterPage: React.FC<RoomChapterPageProps> = ({
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         onUpdateSettings={onUpdateSettings}
+        liveGraphics
+        graphicsCompatibility={roomEngine?.chapterGraphicsCompatibility}
       />
     </div>
   );

@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { chapterGraphicsDpr, isSaigonSoftwareContext, type SaigonQualityPreference } from '../../citymap/saigonRenderBudget';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
@@ -59,6 +60,7 @@ export interface OutsideView {
   setSfxVolume?(volume: number): void;
   /** Keeps the recorded street bed underneath Chapter 1 foreground audio. */
   setDucked?(on: boolean): void;
+  setGraphicsQuality?(quality: SaigonQualityPreference): void;
   /** Identifier of a canonical rendered window frame, or null while the district prepares. */
   windowFrame?(): number | null;
   /** What the last step drew, or null. */
@@ -200,6 +202,8 @@ const _center = new THREE.Vector2(0, 0);
 const EXIT_SECONDS = 0.6;
 /** One pointer-lock event moving more than this (px) is a browser glitch (a known Chrome jump), not the player. */
 const MAX_MOUSE_STEP = 250;
+const TOUCH_LOOK_SENSITIVITY = 0.004;
+const TOUCH_STREET_AXIS_THRESHOLD = 0.28;
 const angDiff = (a: number, b: number) => THREE.MathUtils.euclideanModulo(b - a + Math.PI, Math.PI * 2) - Math.PI;
 const easeIO = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
@@ -213,6 +217,9 @@ export class Engine implements RoomStoryCommands {
   camera: THREE.PerspectiveCamera;
   composer!: EffectComposer;
   gtao?: GTAOPass;
+  private chapterGraphics?: SaigonQualityPreference;
+  private requestedChapterGraphics?: SaigonQualityPreference;
+  private chapterSoftwareRenderer?: boolean;
   bloom!: UnrealBloomPass;
   finalPass!: ShaderPass;
   cityRT: THREE.WebGLRenderTarget;
@@ -251,6 +258,11 @@ export class Engine implements RoomStoryCommands {
   yaw = 0.62;
   pitch = -0.08;
   keys = new Set<string>();
+  private touchMode = false;
+  private touchInputBlocked = false;
+  private touchForward = 0;
+  private touchStrafe = 0;
+  private readonly touchStreetKeys = new Set<string>();
   bobPhase = 0;
   lastStepSign = 1;
 
@@ -416,6 +428,10 @@ export class Engine implements RoomStoryCommands {
     this.ui.fade = 0;
     this.finalPass.uniforms.uFade.value = 1;
     this.updateArms(0);
+    // The host waits for collision, the saved street camera and its first
+    // composited frame under the curtain. Drawing/compiling a hidden indoor
+    // frame here delays construction of the world it actually needs.
+    if (this.opts.outdoorRestore) return;
     // Three's compileAsync polls internally and cannot be cancelled on a broken or disposed
     // context. The one entry render can compile synchronously behind the loading screen instead.
     this.renderer.compile(this.scene, this.camera);
@@ -478,7 +494,7 @@ export class Engine implements RoomStoryCommands {
     // move. The guarded chapter curtain already requires a live frame. With
     // that curtain up, a synchronous draw of the unattached/old camera would
     // only duplicate work before the first frame that can actually be shown.
-    if (this.opts.prepareEntry && !coveredUntilLiveFrame) this.renderWarmFrame();
+    if (this.opts.prepareEntry && !this.opts.outdoorRestore && !coveredUntilLiveFrame) this.renderWarmFrame();
   }
 
   /** Standby -> running for the story chapter: starts the loop where the room stands (no entrance shot). */
@@ -524,6 +540,7 @@ export class Engine implements RoomStoryCommands {
     this.apt.doorLeaf.rotation.y = 0;
     cancelAnimationFrame(this.raf);
     this.keys.clear();
+    if (this.touchMode) this.clearTouchMovement();
     this.audio.suspend();
     this.checkpointPointerPending = false;
     this.ui.started = false; this.ui.locked = false; this.ui.prompt = null; this.ui.anchor = null; this.ui.focus = false;
@@ -566,6 +583,7 @@ export class Engine implements RoomStoryCommands {
       this.outDoorT = 0;
     }
     this.keys.clear();
+    if (this.touchMode) this.clearTouchMovement();
     this.vel.set(0, 0, 0);
     this.bobPhase = 0; this.walkSpeed = 0; this.running = false;
     this.yaw = pose.yaw;
@@ -580,13 +598,17 @@ export class Engine implements RoomStoryCommands {
   /** A staged Continue can render under the curtain but must not grab input or move the saved camera. */
   coverEntry(covered: boolean) {
     this.entryCovered = covered;
-    if (covered) this.keys.clear();
+    if (covered) {
+      this.keys.clear();
+      if (this.touchMode) this.clearTouchMovement();
+    }
   }
 
   get isEntryCovered(): boolean { return this.entryCovered; }
 
   get streetPreparationBusy(): boolean {
     return performance.now() - this.lastStreetPreparationInput < 220 ||
+      (this.touchMode && (this.touchForward !== 0 || this.touchStrafe !== 0)) ||
       this.keys.has("KeyW") || this.keys.has("KeyA") || this.keys.has("KeyS") || this.keys.has("KeyD") ||
       this.keys.has("ArrowUp") || this.keys.has("ArrowDown") || this.keys.has("ArrowLeft") || this.keys.has("ArrowRight");
   }
@@ -622,6 +644,7 @@ export class Engine implements RoomStoryCommands {
     view?.setMuted?.(this.audio.muted);
     view?.setSfxVolume?.(this.sfxVolume);
     view?.setDucked?.(this.foregroundVoice);
+    if (this.requestedChapterGraphics) view?.setGraphicsQuality?.(this.requestedChapterGraphics);
     this.audio.onMutedChange = (muted) => this.outside?.setMuted?.(muted);
     if (this.city) this.city.group.visible = view === null;
     this.windowFrameFloor = -1;
@@ -857,23 +880,57 @@ export class Engine implements RoomStoryCommands {
     this.envDirty = false;
   }
 
+  private ensureRoomAo(composer: EffectComposer, index: number) {
+    if (this.gtao) return;
+    try {
+      const g = new GTAOPass(this.scene,this.camera,Math.max(1,this.container.clientWidth),Math.max(1,this.container.clientHeight));
+      g.output = GTAOPass.OUTPUT.Default;
+      g.blendIntensity = 0.85;
+      g.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12 });
+      g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      composer.insertPass(g,index);
+      this.gtao = g;
+    } catch (e) { console.warn('GTAO unavailable', e); }
+  }
+
+  get chapterGraphicsCompatibility() { return this.chapterSoftwareRenderer === true; }
+
+  applyChapterGraphics(requested: SaigonQualityPreference) {
+    if (this.disposed || this.requestedChapterGraphics === requested) return;
+    this.requestedChapterGraphics = requested;
+    this.chapterSoftwareRenderer ??= isSaigonSoftwareContext(this.renderer.getContext());
+    const active = this.chapterSoftwareRenderer ? 'low' : requested;
+    this.outside?.setGraphicsQuality?.(requested);
+    if (this.chapterGraphics === active) return;
+    this.chapterGraphics = active;
+
+    if (active === 'high') this.ensureRoomAo(this.composer,this.backdropQuad ? 2 : 1);
+    if (this.gtao) this.gtao.enabled = active === 'high' && !this.outdoors;
+    this.bloom.enabled = active !== 'low';
+    this.renderer.shadowMap.enabled = active !== 'low';
+    this.renderer.shadowMap.needsUpdate = active !== 'low';
+    this.shadowFrames = active === 'low' ? 0 : 2;
+    const samples = active === 'high' ? 4 : active === 'medium' ? 2 : 0;
+    for (const target of [this.composer.renderTarget1,this.composer.renderTarget2]) {
+      if (target.samples !== samples) {
+        target.samples = samples;
+        target.dispose();
+      }
+    }
+    // The existing camera, scene, story, save and input instance stay alive.
+    this.onResize();
+  }
+
   setupPost() {
     const r = this.renderer;
-    const w = this.container.clientWidth, h = this.container.clientHeight;
+    const w = Math.max(1,this.container.clientWidth), h = Math.max(1,this.container.clientHeight);
     const rt = new THREE.WebGLRenderTarget(w * r.getPixelRatio(), h * r.getPixelRatio(), { type: THREE.HalfFloatType, samples: this.quality === 'high' ? 4 : 2 });
     const c = new EffectComposer(r, rt);
+    // With an explicit target the composer initially treats its already-scaled
+    // dimensions as CSS pixels. Normalize before sizing any post passes.
+    c.setSize(w,h);
     c.addPass(new RenderPass(this.scene, this.camera));
-    if (this.quality === 'high') {
-      try {
-        const g = new GTAOPass(this.scene, this.camera, w, h);
-        g.output = GTAOPass.OUTPUT.Default;
-        g.blendIntensity = 0.85;
-        g.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1.2, scale: 1.0, samples: 12 });
-        g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
-        c.addPass(g);
-        this.gtao = g;
-      } catch (e) { console.warn('GTAO unavailable', e); }
-    }
+    if (this.quality === 'high') this.ensureRoomAo(c,1);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.6, 1.0);
     c.addPass(this.bloom);
     c.addPass(new OutputPass());
@@ -906,8 +963,103 @@ export class Engine implements RoomStoryCommands {
   }
 
   /* =================== INPUT =================== */
+  /** The Chapter host owns touch gestures. Never bind a second gesture handler or simulate keyboard events. */
+  setTouchMode(enabled: boolean) {
+    if (this.touchMode === enabled) return;
+    this.touchMode = enabled;
+    this.clearTouchMovement();
+    this.keys.clear();
+    this.checkpointPointerPending = false;
+    if (enabled && document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
+  }
+
+  /** Pause, phone, map and other host UI can stop an already-held gesture synchronously. */
+  setTouchInputBlocked(blocked: boolean) {
+    this.touchInputBlocked = blocked;
+    if (blocked && this.touchMode) this.clearTouchMovement();
+  }
+
+  private clearTouchMovement() {
+    this.touchForward = this.touchStrafe = 0;
+    this.touchStreetKeys.clear();
+    this.vel.set(0, 0, 0);
+    this.walkSpeed = 0;
+    this.running = false;
+  }
+
+  private touchControlsAvailable(): boolean {
+    if (!this.touchMode || this.touchInputBlocked || !this.live || this.disposed ||
+        this.entryCovered || this.checkpointRestorePending || !this.ui.started || this.ui.ended ||
+        this.entrance || this.exiting || this.callHeld() || this.seat === 'sitting' || this.seat === 'standing') return false;
+    const story = this.opts.story;
+    return !(story && 'overlayOpen' in story && typeof story.overlayOpen === 'function' && story.overlayOpen());
+  }
+
+  /** Signed axes in [-1, 1], with forward/right positive. Room walking retains analogue speed. */
+  setTouchMove(forward: number, strafe: number) {
+    if (!this.touchMode) return;
+    if (!this.touchControlsAvailable() || this.inspect || this.seat !== 'none' ||
+        !Number.isFinite(forward) || !Number.isFinite(strafe)) {
+      this.clearTouchMovement();
+      return;
+    }
+    this.touchForward = THREE.MathUtils.clamp(forward, -1, 1);
+    this.touchStrafe = THREE.MathUtils.clamp(strafe, -1, 1);
+    if (!this.outdoors && (forward || strafe)) this.lastStreetPreparationInput = performance.now();
+
+    // Feed the existing exterior controller directly. It owns terrain collision, transit and NPC
+    // lockouts; this private set never mutates the real keyboard state.
+    this.touchStreetKeys.clear();
+    if (this.touchForward > TOUCH_STREET_AXIS_THRESHOLD) this.touchStreetKeys.add('KeyW');
+    if (this.touchForward < -TOUCH_STREET_AXIS_THRESHOLD) this.touchStreetKeys.add('KeyS');
+    if (this.touchStrafe > TOUCH_STREET_AXIS_THRESHOLD) this.touchStreetKeys.add('KeyD');
+    if (this.touchStrafe < -TOUCH_STREET_AXIS_THRESHOLD) this.touchStreetKeys.add('KeyA');
+  }
+
+  lookWithTouch(dx: number, dy: number) {
+    if (!this.touchControlsAvailable() || this.inspect || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    if (!this.outdoors && (dx || dy)) this.lastStreetPreparationInput = performance.now();
+    this.yaw -= THREE.MathUtils.clamp(dx, -MAX_MOUSE_STEP, MAX_MOUSE_STEP) * TOUCH_LOOK_SENSITIVITY;
+    if (this.seat === 'seated') this.yaw = THREE.MathUtils.clamp(this.yaw, -1.5, 1.5);
+    this.pitch = THREE.MathUtils.clamp(
+      this.pitch - THREE.MathUtils.clamp(dy, -MAX_MOUSE_STEP, MAX_MOUSE_STEP) * TOUCH_LOOK_SENSITIVITY,
+      -1.45, 1.45,
+    );
+  }
+
+  tapTouchInteract() {
+    if (!this.touchControlsAvailable()) return;
+    if (this.inspect) {
+      if (this.inspect.dir === 1) this.endInspect();
+      return;
+    }
+    if (this.outdoors && this.hovered !== 'door') this.outside?.interact();
+    else this.interact();
+  }
+
+  tapTouchBack() {
+    if (!this.touchControlsAvailable()) return;
+    if (this.inspect?.dir === 1) this.endInspect();
+    else if (!this.inspect && this.seat === 'seated') this.standUp();
+  }
+
+  tapTouchConfirm() {
+    if (this.touchControlsAvailable() && !this.inspect && this.outdoors) this.outside?.confirm?.();
+  }
+
+  tapTouchInspectAction(key: 'F' | 'R') {
+    if (this.touchControlsAvailable()) this.inspectAction(key);
+  }
+
+  private streetInputKeys(): ReadonlySet<string> {
+    if (!this.touchMode) return this.ui.locked || this.ui.cursorMode ? this.keys : EMPTY_KEYS;
+    if (this.touchControlsAvailable() && !this.inspect) return this.touchStreetKeys;
+    if (this.touchStreetKeys.size || this.touchForward || this.touchStrafe) this.clearTouchMovement();
+    return EMPTY_KEYS;
+  }
+
   onMouseMove = (e: MouseEvent) => {
-    if (this.entryCovered || !this.live || !this.ui.locked || this.entrance) return;
+    if (this.touchMode || this.entryCovered || !this.live || !this.ui.locked || this.entrance) return;
     if (this.callHeld()) return;
     if (Math.abs(e.movementX) > MAX_MOUSE_STEP || Math.abs(e.movementY) > MAX_MOUSE_STEP) return;
     const s = 0.0021;
@@ -953,7 +1105,7 @@ export class Engine implements RoomStoryCommands {
   };
   onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
   onMouseDown = (e: MouseEvent) => {
-    if (this.entryCovered || !this.ui.started) return;
+    if (this.touchMode || this.entryCovered || !this.ui.started) return;
     if (!this.ui.locked && (!this.ui.cursorMode || (this.checkpointPointerPending && e.button === 0))) {
       this.lock();
       return;
@@ -972,8 +1124,15 @@ export class Engine implements RoomStoryCommands {
     this.emit();
   };
   onResize = () => {
-    const w = this.container.clientWidth, h = this.container.clientHeight;
+    const w = Math.max(1,this.container.clientWidth), h = Math.max(1,this.container.clientHeight);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (this.chapterGraphics) {
+      const ratio = chapterGraphicsDpr(this.chapterGraphics,w,h,window.devicePixelRatio);
+      if (Math.abs(ratio-this.renderer.getPixelRatio())>1e-6) {
+        this.renderer.setPixelRatio(ratio);
+        this.composer.setPixelRatio(ratio);
+      }
+    }
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     if (this.screenWatch) this.readScreenOffset();
@@ -1011,7 +1170,7 @@ export class Engine implements RoomStoryCommands {
     this.emit();
   }
   lock() {
-    if (this.entryCovered) return;
+    if (this.touchMode || this.entryCovered) return;
     try { (this.renderer.domElement.requestPointerLock() as unknown as Promise<void>)?.catch?.(() => {}); } catch { /* ignore */ }
   }
 
@@ -1020,7 +1179,7 @@ export class Engine implements RoomStoryCommands {
    * key or scene click can capture the mouse, without another story screen.
    */
   resumeCheckpointControls() {
-    if (this.entryCovered || !this.ui.started || this.ui.ended || this.ui.locked) return;
+    if (this.touchMode || this.entryCovered || !this.ui.started || this.ui.ended || this.ui.locked) return;
     this.checkpointPointerPending = true;
     this.ui.cursorMode = true;
     this.emit();
@@ -1642,15 +1801,24 @@ export class Engine implements RoomStoryCommands {
 
   /* =================== PER-FRAME =================== */
   movePlayer(dt: number) {
+    if (this.touchMode && (!this.touchControlsAvailable() || this.inspect || this.seat !== 'none')) {
+      this.clearTouchMovement();
+      return;
+    }
     if (this.inspect || this.seat !== 'none' || this.callHeld()) { this.vel.set(0, 0, 0); this.walkSpeed = 0; this.running = false; return; }
-    const f = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-    const s = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
-    const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const speed = (run ? 2.0 : 1.25) * (this.ui.locked || this.ui.cursorMode ? 1 : 0);
+    const f = this.touchMode ? this.touchForward :
+      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const s = this.touchMode ? this.touchStrafe :
+      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const run = !this.touchMode && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
+    const speed = (run ? 2.0 : 1.25) * (this.touchMode || this.ui.locked || this.ui.cursorMode ? 1 : 0);
     const fwd = _fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const want = _want.copy(fwd.multiplyScalar(f)).add(right.multiplyScalar(s));
-    if (want.lengthSq() > 0) want.normalize().multiplyScalar(speed);
+    if (want.lengthSq() > 0) {
+      if (this.touchMode) want.clampLength(0, 1).multiplyScalar(speed);
+      else want.normalize().multiplyScalar(speed);
+    }
     this.vel.lerp(want, 1 - Math.exp(-dt * 7));
     const next = _next.copy(this.pos).addScaledVector(this.vel, dt);
     const R = 0.24;
@@ -1991,7 +2159,7 @@ export class Engine implements RoomStoryCommands {
     if (out && this.outdoors) {
       // Outside: the outside world walks the player with the room's keys and look; the room camera follows it.
       const lens = this.lensForOutside();
-      const res = out.stepPlay(dt, { ...lens, keys: this.ui.locked || this.ui.cursorMode ? this.keys : EMPTY_KEYS, yaw: this.yaw, pitch: this.pitch, door: this.outDoorT });
+      const res = out.stepPlay(dt, { ...lens, keys: this.streetInputKeys(), yaw: this.yaw, pitch: this.pitch, door: this.outDoorT });
       if (res.inRoom) {
         this.outdoors = false;
         this.pos.set(res.position.x, HANDOFF.y, Math.min(res.position.z, ROOM.z1 + 0.2));
@@ -2003,7 +2171,7 @@ export class Engine implements RoomStoryCommands {
         const look = res.rideCamera ?? res.lookOverride;
         if (look) { this.yaw = look.yaw; this.pitch = look.pitch; }
         this.camera.quaternion.setFromEuler(_walkE.set(this.pitch, this.yaw, 0, 'YXZ'));
-        const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+        const shift = !this.touchMode && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
         this.walkSpeed = dt > 0 ? res.moved / dt : 0;
         this.running = shift && this.walkSpeed > 3;
         if (res.moved > 0) {
@@ -2060,7 +2228,7 @@ export class Engine implements RoomStoryCommands {
     fu.uDesat.value += ((tension * 0.18) - fu.uDesat.value) * dt * 0.6;
 
     const r = this.renderer;
-    if (!this.armsCompiled && this.arms.loaded) {
+    if (!this.armsCompiled && this.arms.loaded && !(this.opts.outdoorRestore && this.outdoors)) {
       this.armsCompiled = true;
       void r.compileAsync(this.scene, this.camera).catch(() => undefined);
     }
@@ -2110,6 +2278,7 @@ export class Engine implements RoomStoryCommands {
       this.camera.layers.enable(1);
     }
     // pass 2: everything
+    if (this.chapterGraphics && this.gtao) this.gtao.enabled = this.chapterGraphics === 'high' && !this.outdoors;
     const sig = this.shadowSignature();
     if (sig !== this.shadowSig) { this.shadowSig = sig; this.shadowFrames = 2; }
     this.chairShadowWait--;

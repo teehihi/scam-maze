@@ -3,6 +3,7 @@ import { planNativeMarketHouse, type CityBuildingAssetSlot } from "../../../city
 import { atThdMouth, THD_LINK_HALF, THD_LINK_WALK, THD_LINK_Z } from "../world/tranHungDaoLink";
 import { planWestSkyline } from "../world/binhTaySite";
 import { LTT_SOUTH_FRONTAGE, lttSouthCurbX, lttSouthWalkBackX, lttSouthWalkX } from "./lttSouthFrontage";
+import { curbRampTriangles, LTT_EAST_LANDING, LTT_EAST_RAMP_HALF, LTT_EAST_ZEBRAS, LTT_MIDBLOCK, LTT_MIDBLOCK_RAMP_HALF, lttEastJunctionHeightFraction, lttMidblockHeightFraction, lttMidblockTreeX } from "./lttMidblockCrossing";
 import { placeStreetProps, type StreetPropPlacement } from "./streetPropsGlb";
 import { freeSignSpots, placeSidewalkSigns } from "./sidewalkSigns";
 import {driveSurface,driveTexture} from './drive-look';
@@ -177,7 +178,8 @@ export function buildStreet(
   manager?: T.LoadingManager,
   onAssetLoaded?: (obj: T.Object3D) => void,
   trafficMgr?: SaigonTrafficManager,
-  opts: { lttSouthSetback?: boolean; thdLink?: boolean; missionHouses?: boolean; broadleafMarketPilot?: boolean } = {},
+  opts: { lttSouthSetback?: boolean; thdLink?: boolean; pasteurThroughRoad?: boolean; missionHouses?: boolean;
+    broadleafMarketPilot?: boolean; midblockCrossingRamps?: boolean; junctionCrossingRamps?: boolean } = {},
 ) {
   const environment = new T.Group(); scene.add(environment);
   const solids: Solid[] = [];
@@ -187,6 +189,8 @@ export function buildStreet(
   const layoutFootprints = new Map<Solid, Solid>();
   const setbacks = opts.lttSouthSetback === true;
   const thd = opts.thdLink === true;
+  const midblockRamps = opts.midblockCrossingRamps !== false;
+  const junctionRamps = opts.junctionCrossingRamps !== false;
   const thdWalkZ = THD_LINK_HALF + THD_LINK_WALK;
   // Keep the seeded appearance of every surviving block. Submit removed geometry
   // to neither the scene nor collision, but consume exactly the same detail RNG.
@@ -280,25 +284,110 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   const busBay=decal('bay-map'),zebra=decal('crossing-map'),scraps=decal('street-scraps');
 
   plane(environment, [-WIDTH / 2, -0.001, CENTRE], [WIDTH + 0.02, ROAD_LENGTH], asphalt, 0, X_ANGLE);
-  // West sidewalk runs continuously; East sidewalk opens cleanly at both East Boulevards (Z=-76 & Z=-147, width 12m)
-  box(environment, [-WIDTH - 3.4, 0.068, CENTRE], [6.8, 0.145, ROAD_LENGTH], concrete, false);
-  plane(environment, [-WIDTH - 3.4, CURB_HEIGHT, CENTRE], [6.8, ROAD_LENGTH], slab, 0, X_ANGLE);
+  // Keep both continuous sidewalks, but cut out the registered midblock
+  // crossing landing so a ramp can replace the raised slabs (not overlay them).
+  const rampZ0=LTT_MIDBLOCK.z-LTT_MIDBLOCK_RAMP_HALF;
+  const rampZ1=LTT_MIDBLOCK.z+LTT_MIDBLOCK_RAMP_HALF;
+  const baseSidewalks=new T.Group(); baseSidewalks.name="ltt-native-pavement"; environment.add(baseSidewalks);
+  type WalkUV = {left:number; z0:number; z1:number};
+  const flatWalk=(x:number,z0:number,z1:number,walkWidth:number,mat:T.Material,source?:WalkUV)=>{
+    if(z1<=z0||walkWidth<=0)return;
+    const len=z1-z0,mid=(z0+z1)*.5;
+    box(baseSidewalks,[x,.068,mid],[walkWidth,.145,len],concrete,false);
+    const walk=plane(baseSidewalks,[x,CURB_HEIGHT,mid],[walkWidth,len],mat,0,X_ANGLE);
+    if(source){
+      const uv=walk.geometry.getAttribute("uv");
+      for(let i=0;i<uv.count;i++)uv.setXY(i,
+        (x-walkWidth*.5-source.left+uv.getX(i)*walkWidth)/6.8,
+        (source.z1-z1+uv.getY(i)*len)/(source.z1-source.z0));
+    }
+    return walk;
+  };
+  const buildRamp=(profile:typeof LTT_MIDBLOCK|typeof LTT_EAST_LANDING,
+    map:(d:number,o:number)=>[number,number,number],mat:T.Material,source:WalkUV)=>{
+    const positions:number[]=[],uvs:number[]=[];
+    for(const triangle of curbRampTriangles(profile)){
+      const vertices=triangle.map(([inset,lateral])=>map(inset,lateral));
+      const [a,b,c]=vertices;
+      const cross=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);
+      for(const [x,y,z] of cross>0?vertices:vertices.reverse()){
+        positions.push(x,y,z);
+        uvs.push((x-source.left)/6.8,(source.z1-z)/(source.z1-source.z0));
+      }
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
+    geometry.setAttribute("uv",new T.Float32BufferAttribute(uvs,2));
+    geometry.computeVertexNormals();
+    mesh(baseSidewalks,geometry,mat,[0,0,0],false).receiveShadow=true;
+
+    // Restore the short tapered curb faces left under the sloped wings, with
+    // the original concrete finish. The center itself is flush to the road.
+    const front=map(0,0), inside=map(1,0);
+    const facePositions:number[]=[];
+    for(const side of [-1,1]){
+      const raised=map(0,side*(profile.halfWidth+profile.rampWing));
+      const flush=map(0,side*profile.halfWidth);
+      const base:[number,number,number]=[raised[0],0,raised[2]];
+      const dy=flush[1]-raised[1];
+      const nx=dy*(base[2]-raised[2])-(flush[2]-raised[2])*(base[1]-raised[1]);
+      const nz=(flush[0]-raised[0])*(base[1]-raised[1])-dy*(base[0]-raised[0]);
+      const intoWalk=nx*(inside[0]-front[0])+nz*(inside[2]-front[2]);
+      for(const point of intoWalk>0?[raised,base,flush]:[raised,flush,base])facePositions.push(...point);
+    }
+    const faces=new T.BufferGeometry();
+    faces.setAttribute("position",new T.Float32BufferAttribute(facePositions,3));
+    faces.setAttribute("uv",new T.Float32BufferAttribute([0,1,1,0,0,0,0,1,1,0,0,0],2));
+    faces.computeVertexNormals();
+    mesh(baseSidewalks,faces,concrete,[0,0,0],false);
+  };
+  const sidewalk=(side:1|-1,z0:number,z1:number,mat:T.Material,sourceEnd=z1)=>{
+    const x=side===1?3.4:-WIDTH-3.4;
+    const source={left:x-3.4,z0,z1:sourceEnd};
+    const cuts:Array<{start:number;end:number;render:()=>void}>=[];
+    if(midblockRamps && z0<rampZ1 && z1>rampZ0){
+      cuts.push({start:rampZ0,end:rampZ1,render:()=>{
+        const edge=side===1?0:-WIDTH;
+        const d=LTT_MIDBLOCK.rampDepth;
+        flatWalk(edge+side*(d+6.8)/2,rampZ0,rampZ1,6.8-d,mat,source);
+        buildRamp(LTT_MIDBLOCK,(inset,lateral)=>{
+          const px=edge+side*inset, z=LTT_MIDBLOCK.z+lateral;
+          return [px,(lttMidblockHeightFraction(px,z,WIDTH)??1)*CURB_HEIGHT,z];
+        },mat,source);
+      }});
+    }
+    if(side===1 && junctionRamps)for(const junction of LTT_EAST_ZEBRAS)for(const direction of [-1,1] as const){
+      const face=junction.z+direction*LTT_EAST_LANDING.roadHalfWidth;
+      const back=face+direction*LTT_EAST_LANDING.rampDepth;
+      const start=Math.min(face,back), end=Math.max(face,back);
+      if(start<z0||end>z1)continue;
+      cuts.push({start,end,render:()=>{
+        const left=LTT_EAST_LANDING.x-LTT_EAST_RAMP_HALF, right=LTT_EAST_LANDING.x+LTT_EAST_RAMP_HALF;
+        // Keep the original slab/tiles outside this exact furniture-safe pocket.
+        flatWalk(left/2,start,end,left,mat,source);
+        flatWalk((right+6.8)/2,start,end,6.8-right,mat,source);
+        buildRamp(LTT_EAST_LANDING,(inset,lateral)=>{
+          const px=LTT_EAST_LANDING.x+lateral, z=face+direction*inset;
+          return [px,(lttEastJunctionHeightFraction(px,z)??1)*CURB_HEIGHT,z];
+        },mat,source);
+      }});
+    }
+    let from=z0;
+    for(const {start,end,render} of cuts.sort((a,b)=>a.start-b.start)){
+      flatWalk(x,from,start,6.8,mat,source);
+      render();from=end;
+    }
+    flatWalk(x,from,z1,6.8,mat,source);
+  };
+  sidewalk(-1,STREET_MIN,STREET_MAX,slab);
   for (const [z0, z1] of [
     ...(thd ? [[STREET_MIN,THD_LINK_Z-thdWalkZ],[THD_LINK_Z+thdWalkZ,-153]] : [[STREET_MIN,-153]]),
-    [-141, -82],
-    [-70, STREET_MAX],
+    [-141,-82],[-70,STREET_MAX],
   ] as const) {
     const flatEnd = setbacks && z1 === STREET_MAX ? taperStartZ : z1;
-    const len = flatEnd - z0;
-    const mid = (z0 + flatEnd) * 0.5;
-    box(environment, [3.4, 0.068, mid], [6.8, 0.145, len], concrete, false);
-    const walk=plane(environment, [3.4, CURB_HEIGHT, mid], [6.8, len], paving, 0, X_ANGLE);
-    if(flatEnd!==z1) {
-      const uv=walk.geometry.getAttribute("uv");
-      const firstV=(z1-flatEnd)/(z1-z0);
-      for(let i=0;i<uv.count;i++)uv.setY(i,firstV+uv.getY(i)*(1-firstV));
-    }
+    sidewalk(1,z0,flatEnd,paving,z1);
   }
+  batch(baseSidewalks);
   if (setbacks) {
     const points = Array.from({length: (fullWidthZ - taperStartZ) * 2 + 1}, (_, i) => taperStartZ + i * .5);
     points.push(endZ);
@@ -335,12 +424,13 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     strip(points,z=>[[lttSouthCurbX(z),0,z],[lttSouthCurbX(z),CURB_HEIGHT,z]],concrete);
     strip(points,z=>[[lttSouthWalkBackX(z),CURB_HEIGHT,z],[lttSouthWalkBackX(z),0,z]],concrete);
   }
-  const curb = new T.Group(); environment.add(curb);
+  const curb = new T.Group(); curb.name="ltt-native-paint"; environment.add(curb);
   for (let z = STREET_MIN; z < STREET_MAX; z += 0.70) {
     const inEastBlvd = Math.abs(z + 76) < 6.3 || Math.abs(z + 147) < 6.3;
     for (const x of [0.075, -WIDTH - 0.075]) {
       if (x > 0 && inEastBlvd) continue;
       const curbFinish=rng() < 0.20 ? concrete : pale;
+      if(midblockRamps && Math.abs(z-LTT_MIDBLOCK.z)<LTT_MIDBLOCK_RAMP_HALF+.344)continue;
       if (x > 0 && thd && atThdMouth(z,THD_LINK_WALK+.345)) continue;
       const moved = x > 0 && setbacks && z >= taperStartZ;
       const z0 = z - .3435, z1 = Math.min(z + .3435, endZ);
@@ -351,12 +441,22 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     }
   }
   for (let z = STREET_MIN + 1; z < STREET_MAX; z += 5.6) {
-    if ([-76, -96, -147].some((crossing) => Math.abs(crossing - z) < 5) || thd && atThdMouth(z,1.37)) continue;
+    const midblockClearance=midblockRamps?LTT_MIDBLOCK.stopM+1.42:5;
+    if ([-76,-147].some(crossing=>Math.abs(crossing-z)<5) ||
+        Math.abs(z-LTT_MIDBLOCK.z)<midblockClearance || thd&&atThdMouth(z,1.37))continue;
     for(const x of [-WIDTH*.25,-WIDTH*.75])plane(curb,[x,.004,z],[.135,2.72],white,0,X_ANGLE);
   }
-  for (const z of [-76, -96, -147]) {
-    plane(curb,[-WIDTH/2,.006,z],[WIDTH-.6,2.78],zebra,0,X_ANGLE);
-    for (const side of [-1, 1]) plane(curb, [-WIDTH * 0.5, 0.0055, z + side * 2.49], [WIDTH - 0.48, 0.12], white, 0, X_ANGLE);
+  for (const z of [-76,LTT_MIDBLOCK.z,-147]) {
+    plane(curb,[-WIDTH/2,.006,z],[WIDTH-.6,LTT_MIDBLOCK.paintHalfWidth*2],zebra,0,X_ANGLE);
+    if(midblockRamps && z===LTT_MIDBLOCK.z){
+      // Both bars are incoming-only, at the same limit used by the native lane graph.
+      for(const [x,stopZ] of [[-WIDTH/4,z+LTT_MIDBLOCK.stopM],[-WIDTH*3/4,z-LTT_MIDBLOCK.stopM]]) {
+        const mark=plane(curb,[x,.0055,stopZ],[WIDTH/2-.48,.12],white,0,X_ANGLE);
+        mark.name="ltt-midblock-stop-line";
+      }
+    }else{
+      for (const side of [-1,1]) plane(curb,[-WIDTH*.5,.0055,z+side*2.49],[WIDTH-.48,.12],white,0,X_ANGLE);
+    }
   }
   for (const stop of [ROUTE.originZ, ROUTE.destinationZ]) {
     plane(curb,[-1.62,.007,stop],[3.03,14.2],busBay,0,X_ANGLE);
@@ -381,6 +481,7 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
   batch(curb);
 
   function tree(g: T.Group, x: number, z: number, s: number) {
+    if(midblockRamps)x=lttMidblockTreeX(x,z,WIDTH);
     box(g, [x, 0.165, z], [1.12, 0.02, 1.15], earth, false).receiveShadow = true;
     const split=broadleafMarketPilot && g.parent===environment && isMarketBroadleaf(x,z) && nativeBroadleaf.length<HOA_HUNG_TREE_LIMIT;
     const visual=split ? (g.userData.broadleafFallback ??= new T.Group()) as T.Group : g;
@@ -608,7 +709,9 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     freezeStaticMatrices(block);freezeStaticMatrices(far);
   }
 
-  const dressing = new T.Group(); environment.add(dressing);
+  const dressing = new T.Group();
+  dressing.name="ltt-skyline-and-road-dressing";
+  environment.add(dressing);
   // Distant frontage must also use the authored reservations: these visual-only meshes
   // have no colliders, so the collision/road audit cannot catch a block growing through a hall.
   for (const [i, { x, z, width: w, height: h, depth }] of planWestSkyline().entries()) {
@@ -620,11 +723,16 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     if(thd && !(i%2) && atThdMouth(z,THD_LINK_WALK+.45))continue;
     plane(dressing,[i%2?-.4:eastWalkX(.67,z),.013+(i%2?0:.155),z],[.56,.68],scraps,0,X_ANGLE);
   }
-  // Receding south skyline strictly beyond playable south boundary (z >= 96) and well off the roadway!
+  // The standalone street originally ended before z=100. On the expanded map its
+  // old visual-only east skyline now covers both Pasteur zebra landings and the
+  // actual through lane. Reserve the surveyed junction, not the surrounding houses.
+  const pasteurJunction={x0:0,x1:16,z0:99.75,z1:123.45};
   for (let i = 0; i < 6; i++) {
     const z = 104 + i * 8;
     for (const side of [-1, 1]) {
       const x = side > 0 ? 10.5 + i * 0.5 : -23.5 - i * 0.5;
+      if(opts.pasteurThroughRoad && x+3.25>pasteurJunction.x0 && x-3.25<pasteurJunction.x1 &&
+        z+3.4>pasteurJunction.z0 && z-3.4<pasteurJunction.z1)continue;
       const h = 9 + ((i * 7 + (side + 1) * 3) % 14);
       box(dressing, [x, h / 2, z], [6.5, h, 6.8], pales[(i + side + 2) % pales.length]);
       plane(dressing, [x, h * 0.5, z - 3.42], [6.4, h], skyline[i % 2], Math.PI);

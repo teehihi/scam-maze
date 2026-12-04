@@ -1,3 +1,5 @@
+import { BEN_SONG_LANDING, BEN_SONG_SOUTH_WALK, BEN_SONG_WALK_FLANKS, hasBenSongConnector } from "../../citymap/cityBenSongConnector";
+import { lttPerimeterPavementBounds } from "../../citymap/cityLttPerimeterLink";
 import { BINH_TAY } from "../../testbus/openworld/world/binhTaySite";
 import type { City, CityRect } from "../../citymap/cityGen";
 import { CITY_SURFACE_CELL_METERS, type CitySurface, type SurfacePoint } from "../../citymap/citySurface";
@@ -5,7 +7,9 @@ import { RESIDENCE_POOL, RESIDENCE_POOL_ISLANDS, residenceDriveFootprints } from
 import { RESIDENCE_TOWERS, TOWER_HALF } from "../../citymap/cityResidencePlan";
 import { VINFAST_BUILDING } from "../../citymap/vinfastShowroomSite";
 import { coreWorldBuildingFootprints } from "../../citymap/coreWorldFootprints";
-import type { NavGraph, NavPoint } from "./saigonRoutePlanner";
+import type { NavGraph, NavPoint, WalkingSurvey } from "./saigonRoutePlanner";
+import { createSaigonThdWalk } from "./saigonThdWalk";
+import { authoredLttPavement } from "./saigonAuthoredPavement";
 import { SAIGON_ROADS } from "./saigonRoads";
 
 type Polygon = readonly SurfacePoint[];
@@ -21,9 +25,11 @@ const towerRect = ({ x, z }: { x: number; z: number }): CityRect =>
   ({x0:x-TOWER_HALF.x,x1:x+TOWER_HALF.x,z0:z-TOWER_HALF.z,z1:z+TOWER_HALF.z});
 
 /** Audited original streets fill the spaces reserved for the hand-authored Chapter 1 district. */
-const authoredRoadPolys = SAIGON_ROADS.map(({x0,z0,x1,z1,widthM}) => {
+const authoredRoadPolys = SAIGON_ROADS.map(({x0,z0,x1,z1,widthM,pedestrian}) => {
   const dx=x1-x0,dz=z1-z0,half=widthM/2/Math.hypot(dx,dz),nx=-dz*half,nz=dx*half;
-  return { poly: [[x0-nx,z0-nz],[x1-nx,z1-nz],[x1+nx,z1+nz],[x0+nx,z0+nz]] as Polygon,
+  const benSongSouthWalk = pedestrian && x0===BEN_SONG_SOUTH_WALK.x0 && x1===BEN_SONG_SOUTH_WALK.x1 &&
+    z0===(BEN_SONG_SOUTH_WALK.z0+BEN_SONG_SOUTH_WALK.z1)*.5;
+  return { benSongSouthWalk, layer:pedestrian?"sidewalk" as const:"road" as const, poly: [[x0-nx,z0-nz],[x1-nx,z1-nz],[x1+nx,z1+nz],[x0+nx,z0+nz]] as Polygon,
     rect: {x0:Math.min(x0,x1)-Math.abs(nx),x1:Math.max(x0,x1)+Math.abs(nx),
       z0:Math.min(z0,z1)-Math.abs(nz),z1:Math.max(z0,z1)+Math.abs(nz)} };
 });
@@ -35,6 +41,7 @@ const areaLabel=(key:AreaKey,r:CityRect):MapAreaLabel=>({key,x:(r.x0+r.x1)/2,z:(
 export interface SaigonMinimapMap {
   readonly areaLabels?: readonly MapAreaLabel[];
   readonly graph?: NavGraph;
+  readonly walkSurvey?: WalkingSurvey;
   readonly findRenderedStreet?: (p:NavPoint)=>string|undefined;
   readonly frame?: CityRect;
   /** Reuse the same local geometry until moving into a different cells window. */
@@ -51,6 +58,7 @@ export function createSaigonMinimapMap(
   authoredBuildings: readonly CityRect[],
   hasVinfastShowroom = false,
   graph?: NavGraph,
+  nativeThdMouths = false,
 ): SaigonMinimapMap {
   const areaLabels:MapAreaLabel[]=city ? [
     areaLabel("market",BINH_TAY),
@@ -69,7 +77,15 @@ export function createSaigonMinimapMap(
       for (let z=cell(rect.z0);z<=cell(rect.z1);z++)
         get(tileKey(x,z))[layer].push(poly);
   };
-  for (const { rect, poly } of authoredRoadPolys) add(rect, "road", poly);
+  const benSongOpen=!!surface && hasBenSongConnector(city?.streets??[]);
+  for (const { rect, poly, layer, benSongSouthWalk } of authoredRoadPolys)
+    if(!benSongOpen||!benSongSouthWalk)add(rect,layer,poly);
+  if(benSongOpen){
+    for(const r of BEN_SONG_WALK_FLANKS)add(r,"sidewalk");
+    add(BEN_SONG_LANDING,"road");
+  }
+  for (const piece of authoredLttPavement(!!(nativeThdMouths&&city&&surface?.onSurface)))
+    add(piece.rect,piece.layer,piece.polygon);
   for (const rect of authoredBuildings) add(rect, "building");
   if (city) {
     for (const water of city.water) add(water, "water");
@@ -111,18 +127,28 @@ export function createSaigonMinimapMap(
         const at=Math.max(0,Math.min(1,((p.x-x)*dx+(p.z-z)*dz)/(dx*dx+dz*dz||1)));
         const sx=x+at*dx,sz=z+at*dz;
         const d=Math.hypot(p.x-sx,p.z-sz);
-        if(d<best && d<street.widthM*.5+4 && surface?.onSurface?.(sx,sz)) {
+        if(d>=best || d>=street.widthM*.5+4)continue;
+        const matchesSurface=street.pedestrianOnly
+          ? d<street.widthM*.5 && surface?.onSurface?.(p.x,p.z,"sidewalk")
+          : surface?.onSurface?.(sx,sz);
+        if(matchesSurface) {
           best=d;name=street.name;
         }
       }
     }
     return name;
   };
+  const walkSurvey = nativeThdMouths && city && surface?.onSurface
+    ? createSaigonThdWalk(city.streets ?? [], surface.onSurface, nativeThdMouths,
+      [...authoredBuildings, ...city.buildings.filter(building=>!building.walkable)], city.water)
+    : undefined;
+  const perimeter = surface && city?.frame && city.streets
+    ? lttPerimeterPavementBounds({frame:city.frame,streets:city.streets}) : undefined;
   let lastKey = "";
   let lastView: Neighborhood;
   return {
-    graph,areaLabels,findRenderedStreet,
-    frame: city?.frame,
+    graph,walkSurvey,areaLabels,findRenderedStreet,
+    frame: perimeter && city?.frame ? {...city.frame,z1:perimeter.z1} : city?.frame,
     neighborhood(x,z,radiusM) {
       const ax=cell(x-radiusM),az=cell(z-radiusM),bx=cell(x+radiusM),bz=cell(z+radiusM);
       const key=`${ax}:${az}:${bx}:${bz}`;

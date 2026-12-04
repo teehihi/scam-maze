@@ -114,6 +114,24 @@ describe("room preloader", () => {
     expect(peekReadyRoom("low", "vi")?.engine).toBe(created[1]);
   });
 
+  it("reuses a full menu warmup for a street save, but does not adopt a street-only warmup indoors", async () => {
+    const indoor = request();
+    const outdoor = { ...indoor, outdoorRestore: true };
+    startRoomPreload(outdoor);
+    await settle();
+    expect(peekReadyRoom("low", "en", true)?.engine).toBe(created[0]);
+    expect(peekReadyRoom("low", "en")).toBeNull();
+
+    startRoomPreload(indoor);
+    await settle();
+    expect(created[0].disposed).toBe(true);
+    expect(peekReadyRoom("low", "en")?.engine).toBe(created[1]);
+
+    startRoomPreload(outdoor);
+    expect(created).toHaveLength(2);
+    expect(peekReadyRoom("low", "en", true)?.engine).toBe(created[1]);
+  });
+
   it("gives the room away once: consume empties the slot and keeps the engine alive", async () => {
     startRoomPreload(request());
     await settle();

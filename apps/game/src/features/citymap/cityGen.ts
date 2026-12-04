@@ -1,3 +1,12 @@
+import { planBenSongConnector } from "./cityBenSongConnector";
+import { planLttLandmarkBypass } from "./cityLttLandmarkBypass";
+import { planBuiThiXuanBank } from "./cityBuiThiXuan";
+import { planShortPedestrianLinks } from "./cityShortPedestrianLinks";
+import { planThiNgheNorthCollector } from "./cityThiNgheNorthCollector";
+import { planThiNgheSouthCollector } from "./cityThiNgheSouthCollector";
+import { planThiNgheBridgeCleanup } from "./cityThiNgheBridge";
+import { planLttPerimeterLink } from "./cityLttPerimeterLink";
+import { planCityWaterfrontPilot } from "./cityWaterfrontPilot";
 import { planNeighborhoodConstruction } from "./cityConstructionLots";
 import { retireBlockedRoadSpans } from "./cityBlockedRoadSpans";
 import { THD_LINK_CAP, THD_LINK_HALF, THD_LINK_ID, THD_LINK_X0, THD_LINK_X1, THD_LINK_Z, THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
@@ -89,6 +98,10 @@ export interface CityStreet {
   insideBlock?: string;
   /** Deliberate curb closure assigned by the existing-span clearance pass. */
   pavedTermini?: readonly ("start"|"end")[];
+  /** A paved footway is never assigned a vehicle lane or asphalt. */
+  pedestrianOnly?: true;
+  /** A walking connector can meet a genuinely paved shoulder, not just a centerline. */
+  pedestrianShoulder?: { streetId: string; end: "start"|"end" };
 }
 
 export interface CityPoi {
@@ -454,6 +467,17 @@ export interface CityGenOptions {
   urbanStandardization?: boolean;
   /** Retire the one duplicate frontage behind the native Lý Thái Tổ south row. */
   lttSouthSetback?: boolean;
+  /** Enable the surveyed generated riverbank connection without modifying authored streets. */
+  waterfrontPilot?: boolean;
+  /** Join the surveyed southern end of Lý Thái Tổ to the existing perimeter carriageways. */
+  lttPerimeterLink?: boolean;
+  /** Match the bridge support and its dead-end cap to the surveyed native surfaces. */
+  thiNgheBridgeCleanup?: boolean;
+  thiNgheSouthCollector?: boolean;
+  thiNgheNorthCollector?: boolean;
+  shortPedestrianLinks?: boolean;
+  lttLandmarkBypass?: boolean;
+  buiThiXuanBank?: boolean;
   onPhase?: (label: string, elapsedMs: number) => void;
 }
 
@@ -1791,7 +1815,7 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
   }
 
   // Mặt cầu: tuyến klass "bridge" là một mặt sàn đi được bắc qua nước.
-  const decks: CityRect[] = streets
+  let decks: CityRect[] = streets
     .filter((st) => st.klass === "bridge")
     .map((st) => {
       const [ax, az] = st.points[0];
@@ -2362,6 +2386,52 @@ export function generateCity(seedOverride?: string, options: CityGenOptions = {}
         const district = districts.find(d => d.tiles.some(t => x >= t.x0 && x <= t.x1 && z >= t.z0 && z <= t.z1));
         buildings.push({...site,district: district?.id ?? site.district});
       }
+    }
+  }
+
+  if (strictRoads && realWorldOn && (options.waterfrontPilot || options.lttPerimeterLink || options.thiNgheBridgeCleanup || options.thiNgheSouthCollector || options.thiNgheNorthCollector || options.shortPedestrianLinks || options.lttLandmarkBypass || options.buiThiXuanBank)) {
+    const protectedBounds=[...REAL_WORLD_RECTS, ...authoredLots, ...protectedSolidRects, ...coreReservations,
+      ...blocks.flatMap(block=>block.courts), ...(pocketPark?[pocketPark]:[]),
+      ...(apartmentClearance?[apartmentClearance.parcel]:[])];
+    const footprint=(prop:CityProp)=>propBounds(prop.kind,prop.x,prop.z,prop.rot);
+    if (options.waterfrontPilot) {
+      const pilot=planCityWaterfrontPilot({streets,buildings,pois,props,water,protectedBounds,propBounds:footprint});
+      if (pilot) ({ streets, buildings, pois, props } = pilot);
+    }
+    if (options.lttPerimeterLink) {
+      const link=planLttPerimeterLink({
+        streets,frame,props,blockers:[...protectedBounds,...buildings,...water],propBounds:footprint,
+      });
+      if (link) ({ streets, props } = link);
+    }
+    if (options.thiNgheBridgeCleanup) {
+      const bridge=planThiNgheBridgeCleanup({streets,water,decks},[...protectedBounds,...buildings], rect=>
+        props.some(p=>p.x>rect.x0-2.5&&p.x<rect.x1+2.5&&p.z>rect.z0-2.5&&p.z<rect.z1+2.5&&overlaps(rect,footprint(p))));
+      if (bridge) ({ streets, decks } = bridge);
+    }
+    if (options.thiNgheSouthCollector) {
+      const collector=planThiNgheSouthCollector({streets,buildings,pois,props,water,protectedBounds,propBounds:footprint});
+      if (collector) ({streets,buildings,pois,props}=collector);
+    }
+    if (options.thiNgheNorthCollector) {
+      const collector=planThiNgheNorthCollector({streets,buildings,pois,props,water,protectedBounds,propBounds:footprint});
+      if (collector) ({streets,buildings,pois,props}=collector);
+    }
+    if (options.lttLandmarkBypass) {
+      const bypass=planLttLandmarkBypass({streets,buildings,pois,props,water,protectedBounds,propBounds:footprint});
+      if(bypass)({streets,buildings,pois,props}=bypass);
+    }
+    if (options.buiThiXuanBank) {
+      const adjusted=planBuiThiXuanBank({streets,buildings,pois,props,water,protectedBounds,propBounds:footprint});
+      if (adjusted) {
+        ({streets,buildings,pois,props}=adjusted);
+        const connector=planBenSongConnector({streets,buildings,props,water,protectedBounds,propBounds:footprint});
+        if(connector) ({streets,props}=connector);
+      }
+    }
+    if (options.shortPedestrianLinks) {
+      const links=planShortPedestrianLinks({streets,buildings,pois,props,water,protectedBounds,propBounds:footprint});
+      if(links)({streets,props}=links);
     }
   }
 

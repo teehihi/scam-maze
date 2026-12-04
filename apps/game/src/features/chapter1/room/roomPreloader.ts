@@ -3,7 +3,8 @@
  * so "New Game" can show the room without a loading screen.
  *
  * It does not create a separate preview renderer. It builds the one `Engine` the chapter will use,
- * in a hidden host element, compiles its shaders and draws one full frame (`engine.warmed`). The
+ * in a hidden host element. Indoor entries compile and draw one full frame (`engine.warmed`);
+ * an outdoor checkpoint instead waits for its composited street frame after adoption. The
  * chapter page then adopts that engine (`RoomV2Page` `preloaded`), moves its canvas into the page and
  * starts the loop. An engine that nobody adopts is disposed. Nothing here touches story state.
  */
@@ -22,6 +23,8 @@ export interface RoomPreloadRequest {
   quality: RoomPreloadQuality;
   /** The room's canvas screens are drawn once with this language, so a language change needs a rebuild. */
   language: string;
+  /** A validated outside save will present the street first, not this hidden room camera. */
+  outdoorRestore?: boolean;
   /** Translator for the room's own strings (namespace `worlds`). */
   translate: (key: string, options?: Record<string, unknown>) => string;
 }
@@ -34,6 +37,7 @@ export interface PreloadedRoom {
 interface Slot extends PreloadedRoom {
   host: HTMLElement;
   key: string;
+  outdoorRestore: boolean;
 }
 
 export function roomPreloadKey(quality: RoomPreloadQuality, language: string): string {
@@ -44,6 +48,7 @@ let status: RoomPreloadStatus = "idle";
 let milestone: RoomPreloadMilestone = "idle";
 let slot: Slot | null = null;
 let buildingKey: string | null = null;
+let buildingOutdoor = false;
 let building: Slot | null = null;
 let buildAbort: AbortController | null = null;
 let preloadError: LoadingError | null = null;
@@ -124,10 +129,15 @@ function createHost(): HTMLElement {
 /** Starts building the room now. Safe to call repeatedly: the same key is a no-op. */
 export function startRoomPreload(request: RoomPreloadRequest): void {
   const key = roomPreloadKey(request.quality, request.language);
-  if ((status === "building" && buildingKey === key) || (status === "ready" && slot?.key === key)) return;
+  const outdoorRestore = request.outdoorRestore === true;
+  // Reuse a fully warmed menu room for either entry. Never adopt a street-only
+  // warmup for an indoor camera after a previous cancellation or retry.
+  if ((status === "building" && buildingKey === key && (outdoorRestore || !buildingOutdoor)) ||
+      (status === "ready" && slot?.key === key && (outdoorRestore || !slot.outdoorRestore))) return;
   discardRoomPreload();
   const mine = ++token;
   buildingKey = key;
+  buildingOutdoor = outdoorRestore;
   setMilestone("modules");
   setStatus("building");
   const controller = new AbortController();
@@ -154,9 +164,9 @@ async function build(request: RoomPreloadRequest, key: string, mine: number, con
       host = createHost();
       setTranslator(request.translate);
       const bridge = new RoomStoryBridge();
-      const engine = new EngineClass(host, () => undefined, request.quality, { standby: true, prepareEntry: true, story: bridge });
+      const engine = new EngineClass(host, () => undefined, request.quality, { standby: true, prepareEntry: true, outdoorRestore: request.outdoorRestore, story: bridge });
       bridge.commands = engine;
-      const pending = { engine, bridge, host, key };
+      const pending = { engine, bridge, host, key, outdoorRestore: request.outdoorRestore === true };
       building = pending;
       setMilestone("first-frame");
       await engine.warmed;
@@ -187,9 +197,9 @@ async function build(request: RoomPreloadRequest, key: string, mine: number, con
 }
 
 /** The ready room for this key, or null. Does not take it: `consumeRoomPreload` does, when the page adopts it. */
-export function peekReadyRoom(quality: RoomPreloadQuality, language: string): PreloadedRoom | null {
+export function peekReadyRoom(quality: RoomPreloadQuality, language: string, outdoorRestore = false): PreloadedRoom | null {
   if (status !== "ready" || !slot) return null;
-  if (slot.key !== roomPreloadKey(quality, language)) return null;
+  if (slot.key !== roomPreloadKey(quality, language) || (slot.outdoorRestore && !outdoorRestore)) return null;
   return { engine: slot.engine, bridge: slot.bridge };
 }
 

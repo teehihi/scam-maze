@@ -678,7 +678,9 @@ export class CharacterArmsViewmodel {
     this.group.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const m = child as THREE.Mesh;
-        m.geometry?.dispose();
+        // SkeletonUtils clones nodes/bones; the cached vertex buffers and maps
+        // are shared with the next room and the phone hand in its own canvas.
+        // This viewmodel owns only its cloned materials.
         if (Array.isArray(m.material)) {
           m.material.forEach((mat) => mat.dispose());
         } else {

@@ -1,4 +1,5 @@
 import { SunShadowFrame, SUN_SHADOW_SETBACK } from "./sunShadowFrame";
+import type { SaigonStreetEffects } from "../../../citymap/saigonRenderBudget";
 import { saigonLightBalance } from "../../../citymap/saigonLightBalance";
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
@@ -34,11 +35,11 @@ export class AtmosphereSystem {
   private software: boolean;
   private pmrem: T.PMREMGenerator;
   private envScene = new T.Scene();
-  private envSkyMesh: T.Mesh;
+  private envSkyMesh: T.Mesh<T.SphereGeometry,T.ShaderMaterial>;
   private pmremDay: T.WebGLRenderTarget | null = null;
   private pmremSunset: T.WebGLRenderTarget | null = null;
   private pmremNight: T.WebGLRenderTarget | null = null;
-  private activePmremMode: "day" | "sunset" | "night" = "night";
+  get skyProbePending() { return !this.pmremDay || !this.pmremSunset || !this.pmremNight; }
 
   public skyMesh: T.Mesh;
   public skyMat: T.ShaderMaterial;
@@ -81,6 +82,7 @@ export class AtmosphereSystem {
   private targetClouds = 0.72;
   public reflectionsEnabled = true;
   private reflectorSuppressed = false;
+  private streetEffects?: SaigonStreetEffects;
 
   // Pre-allocated scratch math objects (zero per-frame GC churn!)
   private readonly _keyDir = new T.Vector3();
@@ -99,12 +101,14 @@ export class AtmosphereSystem {
   private readonly _fogNight = new T.Color();
   private readonly _fogNightRain = new T.Color(0x1d1a26);
 
-  constructor(scene: T.Scene, renderer: T.WebGLRenderer, software: boolean, onThunder?: (intensity: number) => void, cityExpansion = false) {
+  constructor(scene: T.Scene, renderer: T.WebGLRenderer, software: boolean, onThunder?: (intensity: number) => void, cityExpansion = false, deferSkyProbes = false, effects?: SaigonStreetEffects) {
     this.scene = scene;
     this.software = software;
+    this.streetEffects = effects;
     this.onThunder = onThunder;
+    // These probes bake from the procedural sky scene, not an equirectangular input.
+    // Compiling the equirectangular conversion here adds startup work for an unused shader.
     this.pmrem = new T.PMREMGenerator(renderer);
-    this.pmrem.compileEquirectangularShader();
 
     this.fog = new T.FogExp2(0x161b26, 0.0022);
     scene.fog = this.fog;
@@ -238,13 +242,15 @@ export class AtmosphereSystem {
     scene.add(this.skyMesh);
 
     // Clone sky dome into private PMREM scene for dynamic Global Illumination reflections
-    this.envSkyMesh = new T.Mesh(new T.SphereGeometry(40, 24, 14), this.skyMat);
+    // Keeping probe uniforms private also prevents scheduled bakes from changing
+    // the visible sky, even if the host redraws between preparation turns.
+    this.envSkyMesh = new T.Mesh(new T.SphereGeometry(40, 24, 14), this.skyMat.clone());
     this.envScene.add(this.envSkyMesh);
 
     // 2. Dynamic Sun / Moon Directional Light (snapped to 8m grid for zero-shimmer crisp contact shadows!)
     this.sunLight = new T.DirectionalLight(0xfff1dc, 2.2);
     this.sunLight.castShadow = true;
-    const smSize = software ? 512 : 1024;
+    const smSize = effects?.shadowMapPixels ?? (software ? 512 : 1024);
     this.sunLight.shadow.mapSize.set(smSize, smSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = SUN_SHADOW_SETBACK * 2;
@@ -281,8 +287,8 @@ export class AtmosphereSystem {
 
     this.wetReflector = new Reflector(new T.PlaneGeometry(SURVEY.width - 0.08, 300), {
       clipBias: 0.004,
-      textureWidth: software ? 192 : 384,
-      textureHeight: software ? 96 : 192,
+      textureWidth: effects?.reflectionWidth ?? (software ? 192 : 384),
+      textureHeight: effects?.reflectionHeight ?? (software ? 96 : 192),
       multisample: 0,
       color: 0x9aa4b4,
     });
@@ -344,7 +350,6 @@ export class AtmosphereSystem {
     this.wetMat.uniforms.uMask = { value: this.poolMask };
 
     const origBeforeRender = this.wetReflector.onBeforeRender.bind(this.wetReflector);
-    const reflStride = this.software ? 6 : 3;
     // The puddle reflection is a 384x192 texture, so it only needs the near street. Skip everything else in that
     // extra scene pass (distant districts, alley house, skinned crowd, rain streaks, landmarks).
     const heavyHideNames = [
@@ -360,7 +365,8 @@ export class AtmosphereSystem {
     let reflHide: T.Object3D[] = [];
     let reflHideAge = Infinity;
     this.wetReflector.onBeforeRender = (...args) => {
-      if (this.reflFrame++ % reflStride !== 0) return;
+      const stride = this.streetEffects?.reflectionFrameStride ?? (this.software ? 6 : 3);
+      if (this.reflFrame++ % stride !== 0) return;
       // Re-resolve the hide list rarely: scene.traverse every reflection pass was a stutter source.
       if (reflHideAge++ > 240) {
         reflHideAge = 0;
@@ -379,14 +385,17 @@ export class AtmosphereSystem {
       origBeforeRender(...args);
       for (const o of hidden) o.visible = true;
     };
-    // Pre-bake 3 photographic PMREM cubemaps ONCE at boot (day, golden hour, night) -> ZERO runtime 200ms PMREM freezes!
-    this.bakeStaticPMREMs();
+    if (!deferSkyProbes) {
+      while (this.skyProbePending) this.bakeNextSkyProbe();
+    }
     this.applyLighting(0, new T.Vector3(ROOM_ANCHOR.x, ROOM_ANCHOR.y, ROOM_ANCHOR.z));
     this.selectPMREM();
   }
 
-  private bakeStaticPMREMs() {
-    const u = this.skyMat.uniforms;
+  /** One unchanged cube bake at a time, never invoked from a visible gameplay frame. */
+  bakeNextSkyProbe() {
+    if (!this.skyProbePending) return;
+    const u = this.envSkyMesh.material.uniforms;
     const bake = (night: number, sunY: number, clouds: number, rain: number) => {
       u.uNight.value = night;
       u.uSunDir.value.set(0.55, sunY, -0.65).normalize();
@@ -394,19 +403,16 @@ export class AtmosphereSystem {
       u.uRain.value = rain;
       return this.pmrem.fromScene(this.envScene, 0.025, 0.1, 100);
     };
-    this.pmremDay = bake(0.0, 0.72, 0.25, 0.0);
-    this.pmremSunset = bake(0.22, 0.06, 0.45, 0.05);
-    this.pmremNight = bake(0.96, -0.5, 0.72, 0.36);
+    if (!this.pmremDay) this.pmremDay = bake(0.0, 0.72, 0.25, 0.0);
+    else if (!this.pmremSunset) this.pmremSunset = bake(0.22, 0.06, 0.45, 0.05);
+    else this.pmremNight = bake(0.96, -0.5, 0.72, 0.36);
+    if (!this.skyProbePending) this.selectPMREM();
   }
 
   private selectPMREM() {
     const s = this.state;
-    const mode: "day" | "sunset" | "night" =
-      s.nightFactor > 0.58 ? "night" : Math.abs(s.sunElevation) < 0.24 ? "sunset" : "day";
-    if (mode === this.activePmremMode && this.scene.environment) return;
-    this.activePmremMode = mode;
-    const rt = mode === "night" ? this.pmremNight : mode === "sunset" ? this.pmremSunset : this.pmremDay;
-    if (rt) this.scene.environment = rt.texture;
+    const rt = s.nightFactor > 0.58 ? this.pmremNight : Math.abs(s.sunElevation) < 0.24 ? this.pmremSunset : this.pmremDay;
+    if (rt && rt.texture !== this.scene.environment) this.scene.environment = rt.texture;
   }
 
   /** Weather changes by itself: every 1.5-4 minutes the sky picks the next preset at random (never the same twice). */
@@ -470,6 +476,23 @@ export class AtmosphereSystem {
     this.targetClouds = T.MathUtils.clamp(0.2 + rain * 0.78, 0, 1);
     this.targetWet = rain > 0.05 ? Math.max(this.targetWet, 0.55 + rain * 0.45) : this.targetWet;
     this.state.weather = rain > 0.7 ? "monsoon" : rain > 0.15 ? "drizzle" : this.targetClouds > 0.5 ? "overcast" : "clear";
+  }
+
+  setStreetEffects(next: SaigonStreetEffects) {
+    if (this.streetEffects === next) return;
+    this.streetEffects = next;
+    const shadow = this.sunLight.shadow;
+    if (shadow.mapSize.x !== next.shadowMapPixels) {
+      shadow.map?.dispose();
+      shadow.map = null;
+      shadow.mapSize.setScalar(next.shadowMapPixels);
+      shadow.needsUpdate = true;
+      this.sunShadowFrame.invalidate();
+    }
+    const reflection = this.wetReflector.getRenderTarget();
+    reflection.setSize(next.reflectionWidth,next.reflectionHeight);
+    this.reflFrame = 0;
+    if (next.tier === "low") this.wetReflector.visible = false;
   }
 
   setReflectorSuppressed(suppressed: boolean) {
@@ -652,7 +675,7 @@ export class AtmosphereSystem {
 
     // Update Planar Wet-Surface Reflector (auto-suppressed indoors, inside Dãy Trọ courtyard, or during cityRT pass!)
     this.wetReflector.visible =
-      !this.reflectorSuppressed && this.reflectionsEnabled && s.wetness > 0.08 && cameraPos.x < 13.0 && cameraPos.z > -205;
+      !this.reflectorSuppressed && this.streetEffects?.tier !== "low" && this.reflectionsEnabled && s.wetness > 0.08 && cameraPos.x < 13.0 && cameraPos.z > -205;
     if (this.wetReflector.visible) {
       this.wetMat.uniforms.uRain.value = elapsed;
       this.wetMat.uniforms.uWet.value = s.wetness;
@@ -664,6 +687,11 @@ export class AtmosphereSystem {
   }
 
   dispose() {
+    const environment = this.scene.environment;
+    if (environment && [this.pmremDay,this.pmremSunset,this.pmremNight].some(target => target?.texture === environment))
+      this.scene.environment = null;
+    this.envSkyMesh.geometry.dispose();
+    this.envSkyMesh.material.dispose();
     this.pmremDay?.dispose();
     this.pmremSunset?.dispose();
     this.pmremNight?.dispose();
