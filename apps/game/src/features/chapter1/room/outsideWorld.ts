@@ -24,6 +24,7 @@ import type { RoomStoryBridge } from "./roomStoryBridge";
 import { bindChapterTrafficClock } from "./chapterTrafficClock";
 import { bindStreetAmbience, bindStreetIdleCamera, hasWalkingInput } from "./chapterStreetPresentation";
 import type { PlacedPlayerPose } from "../../../game/saves/playerPlacement";
+import { superCubVoiceHoldSeconds } from "../voice/mission02Voice";
 import { i18n } from "../../../i18n";
 import type { ChapterTimeline } from "../world/chapterTimeline";
 import { mountGameplayDogEncounter } from "./saigonDog/mountDogEncounter";
@@ -234,7 +235,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     }
   }
   if (hooks.cubBridge) {
-    cub = mountChapterSuperCub(world, hooks.cubBridge.superCubHost);
+    cub = mountChapterSuperCub(world, hooks.cubBridge.superCubHost, cartLocale);
   }
   const stopBoards = ride ? mountChapterBusStopDisplays(world.outdoorRoot, () => ride!.getStopArrivals()) : null;
   const unbindTrafficClock = hooks.timeline ? bindChapterTrafficClock(world.traffic, hooks.timeline) : undefined;
@@ -453,7 +454,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           driverResponse = {
             sourceKey: active.lineKey,
             dialogue: chapterDriverCustomResponse(visible, reply, ++driverLine),
-            ...(reply.id === DRIVER_TAKE_RIDE ? { boardIn: DRIVER_BOARD_LINE_SECONDS } : {}),
+            ...(reply.id === DRIVER_TAKE_RIDE ? { boardIn: superCubVoiceHoldSeconds(reply.voiceId, cartLocale(), DRIVER_BOARD_LINE_SECONDS) } : {}),
           };
           return;
         }

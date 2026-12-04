@@ -507,12 +507,12 @@ describe("Chapter 1 embedded Saigon map", () => {
     expect(mocks.selectNativeReply).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     emit({ onBus: false, storyDialogue: native, prompt: null } as OpenWorldSnapshot);
-    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.currentText.vi).toContain("Sáu chục tiền mặt");
+    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.currentText.vi).toContain("Sáu mươi nghìn tiền mặt");
     expect(onSnapshot.mock.lastCall?.[0].storyDialogue.turn.replies.map((r: { id: string }) => r.id)).toEqual(["driver_take_ride", "driver_wait_bus"]);
     host.selectStoryReply!(0);
     expect(start).not.toHaveBeenCalled();
     emit({ onBus: false, storyDialogue: native, prompt: null } as OpenWorldSnapshot);
-    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.currentText.vi).toContain("lên xe đi em");
+    expect(onSnapshot.mock.lastCall?.[0].storyDialogue.currentText.vi).toContain("lên đi!");
     const input = { ...sampleLens, yaw: 0, pitch: 0, door: 1, keys: new Set<string>() };
     fixture.view().stepPlay(1, input);
     expect(start).not.toHaveBeenCalled();

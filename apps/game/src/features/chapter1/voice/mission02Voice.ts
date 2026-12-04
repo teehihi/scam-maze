@@ -87,9 +87,38 @@ export const MISSION02_VOICE_PLACEHOLDERS: Readonly<Record<string, string>> = {
   "m02.coba.after.leave.alex": "alex.coba.after.leave.0",
 };
 
+// These five Super Cub lines were recorded in Vietnamese only. English keeps subtitles.
+export const MISSION02_VI_ONLY_VOICE_STEMS: Readonly<Record<string, string>> = {
+  "m02.driver.ask_fare": "driver.ask_fare.0",
+  "m02.driver.board": "driver.board.0",
+  "m02.driver.stop": "driver.stop.0",
+  "m02.driver.walk": "driver.walk.0",
+  "m02.driver.pay_extra": "driver.pay_extra.0",
+};
+
+// Rounded up from the delivered MP3s. Keep timed street transitions from cutting off the voice.
+const SUPER_CUB_VI_SECONDS: Readonly<Record<string, number>> = {
+  "m02.driver.ambient": 8.05,
+  "m02.driver.opening": 14.29,
+  "m02.driver.driver_ask_app": 14.84,
+  "m02.driver.driver_ask_plate": 14.45,
+  "m02.driver.driver_wait_bus": 11.55,
+  "m02.driver.ask_fare": 9.72,
+  "m02.driver.board": 6.54,
+  "m02.driver.stop": 12.05,
+  "m02.driver.walk": 12.13,
+  "m02.driver.pay_extra": 10.77,
+};
+
+export function superCubVoiceHoldSeconds(voiceId: string | null | undefined, locale: GameLocale, fallback: number): number {
+  const duration = locale === "vi" && voiceId ? SUPER_CUB_VI_SECONDS[voiceId] : undefined;
+  return duration === undefined ? fallback : Math.max(fallback, duration + 0.45);
+}
+
 /** The file a line's recording uses (recorded or placeholder), or null for an unknown voice ID. */
 export function mission02VoiceStem(voiceId: string): string | null {
   if (Object.hasOwn(MISSION02_VOICE_STEMS, voiceId)) return MISSION02_VOICE_STEMS[voiceId];
+  if (Object.hasOwn(MISSION02_VI_ONLY_VOICE_STEMS, voiceId)) return MISSION02_VI_ONLY_VOICE_STEMS[voiceId];
   if (Object.hasOwn(MISSION02_VOICE_PLACEHOLDERS, voiceId)) return MISSION02_VOICE_PLACEHOLDERS[voiceId];
   return null;
 }
@@ -110,6 +139,9 @@ export function mission02VoiceUrl(
   englishFallback = false,
 ): string | null {
   if (!voiceId) return null;
+  if (Object.hasOwn(MISSION02_VI_ONLY_VOICE_STEMS, voiceId)) {
+    return locale === "vi" ? `${MISSION02_VOICE_BASE}/vi/lines/${MISSION02_VI_ONLY_VOICE_STEMS[voiceId]}.mp3` : null;
+  }
   if (!Object.hasOwn(MISSION02_VOICE_STEMS, voiceId)) return null;
   const stem = MISSION02_VOICE_STEMS[voiceId];
   const recorded: GameLocale = RECORDED_LOCALES.includes(locale) ? locale : "en";
@@ -120,5 +152,5 @@ export function mission02VoiceUrl(
 
 /** True when the voice ID is one this module can play. */
 export function hasMission02Voice(voiceId: string | null | undefined): boolean {
-  return Boolean(voiceId && Object.hasOwn(MISSION02_VOICE_STEMS, voiceId));
+  return Boolean(voiceId && (Object.hasOwn(MISSION02_VOICE_STEMS, voiceId) || Object.hasOwn(MISSION02_VI_ONLY_VOICE_STEMS, voiceId)));
 }

@@ -80,3 +80,14 @@ describe("Mission 02 recorded voice map", () => {
     expect(mission02VoiceUrl(null, "en")).toBeNull();
   });
 });
+
+describe("Super Cub recordings", () => {
+  it.each(["ask_fare", "board", "stop", "walk", "pay_extra"])("plays %s only in Vietnamese", (cue) => {
+    const id = `m02.driver.${cue}`;
+    const stem = `driver.${cue}.0`;
+    expect(existsSync(lineFile("vi", stem))).toBe(true);
+    expect(mission02VoiceUrl(id, "vi", true)).toBe(`/audio/mission02/vi/lines/${stem}.mp3`);
+    expect(mission02VoiceStem(id)).toBe(stem);
+    expect(mission02VoiceUrl(id, "en", true)).toBeNull();
+  });
+});

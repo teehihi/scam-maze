@@ -833,12 +833,12 @@ function resolveBaseStoryNpcDialogue(
         ambientVoiceId: "m02.driver.ambient",
         ambientBark: {
           en: "District 5, student? Skip Bus 06 — hop on my bike, 60k cash right now!",
-          vi: "Đi Quận 5 không em? Chờ Buýt 06 nắng lắm, 60 ngàn anh chở liền luôn!",
+          vi: "Ơ kìa, đi Quận 5 à? Đứng đấy mà đợi buýt 06 thì đến bao giờ? Sáu mươi nghìn thôi, lên đây anh chở một loáng là tới!",
         },
         lines: [
           {
             en: "Don't waste forty minutes waiting on Bus 06 or paying 105k on the ride app. My Super Cub's right here — 60,000đ cash, straight down Nguyễn Trãi.",
-            vi: "Đứng chờ xe Buýt 06 cả bốn chục phút chi cho mệt, đặt app thì tận 105 ngàn. Xe anh dựng ngay đây nè — 60 ngàn tiền mặt, chạy vèo tới Quận 5.",
+            vi: "Anh bảo này, đợi cái buýt 06 ấy thì mất đứt bốn mươi phút. Đặt app thì nó chém tận một trăm lẻ năm nghìn. Xe anh ngay đây, sáu chục tiền mặt. Đi thì lên, anh đưa thẳng xuống Quận 5, việc gì phải nghĩ!",
           },
         ],
         replies: [
@@ -850,7 +850,7 @@ function resolveBaseStoryNpcDialogue(
             label: { en: "Why don't you run through the ride app?", vi: "Sao anh không bật app để em đặt cho an toàn?" },
             response: {
               en: "Apps take 28% commission and track every alley shortcut! Why pay corporate fees when you can just pay me cash — or stop by an ATM on the way?",
-              vi: "App nó cắt tới 28% chiết khấu rồi theo dõi từng con hẻm tắt! Đóng phí cho tụi nó làm gì, cứ đi ngoài rồi tới nơi trả tiền mặt — không đủ thì anh ghé cây ATM cho rút.",
+              vi: "Ô hay, app với chả ép! Nó ăn mất của anh hai mươi tám phần trăm, lại còn soi anh đi ngõ nào, đường nào. Anh chạy xe bao nhiêu năm rồi, cần gì mấy cái đấy! Cứ trả tiền mặt cho nhanh. Thiếu thì anh tạt qua ATM, rút mấy đồng có gì mà khó!",
             },
             nextMood: "defensive",
           },
@@ -862,7 +862,7 @@ function resolveBaseStoryNpcDialogue(
             label: { en: "Which route do you take to District 5?", vi: "Anh chạy tuyến nào xuống Quận 5?" },
             response: {
               en: "Oh, I know quiet back-alleys past Nguyễn Tri Phương — way faster than the main boulevard! No cameras, no traffic lights!",
-              vi: "Anh rành mấy hẻm tắt bên Nguyễn Tri Phương lắm — chạy nhanh hơn đường lớn nhiều! Không kẹt xe, không đèn đỏ luôn!",
+              vi: "Ôi giời, em cứ yên tâm ngồi sau đi, hỏi đường làm gì! Mấy ngõ tắt Nguyễn Tri Phương anh thuộc như lòng bàn tay. Đi đường lớn chỉ tổ tắc, đèn xanh đèn đỏ mất thời gian. Anh biết đường nào nhanh thì anh đi!",
             },
             nextMood: "persuasive",
             insight: {
@@ -878,7 +878,7 @@ function resolveBaseStoryNpcDialogue(
             label: { en: "No thanks — I'll take Bus 06.", vi: "Thôi cảm ơn anh — em đi xe Buýt 06." },
             response: {
               en: "Suit yourself! Bus 06 crawls in this traffic — I'll be right here if you run late tomorrow.",
-              vi: "Tùy em! Giờ này Buýt 06 bò chậm rì à — mai có trễ giờ phỏng vấn thì cứ ra đây gọi anh.",
+              vi: "Ờ, thế cứ đứng đấy mà đợi! Cái buýt 06 ấy bò như rùa, biết bao giờ mới tới. Mai muộn phỏng vấn thì đừng có tiếc sáu chục nhé! Lúc ấy lại chả cuống lên tìm anh!",
             },
             nextMood: "calm",
           },
