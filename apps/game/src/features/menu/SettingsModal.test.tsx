@@ -407,3 +407,22 @@ describe("SettingsModal voice and comfort controls", () => {
 function formatPercentForTest(locale: string, value: number): string {
   return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(value);
 }
+
+describe("graphics preference during gameplay", () => {
+  it("sends a single settings update per preset while gameplay is active", async () => {
+    applyLocale("en");
+    const onUpdate = vi.fn();
+    function CurrentSession() {
+      const [settings,setSettings] = useState(BASE_SETTINGS);
+      return <SettingsModal isOpen onClose={() => {}} settings={settings} liveGraphics
+        onUpdateSettings={patch => { onUpdate(patch); setSettings(value => ({...value,...patch})); }} />;
+    }
+    render(<CurrentSession />);
+    expect(screen.getByText("Applies immediately without restarting the game.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"High"}));
+    expect(onUpdate).toHaveBeenCalledWith({graphicsQuality:"high"});
+    expect(screen.getByRole("button",{name:"High"}).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button",{name:"Medium"}));
+    expect(onUpdate.mock.calls).toEqual([[{graphicsQuality:"high"}],[{graphicsQuality:"medium"}]]);
+  });
+});

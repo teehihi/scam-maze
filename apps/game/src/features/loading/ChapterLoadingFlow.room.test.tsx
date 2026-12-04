@@ -18,6 +18,8 @@ const fake = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   disposed: vi.fn(),
   failConstruction: false,
+  construct: vi.fn(),
+  warmStreet: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../../game/loading/loadingTaskBoundary", () => ({
   waitForLoadingPaint: () => fake.paint ?? Promise.resolve(),
@@ -25,11 +27,12 @@ vi.mock("../../game/loading/loadingTaskBoundary", () => ({
 vi.mock("../roomv2/game/engine", () => ({
   Engine: class {
     readonly warmed = fake.gate ?? Promise.resolve();
-    constructor() { if (fake.failConstruction) throw new Error("Could not create WebGL context."); }
+    constructor(...args: unknown[]) { fake.construct(...args); if (fake.failConstruction) throw new Error("Could not create WebGL context."); }
     dispose() { fake.disposed(); }
   },
 }));
 vi.mock("../chapter1/room/RoomChapterPage", () => ({}));
+vi.mock("../chapter1/room/outsideWorld", () => ({ prewarmStreetCheckpoint: fake.warmStreet }));
 vi.mock("../roomv2", () => ({}));
 
 const saved = { status: "valid", save: {
@@ -69,6 +72,8 @@ beforeEach(() => {
   fake.gate = null;
   fake.failConstruction = false;
   fake.disposed.mockClear();
+  fake.construct.mockClear();
+  fake.warmStreet.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -202,6 +207,25 @@ describe("direct room entry loading gate", () => {
     expect(onBackToMenu).not.toHaveBeenCalled();
     await advance(1);
     expect(onEnterChapter).toHaveBeenCalledExactlyOnceWith(chosen);
+  });
+
+  it("stages a saved street pose without an indoor warm draw and still waits for the street frame", async () => {
+    const onEnterChapter = vi.fn(), onStageResume = vi.fn();
+    const pose = { position: [408.2806, .16, -187.1525] as [number, number, number], yaw: 1.83,
+      placement: { version: 1 as const, space: "saigon" as const, pitch: -.24 } };
+    const deps = createTestDeps(async () => { throw new Error("No prologue asset fetch."); }, {
+      getChapter,
+      save: { ...saved, save: { ...saved.save, progress: { ...saved.save.progress, actions: [], playerPose: pose } } },
+    });
+    render(<ChapterLoadingFlow request={{ kind: "continue" }} prepareRoom={room}
+      onStageResume={onStageResume} onEnterChapter={onEnterChapter} onBackToMenu={vi.fn()} deps={deps} />);
+    await settle();
+    await advance(0);
+    expect(fake.construct.mock.lastCall?.[3]).toMatchObject({ outdoorRestore: true });
+    expect(fake.warmStreet).toHaveBeenCalledOnce();
+    expect(onStageResume.mock.lastCall?.[0].restored.pose).toEqual(pose);
+    expect(screen.getByTestId("scene-transition").getAttribute("data-state")).toBe("visible");
+    expect(onEnterChapter).not.toHaveBeenCalled();
   });
 
   it("uses the loading error controls if rendering fails behind the disclaimer", async () => {

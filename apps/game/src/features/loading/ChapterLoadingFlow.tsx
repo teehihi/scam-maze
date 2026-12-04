@@ -94,9 +94,12 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   const minElapsed = useMinimumDisplayTime(request.kind === "continue" && onStageResume ? 0 : CHAPTER_LOADING_MIN_DISPLAY_MS, attempt);
 
   const session = snapshot.stage === "ready" ? snapshot.session : null;
+  const pose = session?.restored?.pose;
+  const outdoorRestore = request.kind === "continue" && onStageResume !== undefined &&
+    isPlacedPlayerPose(pose) && pose.placement.space === "saigon";
   const needsRoom = Boolean(prepareRoom && session && getChapter(session.chapterId)?.gameplayAvailable);
   const roomReady = Boolean(needsRoom && prepareRoom && preloadStatus === "ready" &&
-    peekReadyRoom(prepareRoom.quality, prepareRoom.language));
+    peekReadyRoom(prepareRoom.quality, prepareRoom.language, outdoorRestore));
   const stageRoom = needsRoom && onStageResume !== undefined;
   const roomStaged = stageRoom && stagedSession === session;
   const roomPrepared = roomReady || roomStaged; // the warm slot is consumed when the staged page adopts it.
@@ -125,20 +128,19 @@ export const ChapterLoadingFlow: React.FC<ChapterLoadingFlowProps> = ({
   );
 
   useEffect(() => {
-    if (needsRoom && prepareRoom && !leavingToMenu) startRoomPreload(prepareRoom);
-  }, [needsRoom, prepareRoom, leavingToMenu, attempt]);
+    if (needsRoom && prepareRoom && !leavingToMenu) startRoomPreload({ ...prepareRoom, outdoorRestore });
+  }, [needsRoom, prepareRoom, leavingToMenu, attempt, outdoorRestore]);
   useEffect(() => {
     if (!stageRoom || !onStageResume || !session || !roomReady || roomStaged || leavingToMenu) return;
     setStagedSession(session);
     onStageResume(session);
   }, [leavingToMenu, onStageResume, roomStaged, roomReady, session, stageRoom]);
   useEffect(() => {
-    const pose = session?.restored?.pose;
-    if (stageRoom && request.kind === "continue" && isPlacedPlayerPose(pose) && pose.placement.space === "saigon") {
+    if (stageRoom && outdoorRestore) {
       // Parallel warm-up uses the same module and furniture promise as the actual exterior attach.
       void import("../chapter1/room/outsideWorld").then(({ prewarmStreetCheckpoint }) => prewarmStreetCheckpoint()).catch(() => {});
     }
-  }, [request.kind, session, stageRoom]);
+  }, [outdoorRestore, stageRoom]);
 
   // Normal fade hands the prepared renderer to RoomChapterPage. Other unmounts cancel an
   // outstanding build; never tear down a renderer that already belongs to the chapter.

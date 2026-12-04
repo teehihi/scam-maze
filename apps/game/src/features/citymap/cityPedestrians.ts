@@ -72,6 +72,8 @@ export interface CityPedestrianPopulationOptions {
   /** Number of nearest residents using real skinned NPC GLBs. */
   maxRealNpcVisuals?: number;
   humanPresence?: HumanPresenceSystem;
+  /** Optional world height for short elevated sidewalks/crossings. */
+  groundHeightAt?: (x: number, z: number) => number | undefined;
   /** Native sidewalk shelters plus generated, actually rendered street canopies. */
   ambient?: CityAmbientOptions & { localSites: readonly CityLocalSocialSite[] };
 }
@@ -428,6 +430,7 @@ export class CityPedestrianPopulation {
   readonly plan: CityPedestrianPlan;
   private readonly traffic: SaigonTrafficManager;
   private readonly presence?: HumanPresenceSystem;
+  private readonly groundHeightAt?: CityPedestrianPopulationOptions["groundHeightAt"];
   private readonly agents: SmartPedestrianAgent[];
   private readonly ambient?: CityAmbientBehavior;
   private readonly collisionRoot = new THREE.Group();
@@ -454,6 +457,7 @@ export class CityPedestrianPopulation {
   ) {
     this.traffic = traffic;
     this.presence = options.humanPresence;
+    this.groundHeightAt = options.groundHeightAt;
     this.software = Boolean(options.software);
     this.maxRealNpcVisuals = resolveRealNpcVisualBudget(
       this.software,
@@ -661,7 +665,7 @@ export class CityPedestrianPopulation {
       const distance = agent.activity === "walking" || (agent.sidewalkIntent?.speed ?? 0) > 0
         ? Math.hypot(agent.x - visual.root.position.x, agent.z - visual.root.position.z)
         : 0;
-      visual.root.position.set(agent.x, CURB_HEIGHT, agent.z);
+      visual.root.position.set(agent.x, this.residentGround(agent), agent.z);
       visual.root.rotation.y = agent.yaw;
       visual.root.visible = true;
       visual.motion.update(dt, distance, {
@@ -715,7 +719,7 @@ export class CityPedestrianPopulation {
     const root = new THREE.Group();
     root.name = `city-real-npc-${agent.id}`;
     root.userData.asset = egyptianAsset ?? humano?.scene.name ?? template.key;
-    root.position.set(agent.x, CURB_HEIGHT, agent.z);
+    root.position.set(agent.x, this.residentGround(agent), agent.z);
     root.rotation.y = agent.yaw;
     if (!egyptian && !humano && wearsCitySunglasses(template.key)) this.sunglasses?.fit(model);
     root.add(model);
@@ -735,6 +739,10 @@ export class CityPedestrianPopulation {
           : { jog: template.clips.jog, talk: template.clips.talk ?? makeResidentNodClip(model) },
       ),
     };
+  }
+
+  private residentGround(agent: SmartPedestrianAgent): number {
+    return this.groundHeightAt?.(agent.x, agent.z) ?? CURB_HEIGHT;
   }
 
   private updatePresenceProxy(agent: SmartPedestrianAgent, distanceSq: number): void {
@@ -767,7 +775,7 @@ export class CityPedestrianPopulation {
       this.presenceProxies.set(agent.id, { object, unregister });
     }
     const proxy = this.presenceProxies.get(agent.id)?.object;
-    if (proxy) proxy.position.set(agent.x, CURB_HEIGHT, agent.z);
+    if (proxy) proxy.position.set(agent.x, this.residentGround(agent), agent.z);
   }
 }
 

@@ -33,7 +33,7 @@ async function play(ctx, scene, visit) {
   try {
     page.on("request", request => requests.add(new URL(request.url()).pathname));
     page.on("pageerror", err => errors.push(err.message));
-    await page.goto(new URL("/", base), { waitUntil: "domcontentloaded", timeout: 90000 });
+    await page.goto(new URL("/", base).href, { waitUntil: "domcontentloaded", timeout: 90000 });
     const button = page.getByRole("button", { name: scene === "new" ? /^new game/i : /^continue/i }).first();
     // Actionability includes the menu's startup curtain: never script-click through it.
     await button.click({ trial: true, timeout: 90000 });
@@ -92,6 +92,23 @@ async function play(ctx, scene, visit) {
     if (errors.length) throw new Error("The game reported browser errors.");
   } catch (error) {
     entry.error = String(error);
+    // Preserve CPU evidence even when the renderer cannot reach a valid frame.
+    // This is never a substitute for the hardware gate above.
+    if (!page.isClosed()) {
+      let diagnosticTimeout;
+      try {
+        entry.incompleteStartup = await Promise.race([
+          page.evaluate(() => {
+            const probe = window.__mainFlowProbe;
+            if (!probe?.pressedAt) return null;
+            return { elapsedMs: performance.now()-probe.pressedAt,
+              longTasks: probe.tasks.filter(task => task.startTime >= probe.pressedAt) };
+          }),
+          new Promise(resolve => { diagnosticTimeout = setTimeout(() => resolve(null), 3000); }),
+        ]);
+      } catch { entry.incompleteStartup = null; }
+      finally { clearTimeout(diagnosticTimeout); }
+    }
     process.exitCode = 1;
   } finally {
     entry.errors = errors;

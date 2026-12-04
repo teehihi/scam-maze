@@ -18,7 +18,7 @@ export function distanceFromResidence(parcel: CityRect, x: number, z: number) {
 
 interface StreamOptions {
   parcel: CityRect;
-  schedule: (task: () => void) => () => void;
+  schedule: (task: () => void, urgent?: boolean) => () => void;
   build: () => void;
   /** Perform one unit of progressive build work. True only after collision and detail are committed. */
   buildStep?: () => boolean;
@@ -30,6 +30,7 @@ export function createResidenceStreaming({ parcel, schedule, build, buildStep, s
   let distance = Infinity;
   let prefetchThrough = RESIDENCE_PREFETCH;
   let cancel: (() => void) | undefined;
+  let covered: { promise: Promise<boolean>; finish: (ready: boolean) => void } | undefined;
   function materialize() { build(); built = true; }
   function queue() {
     cancel = schedule(() => {
@@ -48,9 +49,44 @@ export function createResidenceStreaming({ parcel, schedule, build, buildStep, s
   }
   const requiredDistance = (x: number, z: number) => distanceFromResidence(parcel,x,z);
   return {
+    /** Continue is covered, but layout slices still yield to paint and input. */
+    prepareCovered(x: number, z: number, signal?: AbortSignal): Promise<boolean> {
+      if (stopped || signal?.aborted) return Promise.resolve(false);
+      if (requiredDistance(x,z) > RESIDENCE_DETAIL) return Promise.resolve(true);
+      if (built) { setDetail(true); return Promise.resolve(true); }
+      if (covered) return covered.promise;
+      cancel?.();
+      cancel = undefined;
+      let resolve!: (ready: boolean) => void;
+      let reject!: (reason: unknown) => void;
+      const promise = new Promise<boolean>((ok, fail) => { resolve = ok; reject = fail; });
+      const cleanup = () => {
+        cancel?.();
+        cancel = undefined;
+        covered = undefined;
+        signal?.removeEventListener("abort", abort);
+      };
+      const finish = (ready: boolean) => { cleanup(); resolve(ready); };
+      const abort = () => finish(false);
+      function step() {
+        cancel = undefined;
+        if (stopped || signal?.aborted) { finish(false); return; }
+        try {
+          if (buildStep) built = buildStep();
+          else materialize();
+          if (built) { setDetail(true); finish(true); }
+          else cancel = schedule(step,true);
+        } catch (error) { cleanup(); reject(error); }
+      }
+      covered = { promise, finish };
+      signal?.addEventListener("abort",abort,{once:true});
+      cancel = schedule(step,true);
+      return promise;
+    },
     prepare(x: number, z: number) {
       // Direct street/roof/garage checkpoints must have collision before pose validation.
       if (!stopped && requiredDistance(x,z) <= RESIDENCE_DETAIL) {
+        covered?.finish(false);
         cancel?.(); cancel = undefined;
         if (!built) materialize();
         setDetail(true);
@@ -60,6 +96,7 @@ export function createResidenceStreaming({ parcel, schedule, build, buildStep, s
       if (stopped || !Number.isFinite(x) || !Number.isFinite(z)) return false;
       const before = distance;
       distance = requiredDistance(x,z);
+      if (covered) return detailed;
       const approachingM = before - distance;
       const speed = frameSeconds && frameSeconds > 0 && frameSeconds <= .25 ? approachingM / frameSeconds : 0;
       // Large jumps (loading, checkpoint, debug teleport) must not count as high forward speed.
@@ -87,6 +124,7 @@ export function createResidenceStreaming({ parcel, schedule, build, buildStep, s
     get detailed() { return detailed; },
     dispose() {
       stopped = true;
+      covered?.finish(false);
       cancel?.(); cancel = undefined;
     },
   };

@@ -80,7 +80,7 @@ vi.mock("../features/chapter1/room/roomPreloader", async (importOriginal) => {
     peekReadyRoom: () => (harness.preloadedRoomReady ? { engine: {} as never, bridge: new Bridge() } : null),
     consumeRoomPreload: () => true,
   };
-});vi.mock("../game/core/GameCanvas", () => ({ GameCanvas: () => <div data-testid="menu-canvas" /> }));
+});
 vi.mock("../features/loading/MenuStartupLoading", () => ({ MenuStartupLoading: () => null }));
 vi.mock("../features/testmove", () => ({ TestMovePage: () => null }));
 vi.mock("../features/citymap/CityPage", () => ({
@@ -155,7 +155,7 @@ function continueButton(): HTMLButtonElement {
 function startNewGameAndEnterChapter() {
   fireEvent.click(screen.getByRole("button", { name: /NEW GAME/ }));
   expect(screen.getByTestId("chapter-loading")).toBeTruthy();
-  expect(screen.getByTestId("menu-canvas")).toBeTruthy(); // Cancel can still restore this menu.
+  expect(screen.getByTestId("menu-backdrop")).toBeTruthy(); // Cancel can still restore this menu.
   expect(harness.loadingRequest).toEqual({ kind: "new-game", chapterId: "chapter-1" });
   fireEvent.click(screen.getByRole("button", { name: "Stub enter chapter" }));
 }
@@ -268,7 +268,7 @@ describe("App chapter routing", () => {
   it("renders the main menu with Continue disabled when nothing is saved", async () => {
     render(<App />);
     expect(screen.getByRole("navigation", { name: "Game Main Menu" })).toBeTruthy();
-    expect(await screen.findByTestId("menu-canvas")).toBeTruthy();
+    expect(await screen.findByTestId("menu-backdrop")).toBeTruthy();
     expect(continueButton().disabled).toBe(true);
   });
 
@@ -279,8 +279,8 @@ describe("App chapter routing", () => {
     expect(await screen.findByTestId("chapter-layer-stub")).toBeTruthy();
     expect(screen.queryByText("Gameplay for this chapter is still in development.")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Game Main Menu" })).toBeNull();
-    // The hidden menu must not retain a WebGL renderer for the entire chapter.
-    expect(screen.queryByTestId("menu-canvas")).toBeNull();
+    // The hidden backdrop must not stay mounted for the entire chapter.
+    expect(screen.queryByTestId("menu-backdrop")).toBeNull();
     // One stable bridge is shared by the engine page and the layer; the room is not in standby.
     expect(harness.roomProps).toMatchObject({ embedded: true, hasOverlay: true });
     expect(harness.roomProps?.story).toBeInstanceOf(RoomStoryBridge);

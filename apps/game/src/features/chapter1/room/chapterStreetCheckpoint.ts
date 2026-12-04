@@ -22,7 +22,7 @@ export function validateStreetFeet(world: OpenWorldEngine, feet: PlayerFeet): bo
   const geometry = world as unknown as ExteriorGeometry;
   const city = world.cityBounds;
   const inCity = city !== null && x >= city.x0 && x <= city.x1 && z >= city.z0 && z <= city.z1;
-  if (!inCity && !geometry.districts.isWithinOpenWorld(x, z)) return false;
+  if (!inCity && !world.cityEdgePavement?.(x,z) && !geometry.districts.isWithinOpenWorld(x, z)) return false;
   // An interior pose belongs to the actual room engine; reject embedded duplicates and closed leaf.
   if (y >= 2.75 &&
       x >= ROOM_ANCHOR.x + ROOM.x0 - .12 && x <= ROOM_ANCHOR.x + ROOM.x1 + .12 &&

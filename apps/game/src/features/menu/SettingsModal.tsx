@@ -27,6 +27,9 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: GameSettings;
   onUpdateSettings: (settings: Partial<GameSettings>) => void;
+  /** Chapter 1 can apply the render budget without restarting the session. */
+  liveGraphics?: boolean;
+  graphicsCompatibility?: boolean;
 }
 
 const GRAPHICS_QUALITIES: GraphicsQuality[] = ["low", "medium", "high"];
@@ -69,6 +72,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onUpdateSettings,
+  liveGraphics = false,
+  graphicsCompatibility = false,
 }) => {
   const { t } = useTranslation("settings");
   const locale = useGameLocale();
@@ -134,15 +139,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   key={quality}
                   type="button"
                   onClick={() => onUpdateSettings({ graphicsQuality: quality })}
+                  aria-pressed={settings.graphicsQuality === quality}
+                  aria-describedby="settings-graphics-details"
                   className={optionClasses(settings.graphicsQuality === quality)}
                 >
                   {t(`graphics.quality.${quality}`)}
                 </button>
               ))}
             </div>
-            <p className="text-xs text-zinc-400">
-              {t(`graphics.description.${settings.graphicsQuality}`)}
-            </p>
+            <div id="settings-graphics-details" className="space-y-1.5 text-xs text-zinc-400">
+              <p>{t(`graphics.description.${settings.graphicsQuality}`)}</p>
+              {liveGraphics && <p aria-live="polite">{t(graphicsCompatibility && settings.graphicsQuality !== "low" ? "graphics.softwareFallback" : "graphics.live")}</p>}
+            </div>
           </div>
 
           {/* Field of View (FOV) */}

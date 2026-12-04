@@ -9,6 +9,7 @@ import { setTranslator } from "./game/strings";
 import "./roomChrome.css";
 
 interface RoomV2PageProps {
+  touchMode?: boolean;
   settings: GameSettings;
   onBackToMenu: () => void;
   /** For direct entry, fires only after the mounted room has a usable warmed frame. */
@@ -67,7 +68,7 @@ const SHADOW = { textShadow: "0 1px 6px rgba(0,0,0,.9)" } as const;
  * Prototype route `/roomv2`: the player's apartment, "After the Rain". It is a standalone engine
  * kept apart from the story chapters until it is integrated.
  */
-export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, onReady, prepareEntry = false, entryCurtain = false, onPreparationError, embedded = false, onUI, options, story, overlay, renderPrompt, preloaded, onAdopted, hideCrosshair = false }) => {
+export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, onReady, prepareEntry = false, entryCurtain = false, onPreparationError, embedded = false, onUI, options, story, overlay, renderPrompt, preloaded, onAdopted, hideCrosshair = false, touchMode = false }) => {
   const { t } = useTranslation("worlds");
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -89,6 +90,10 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
   preloadedRef.current = preloaded;
   const onAdoptedRef = useRef(onAdopted);
   onAdoptedRef.current = onAdopted;
+  const touchModeRef = useRef(touchMode);
+  touchModeRef.current = touchMode;
+  const graphicsPreferenceRef = useRef(settings.graphicsQuality);
+  graphicsPreferenceRef.current = settings.graphicsQuality;
   const embeddedRef = useRef(embedded);
   embeddedRef.current = embedded;
   const entryCurtainRef = useRef(entryCurtain);
@@ -115,14 +120,17 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
           engineRef.current = engine;
           onAdoptedRef.current?.(adopt);
           adopt.attachTo(el, publishUi, prepareEntry && entryCurtainRef.current);
+          adopt.applyChapterGraphics?.(graphicsPreferenceRef.current);
         } else {
           engine = new Engine(el, publishUi, quality,
             prepareEntry ? { ...optionsRef.current, standby: true, prepareEntry: true } : optionsRef.current);
           engineRef.current = engine;
+          if (embeddedRef.current && prepareEntry) engine.applyChapterGraphics?.(graphicsPreferenceRef.current);
           if (prepareEntry) await waitForRoomEntry(engine.warmed, scope.signal);
         }
         if (scope.signal.aborted) return;
         engine.coverEntry?.(entryCurtainRef.current);
+        if (touchModeRef.current) engine.setTouchMode?.(true);
         if (adopt === engine || prepareEntry) engine.goLive();
         if (adopt === engine || (embeddedRef.current && !optionsRef.current?.standby)) engine.begin();
         onReadyRef.current?.(engine);
@@ -198,7 +206,7 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
         ))}
       </div>
 
-      {ui.inspecting && !ui.ended && (
+      {!touchMode && ui.inspecting && !ui.ended && (
         <div data-room-control-guide="" className={`pointer-events-none absolute right-8 flex flex-col items-end gap-1.5 text-[13px] text-white/75 ${embedded ? "bottom-20" : "bottom-8"}`} style={SHADOW}>
           {ui.inspecting.title && <div className="mb-1 text-[11px] uppercase tracking-[0.25em] text-white/45">{ui.inspecting.title}</div>}
           {ui.inspecting.actions.map((action) => (
@@ -210,7 +218,7 @@ export const RoomV2Page: React.FC<RoomV2PageProps> = ({ settings, onBackToMenu, 
         </div>
       )}
 
-      {ui.seated && ui.started && !ui.inspecting && !ui.ended && (
+      {!touchMode && ui.seated && ui.started && !ui.inspecting && !ui.ended && (
         <div data-room-control-guide="" className={`pointer-events-none absolute right-8 flex flex-col items-end gap-1.5 text-[13px] text-white/75 ${embedded ? "bottom-20" : "bottom-8"}`} style={SHADOW}>
           <div className="mb-1 text-[11px] uppercase tracking-[0.25em] text-white/45">{t("roomv2.seated.title")}</div>
           <div className="flex items-center gap-2">

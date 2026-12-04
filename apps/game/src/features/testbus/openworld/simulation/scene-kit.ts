@@ -166,8 +166,9 @@ export function batch(group: T.Group) {
     if (!(item instanceof T.Mesh) || Array.isArray(item.material) || item.material.transparent) return;
     const id = `${item.material.id}:${item.castShadow}:${item.receiveShadow}`;
     if (!buckets.has(id)) buckets.set(id, { surface: item.material, geometries: [], cast: item.castShadow, receive: item.receiveShadow });
-    let geometry = item.geometry.clone().applyMatrix4(new T.Matrix4().multiplyMatrices(rootTransform, item.matrixWorld));
-    if (geometry.index) geometry = geometry.toNonIndexed();
+    // Indexed expansion already owns its attribute buffers. Skip the intermediate copy.
+    const geometry = item.geometry.index ? item.geometry.toNonIndexed() : item.geometry.clone();
+    geometry.applyMatrix4(new T.Matrix4().multiplyMatrices(rootTransform, item.matrixWorld));
     buckets.get(id)!.geometries.push(geometry);
     sources.push(item);
   });

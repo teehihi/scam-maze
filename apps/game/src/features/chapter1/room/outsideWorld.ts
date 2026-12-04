@@ -171,6 +171,8 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       renderer: room.renderer,
       viewTarget: room.cityRT,
       roomFirst,
+      deferDistrictLife: Boolean(hooks.resumePose),
+      deferSkyProbes: true,
       clockHours: () => (room.storyClockSeconds === null ? null : (room.storyClockSeconds + (hooks.timeline?.readFractionSeconds() ?? 0)) / 3600),
       onDoor: () => room.toggleOutsideDoor(),
       onThunder: (intensity) => room.outsideThunder(intensity),
@@ -181,6 +183,22 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     },true);
   } catch (error) {
     console.error("Outside world failed to start, keeping the built-in city:", error);
+    return null;
+  }
+  // The first canonical street draw still gets all original reflection probes.
+  // Keeping the world unattached while one bake runs per paint avoids issuing
+  // 18 cube face renders plus filtering in one main-thread burst.
+  try {
+    while (world.atmosphere.skyProbePending) {
+      if (!await waitForRoomBackgroundTurn(room, hooks.signal, prepareOpeningWindow || Boolean(hooks.resumePose)) || room.disposed) {
+        world.dispose();
+        return null;
+      }
+      world.atmosphere.bakeNextSkyProbe();
+    }
+  } catch (error) {
+    world.dispose();
+    console.error("Outside sky probes failed to start, keeping the built-in city:", error);
     return null;
   }
   if (cart && world.street?.solids && world.outdoorRoot) streetCart = mountStreetCart(world);
@@ -244,9 +262,13 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
   let openingWindowReported = false;
   let citySeconds = 0;
   let ambientPending = true;
+  let districtLifePending = roomFirst || Boolean(hooks.resumePose);
   const startVisibleLife = () => {
     if (room.isEntryCovered || (roomFirst && !room.outdoors) || (hooks.timeline && !hooks.timeline.isRunning())) return;
-    if (roomFirst) world.districts?.startOptionalLife?.();
+    if (districtLifePending && room.outdoors) {
+      districtLifePending = false;
+      world.districts?.startOptionalLife?.();
+    }
     if (!city || !ambientPending) return;
     ambientPending = false;
     city.startAmbientLife();
@@ -359,6 +381,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     },
     setSfxVolume: (volume) => world.setStreetSfxVolume(volume),
     setDucked: (on) => ambience?.setDucked(on),
+    setGraphicsQuality: (quality) => world.setChapterGraphicsQuality(quality),
     backdrop: () => world.backdrop,
     windowFrame: () => windowFrameAtSettle !== undefined && world.windowFrameId > windowFrameAtSettle
       ? world.windowFrameId : null,
@@ -376,7 +399,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
     if (disposed || room.disposed || cityLayoutSignal.aborted) return;
     const preparedCity = await prepareSaigonCityLayout(world, cityLayoutSignal);
     if (disposed || room.disposed || cityLayoutSignal.aborted) return;
-    const attachCity = () => {
+    const attachCity = async () => {
       if (disposed || room.disposed || hooks.signal?.aborted) return;
       try {
         const feet = hooks.resumePose?.position;
@@ -386,16 +409,22 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
           skyPresentation: "chapter",
           deferAmbient: true,
           ...(room.quality === "low" ? { lowPoolDetail: true } : {}),
-          ...(feet ? { resumePosition: { x: feet[0], z: feet[2], ...(feet[1] > 12 ? { y: feet[1] + 1.62 } : {}) } } : {}),
+          ...(feet ? { deferResumeResidence: true, resumePosition: { x: feet[0], z: feet[2], ...(feet[1] > 12 ? { y: feet[1] + 1.62 } : {}) } } : {}),
         });
-        if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady,world.traffic.graph);
+        if (feet && !await city.prepareResumeResidence(cityLayoutSignal)) return;
+        if (disposed || room.disposed || cityLayoutSignal.aborted) return;
+        if (city.layer?.surface) radarMap = createSaigonMinimapMap(city.city,city.layer.surface,authoredRadarBuildings,city.layer.vinfastSiteReady,world.traffic.graph,true);
       }
-      catch (error) { console.error("Saigon expansion failed to attach, keeping the original street:", error); }
+      catch (error) {
+        city?.dispose();
+        city = null;
+        console.error("Saigon expansion failed to attach, keeping the original street:", error);
+      }
       finally { settleWindow(); }
     };
-    if (hooks.resumePose) attachCity(); // Restore only once both the terrain and its colliders exist.
+    if (hooks.resumePose) await attachCity(); // Restore only once both the terrain and its colliders exist.
     else if (roomFirst) {
-      if (await waitForRoomBackgroundTurn(room, cityLayoutSignal)) attachCity();
+      if (await waitForRoomBackgroundTurn(room, cityLayoutSignal)) await attachCity();
     } else if (typeof window.requestIdleCallback === "function") {
       const id = window.requestIdleCallback(attachCity, { timeout: 1500 });
       cancelCityMount = () => window.cancelIdleCallback(id);
@@ -492,7 +521,7 @@ export async function attachOutsideWorld(room: RoomEngine, hooks: OutsideWorldHo
       return null;
     }
     try {
-      room.finishCheckpointRestore(hooks.resumePose);
+      if (room.finishCheckpointRestore(hooks.resumePose)) world.requestHudSnapshotOnNextFrame();
       if (room.waitForCheckpointFrame)
         await waitForRoomPresentation(signal => room.waitForCheckpointFrame(signal), hooks.signal);
     } catch (error) {

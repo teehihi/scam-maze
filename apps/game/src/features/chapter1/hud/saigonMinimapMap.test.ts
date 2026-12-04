@@ -64,6 +64,19 @@ describe("Saigon minimap", () => {
     expect([...view.road].some(poly=>inside(poly,-6,30))).toBe(true);
   });
 
+  it("shows the original park entrance without claiming a road through Landmark or across the canal",()=>{
+    const view=createSaigonMinimapMap(undefined,null,[]).neighborhood(45,-308,85);
+    const road=(x:number,z:number)=>[...view.road].some(poly=>inside(poly,x,z));
+    const walk=(x:number,z:number)=>[...view.sidewalk].some(poly=>inside(poly,x,z));
+    for(const x of [-6,.2,25,60,95.8])for(const z of [-311.8,-306,-300.2])expect(road(x,z)).toBe(true);
+    for(const x of [5.4,25,60,95.8])expect(walk(x,-297.8)&&walk(x,-314.2)).toBe(true);
+    expect(walk(26,-322)).toBe(true);
+    expect(road(26,-322)).toBe(false);
+    expect(road(104,-306)).toBe(false);
+    expect(road(26,-345)).toBe(false);
+    expect(road(60,-297.8)).toBe(false);
+  });
+
   it("includes the actual Sông Xanh towers, internal driveways, curved pool and two islands", () => {
     const parcel = rect(128.95,260.54,15.1708,153.6852);
     const map=createSaigonMinimapMap({...base,apartmentClearance:{parcel} as City["apartmentClearance"]},null,[]);

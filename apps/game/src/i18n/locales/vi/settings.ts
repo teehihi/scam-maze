@@ -15,10 +15,12 @@ const settings: LocaleShape<typeof en> = {
       high: "Cao",
     },
     description: {
-      low: "Giảm độ phân giải (0,75x) để chạy mượt hơn trên card đồ họa tích hợp.",
-      medium: "Độ phân giải gốc (1,0x) với ánh sáng môi trường cân bằng.",
-      high: "Hiển thị độ phân giải cao (tối đa 1,5x) với bóng đổ và chiều sâu tốt hơn.",
+      low: "Giảm độ phân giải render, tắt bóng động, quầng sáng và phản chiếu mặt đường để nhẹ GPU.",
+      medium: "Giữ bóng động và phản chiếu ngoài phố ở mức vừa, không dùng thêm bóng tiếp xúc trong phòng.",
+      high: "Bóng đổ và phản chiếu mặt đường chi tiết hơn; trong phòng nét hơn và có thêm bóng tiếp xúc trên máy hỗ trợ.",
     },
+    live: "Áp dụng ngay, không cần thoát game.",
+    softwareFallback: "Trình duyệt đang render bằng phần mềm, nên game chạy ở mức Thấp trên thiết bị này.",
   },
   fov: {
     heading: "Góc nhìn (FOV)",

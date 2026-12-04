@@ -10,14 +10,23 @@ import { SHOWROOM_LOT } from "./cityAuthoredSiteBounds";
 
 export interface CityDeadEndCap { id: string; bounds: CityRect; signX?: number; returnBounds?: CityRect }
 
+/** A change to the canal alignment far to the north cannot open this spur. */
+function buiThiXuanStraightAt(city: Pick<City,"streets">, zMin: number, zMax: number) {
+  return city.streets.find(s=>s.id==="st-x-120" && s.points.some(([x,z],i)=>{
+    if(i===0)return false;
+    const [px,pz]=s.points[i-1];
+    return Math.abs(x-120)<.05 && Math.abs(px-120)<.05 &&
+      Math.min(pz,z)<=zMin && Math.max(pz,z)>=zMax;
+  }));
+}
+
 /** Verified blocked spurs only. A road with a usable connection should be joined
  * in cityGen instead; don't fence it merely because an endpoint isn't in the graph. */
 export function planCityDeadEndCaps(city: Pick<City,"streets"> & { buildings?: readonly CityRect[] }, surface: Pick<CitySurface,"onSurface">,
   solids: readonly CityRect[]): CityDeadEndCap[] {
-  const road=city.streets.find(s=>s.id==="st-x-120" && s.points.length===2);
+  const road=buiThiXuanStraightAt(city,-65,-15);
   if(!road) return [];
-  const [[x,z0],[xEnd,z1]]=road.points;
-  if(Math.abs(x-xEnd)>.02 || Math.abs(x-120)>.1 || Math.min(z0,z1)>-65 || Math.max(z0,z1)<-15) return [];
+  const x=120;
   // The south spur off 3/2 visually runs into the original Highlands building.
   // Guard against future edits: if the building is removed or the street is
   // successfully rerouted, this no longer qualifies to receive the barrier.
@@ -193,10 +202,11 @@ export function mountCityDeadEndCaps(parent:T.Object3D, caps:readonly CityDeadEn
 // behind the continuous 3/2 curb in front of the VF display lot.
 export function planVinfastCurbHoarding(city: Pick<City,"streets">, surface: Pick<CitySurface,"onSurface">,
   edges: Iterable<RoadEdge>): CityRect | null {
-  const spur=city.streets.find(s=>s.id==="st-x-120");
   const frontage=REAL_WORLD_RECTS.find(r=>r.id==="dai-lo-1");
-  if(!spur || !frontage || !spur.points.every(([x])=>Math.abs(x-120)<.05))return null;
+  if(!frontage)return null;
   const y=frontage.z1+.75;
+  const spur=buiThiXuanStraightAt(city,y-.1,y+.2);
+  if(!spur)return null;
   if(Math.abs(frontage.z1-SHOWROOM_LOT.z0)>.15)return null;
   const half=spur.widthM*.5;
   const bounds={x0:120-half+.04,x1:120+half-.04,z0:y-.09,z1:y+.09};

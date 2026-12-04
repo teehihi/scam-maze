@@ -1,5 +1,5 @@
 import { describe,expect,it,vi } from "vitest";
-import { parseSaigonQuality, readSaigonPreference, resolveSaigonRenderBudget, saigonDpr } from "./saigonRenderBudget";
+import { chapterGraphicsDpr, parseSaigonQuality, readSaigonPreference, resolveSaigonRenderBudget, resolveSaigonStreetEffects, saigonDpr } from "./saigonRenderBudget";
 
 describe("Saigon cross-device rendering budget",()=>{
   it("honors explicit quality and does not guess for browsers with unknown hints",()=>{
@@ -20,6 +20,19 @@ describe("Saigon cross-device rendering budget",()=>{
       expect(saigonDpr("standard",w,h,3)).toBe(1.15);
     }
     expect(saigonDpr("compatibility",640,400,NaN)).toBe(1);
+  });
+  it("separates street effects on hardware without overriding the software fallback",()=>{
+    const resolve=(q:"low"|"medium"|"high", software=false)=>resolveSaigonStreetEffects(q,resolveSaigonRenderBudget(q,software));
+    expect(resolve("low")).toMatchObject({tier:"low",reflectionFrameStride:6});
+    expect(resolve("medium")).toMatchObject({tier:"medium",shadowMapPixels:512,reflectionWidth:256});
+    expect(resolve("high")).toMatchObject({tier:"high",shadowMapPixels:1024,reflectionWidth:384});
+    for (const quality of ["low","medium","high"] as const) expect(resolve(quality,true)).toEqual(resolve("low"));
+  });
+  it("actually reduces the gameplay render size on 1x laptop screens",()=>{
+    expect(chapterGraphicsDpr("high",1280,720,1)).toBe(1);
+    expect(chapterGraphicsDpr("medium",1280,720,2)).toBe(1.05);
+    expect(chapterGraphicsDpr("low",1280,720,1)).toBe(.72);
+    expect(chapterGraphicsDpr("low",3840,2160,3)).toBeCloseTo(1/3);
   });
   it("selects manual URL or saved preferences and guards blocked storage",()=>{
     expect(parseSaigonQuality("ultra")).toBeUndefined();

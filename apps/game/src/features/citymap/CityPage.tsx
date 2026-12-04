@@ -426,7 +426,7 @@ export const CityPage: React.FC<CityPageProps> = ({ onBackToMenu }) => {
       const dt = Math.min(0.05, clock.getDelta());
       const now = clock.elapsedTime;
       if (treeWind) treeWind.uTime.value = now;
-      cityLayer?.update(camera.position.x, camera.position.z);
+      cityLayer?.update(camera.position.x, camera.position.z, 0, 0, performance.now() * .001);
       coreWorld?.update(dt, now);
       realWorld?.update(dt, now, camera);
       const boost = keys.has("shift") ? 4 : 1;

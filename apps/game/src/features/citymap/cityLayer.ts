@@ -1,3 +1,5 @@
+import { hasThiNgheGrade, splitThiNghePavement, thiNgheDeckGrade, THI_NGHE_GRADE_CENTER_Z, THI_NGHE_GRADE_RADIUS } from "./cityThiNgheGrade";
+import { buildThiNgheGradeParts, thiNgheGradePart } from "./cityThiNgheGradeMesh";
 import { cityBroadleafSection, enableCityBroadleafPilot, HOA_HUNG_TREE_LIMIT, mountHoaHungTreePilot, type BroadleafSection, type HoaHungTree } from "./cityHoaHungTrees";
 import { mountCityMetroConstruction } from "./cityMetroConstruction";
 import { mountCityMetroQuixel } from "./cityMetroQuixel";
@@ -8,6 +10,8 @@ import { buildCityRetailSurfaceGeometry } from "./cityRetailSurfaceGeometry";
 import type { StageCityAsset } from "./cityAssetReveal";
 import { boundsAt, GENERATED_TREE_CROWN_RADIUS_M, fitFurnitureFootprint, fitGeneratedPropModel, landingLevel, orientedFurnitureBounds, planCrossingLandings, planGeneratedProps, type StreetCrossingGeometry } from "./cityRoadFurnitureClearance";
 import { mountCityRiverView, SAIGON_RIVER_ID } from "./cityRiverView";
+import { mountThiNgheWater, THI_NGHE_WATER_ID } from "./cityThiNgheWater";
+import { makeCityVacantGroundTexture } from "./cityVacantGround";
 import { RESIDENCE_GARAGE } from "./cityResidenceAmenitiesPlan";
 import { residenceRectOutsideHole } from "./cityResidencePlan";
 import { addSongXanhFacadeBounce, songXanhStreetLightWeight } from "./citySongXanhNight";
@@ -114,7 +118,7 @@ export interface CityLayer {
   /** Number of instanced batches after spatial chunking. */
   chunks: number;
   /** Updates distance LOD for small storefront / street-prop batches. */
-  update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number): void;
+  update(cameraX: number, cameraZ: number, nightFactor?: number, wetness?: number, waterTime?: number, rain?: number, sun?: THREE.Vector3): void;
   disposeBuildingAssets?(): void;
   disposeMetroAsset?(): void;
   disposeBroadleaf?(): void;
@@ -130,6 +134,7 @@ export interface CityLayer {
 export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOptions = {}): CityLayer => {
   const chunkMeters = resolveCityChunkMeters(opts.chunkMeters);
   const SOFT_GL = Boolean(opts.software);
+  const bridgeGrade=hasThiNgheGrade(city);
   const parkedBikeKinds = (["bike-cg125", "bike-supercub", "bike-pcx", "bike-bobber", "bike-fatboy"] as PropKind[])
     .filter(hasProp);
   const surface = buildCitySurface(city, {
@@ -268,9 +273,11 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
    */
   const riverBounds = city.water.find(({id}) => id === SAIGON_RIVER_ID);
   const riverView = riverBounds ? mountCityRiverView(root, riverBounds, SOFT_GL) : undefined;
+  const canalBounds = city.water.find(({id}) => id === THI_NGHE_WATER_ID);
+  const canalView = canalBounds ? mountThiNgheWater(root, canalBounds) : undefined;
   const groundWidth = city.frame.x1 - city.frame.x0 + 320;
   const groundDepth = city.frame.z1 - city.frame.z0 + 320;
-  const groundTexture = makeCityGroundTexture(groundWidth, groundDepth);
+  const groundTexture = makeCityVacantGroundTexture(groundWidth, groundDepth, SOFT_GL);
   const groundX=(city.frame.x0+city.frame.x1)/2, groundZ=(city.frame.z0+city.frame.z1)/2;
   const groundGeometry=()=>{
     if(!city.apartmentClearance && !riverBounds)return new THREE.PlaneGeometry(groundWidth,groundDepth);
@@ -295,10 +302,9 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
       map: groundTexture,
       roughness: 1,
       metalness: 0,
-      // A restrained self-lit component preserves the textured ground under the engine's dark night exposure.
-      emissive: "#49473f",
-      emissiveMap: groundTexture,
-      emissiveIntensity: 0.62,
+      // The dirt stays grounded at night without the old grey self-lit carpet.
+      emissive: "#2f261d",
+      emissiveIntensity: 0.22,
     }),
   );
   ground.name = "city-ground";
@@ -753,7 +759,7 @@ const addChunked = (
       // Structural deck sits under the asphalt, not as a grey slab on top of the lane.
       .map((p) => ({ ...p, y: -0.17, sy: 0.16, color: "#ffffff" }));
     const otherFlat = meshData.flat.filter((p) =>
-      p.waterId !== SAIGON_RIVER_ID && !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color)
+      p.waterId !== SAIGON_RIVER_ID && p.waterId !== THI_NGHE_WATER_ID && !(p.color && (ROAD_COLORS.has(p.color) || PAVEMENT_COLORS.has(p.color)
         || p.color === PARK_GROUND_COLOR || p.color === DECK_COLOR)),
     ).map((p) => p.color === "#12414d" ? { ...p, y: -0.20, sy: 0.14 } : p);
     // Keep the same tint, weather shader and wet response as the authored boulevards.
@@ -778,11 +784,11 @@ const addChunked = (
         const chunk = data.get(renderCell) ?? { pos: [], uv: [] };
         data.set(renderCell, chunk);
         const polygons = paving ? tile[kind].flatMap((p)=>partitionSidewalkPaving(p)[paving]) : tile[kind];
-        const append=(polygon:readonly SurfacePoint[],groundY:(x:number,z:number)=>number)=>{
+        const appendFan=(polygon:readonly SurfacePoint[],groundY:(x:number,z:number)=>number,raised=false)=>{
           for (let i = 1; i + 1 < polygon.length; i += 1) {
             // A counterclockwise polygon in XZ faces down. Reverse the fan for an upward normal.
             for (const [px, pz] of [polygon[0], polygon[i + 1], polygon[i]]) {
-              chunk.pos.push(px, groundY(px,pz), pz);
+              chunk.pos.push(px, groundY(px,pz)+(raised?thiNgheDeckGrade(pz):0), pz);
               if (paving === "landing") {
                 // Last TestBus sidewalk segment: x=62..128, 16 horizontal repeats and
                 // 10 across 4.4 m. Carry that phase into the new landing.
@@ -792,6 +798,11 @@ const addChunked = (
               else chunk.uv.push(px / pitch, pz / pitch);
             }
           }
+        };
+        const append=(polygon:readonly SurfacePoint[],groundY:(x:number,z:number)=>number)=>{
+          const strips=bridgeGrade?splitThiNghePavement(polygon):undefined;
+          if(!strips){appendFan(polygon,groundY);return;}
+          for(const strip of strips)appendFan(strip.points,groundY,strip.raised);
         };
         for(const polygon of polygons){
           if(kind==="sidewalk" && streetCrossingClearance?.landings.length){
@@ -987,7 +998,17 @@ const addChunked = (
       ], 95, { materials: parkContactMaterial, castShadow: false });
     }
     addClippedGround(parkGroundParts,parkMat,"saigon-park-ground",16);
-    addCityChunks(cube, deckParts, { materials: slabMat, castShadow: false });
+    const gradeBoxes=(parts:Part[],material:THREE.MeshLambertMaterial,name:string,tileMeters?:number)=>{
+      const flat:Part[]=[],raised:Part[]=[];
+      for(const part of parts)(bridgeGrade&&thiNgheGradePart(part)?raised:flat).push(part);
+      addCityChunks(cube,flat,{materials:material,castShadow:false});
+      if(!raised.length)return;
+      const mat=material.clone();mat.vertexColors=true;
+      const mesh=new THREE.Mesh(buildThiNgheGradeParts(cube,raised,tileMeters),mat);
+      mesh.name=name;mesh.castShadow=false;mesh.receiveShadow=!SOFT_GL;
+      root.add(mesh);chunks++;
+    };
+    gradeBoxes(deckParts,slabMat as THREE.MeshLambertMaterial,"thi-nghe-graded-deck",1.2);
     // Street surfaces are structural world geometry, not nearby decoration. Distance-culling their
     // 24 m chunks at 520 m left whole districts with asphalt over the base plane and no sidewalks.
     // Keep every road-edge chunk attached; the renderer's per-chunk frustum culling removes unseen
@@ -1028,10 +1049,12 @@ const addChunked = (
     });
     // Bó vỉa: đá granite hai màu, dựng từ cùng bộ hình khối nhưng **không** dùng chung vật liệu với
     // hè — nếu dùng chung thì mép đường lại lẫn vào mặt hè và mất cạnh.
-    addCityChunks(cube, [...meshData.kerbs, ...streetscape.kerbs], {
-      materials: new THREE.MeshLambertMaterial({ color: "#ffffff" }),
-      castShadow: false,
-    });
+    const bridgeKerbs:Part[]=bridgeGrade?[-1,1].map(side=>({
+      x:560+side*10.63,y:.0805,z:THI_NGHE_GRADE_CENTER_Z,sx:.06,sy:.159,
+      sz:THI_NGHE_GRADE_RADIUS*2,color:"#a5a093",
+    })):[];
+    gradeBoxes([...meshData.kerbs,...streetscape.kerbs,...bridgeKerbs],
+      new THREE.MeshLambertMaterial({color:"#ffffff"}),"thi-nghe-graded-kerb-and-divider");
     towerSkin = makeCityTowerSkin();
     if(city.apartmentClearance)addSongXanhFacadeBounce(towerSkin,sxSurroundings);
     addShadowChunks(prism, meshData.prisms, CITY_DETAIL_CULL_METERS + 80, {
@@ -1321,12 +1344,13 @@ const addChunked = (
     medianSegments: meshData.stats.physicalMedians,
     medianLengthM: meshData.stats.medianLengthM,
     chunks,
-    update(cameraX, cameraZ, nightFactor = 0, wetness = 0) {
+    update(cameraX, cameraZ, nightFactor = 0, wetness = 0, waterTime = 0, rain = 0, sun) {
       if (!Number.isFinite(cameraX) || !Number.isFinite(cameraZ)) return;
       authoredBuildings?.update(cameraX, cameraZ);
       metroAsset?.update(cameraX, cameraZ);
       broadleafPilot?.update(cameraX,cameraZ);
       riverView?.setNight(nightFactor);
+      canalView?.update(waterTime, nightFactor, rain, sun);
       for (const {mesh,center,radius} of furnitureDraws) {
         const max=(mesh.visible?137:119)+radius;
         mesh.visible=(center.x-cameraX)**2+(center.z-cameraZ)**2 < max*max;

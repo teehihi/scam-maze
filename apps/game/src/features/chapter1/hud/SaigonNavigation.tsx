@@ -19,7 +19,7 @@ export function useSaigonNavigation(radar: SaigonRadarData | null, enabled: bool
   const [open,setOpen]=controlled??local;
   const [destination,setDestination]=useState<{point:NavPoint;label?:string; labelKey?:PlaceKey}|null>(null);
   const [route,setRoute]=useState<SaigonRoute|null>(null);
-  const source=useRef<{point:NavPoint;graph:NonNullable<SaigonRadarData["map"]>["graph"];edgeCount:number;turnCount:number;mode:NavigationMode}|null>(null);
+  const source=useRef<{point:NavPoint;graph:NonNullable<SaigonRadarData["map"]>["graph"];edgeCount:number;turnCount:number;mode:NavigationMode;walkSurvey:NonNullable<SaigonRadarData["map"]>["walkSurvey"]}|null>(null);
   useEffect(()=>{
     if(!enabled) setOpen(false);
   },[enabled,setOpen]);
@@ -43,20 +43,21 @@ export function useSaigonNavigation(radar: SaigonRadarData | null, enabled: bool
     return ()=>window.removeEventListener("keydown",onKey,true);
   },[enabled,open,setOpen]);
   const graph=radar?.map?.graph;
+  const walkSurvey=radar?.map?.walkSurvey;
   const position=radar?.position;
   const mode=radar?.travelMode??"walk";
   useEffect(()=>{
     if(!graph||!position||!destination) return;
-    if(source.current && source.current.graph===graph && source.current.mode===mode &&
+    if(source.current && source.current.graph===graph && source.current.mode===mode && source.current.walkSurvey===walkSurvey &&
       source.current.edgeCount===graph.edges.size && source.current.turnCount===graph.turns.size &&
       Math.hypot(position.x-source.current.point.x,position.z-source.current.point.z)<(mode==="walk"?4:12)) return;
-    source.current={point:position,graph,edgeCount:graph.edges.size,turnCount:graph.turns.size,mode};
-    const next=findSaigonRoute(graph,position,destination.point,mode);
+    source.current={point:position,graph,edgeCount:graph.edges.size,turnCount:graph.turns.size,mode,walkSurvey};
+    const next=findSaigonRoute(graph,position,destination.point,mode,walkSurvey);
     if(next && Math.hypot(position.x-next.destination.x,position.z-next.destination.z)<7) {
       setDestination(null);setRoute(null);source.current=null;return;
     }
     setRoute(next);
-  },[graph,position,destination,mode]);
+  },[graph,position,destination,mode,walkSurvey]);
   const select=(point:NavPoint,label?:string,labelKey?:PlaceKey)=>{
     source.current=null;
     setDestination({point,label,labelKey});setRoute(null);

@@ -1,3 +1,4 @@
+import { LTT_SOUTH_LINK, LTT_WEST_JOIN } from "./cityLttLandmarkBypass";
 import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
 import { CITY_PICKUP_SIZE, CITY_TRAFFIC_BUDGET, cityPriorityCandidates, cityTrafficSlot, spawnSpotClear, trafficCityCategory, type CityTrafficCategory } from "./cityTrafficSupply";
 import { addHeadlightBeam, attachDynamicLamps, markLampParts } from "../testbus/openworld/simulation/vehicleLights";
@@ -22,6 +23,7 @@ import type { SaigonTrafficManager } from '../testbus/openworld/traffic';
 import { addCrew, findSeat, wheelRadius, wheelSpinSigns } from '../testbus/openworld/simulation/vehicleCrew';
 import { CITY_AVENUE_MEDIAN_WIDTH_M, CITY_AVENUE_WIDTH, D32_EAST_CENTER_Z, D32_EAST_LINK_ID, D32_EAST_ROAD_END_X, D32_EAST_WIDTH_M, D32_PED_CROSSING_ID, D32_PED_CROSSING_X, CITY_MEDIAN_END_CLEARANCE_M, sidewalkWidthOf, urbanRoadProfile } from './roadSpec';
 import { isLttSurveyTailAsphalt, LTT_SEAM_LANE_WIDTH, LTT_SEAM_NORTHBOUND_X, LTT_SEAM_SOUTHBOUND_X, LTT_SOUTH_SEAM_APPROACH_ID, LTT_SOUTH_SEAM_IN, LTT_SOUTH_SEAM_OUT } from "./cityLttSouthSeam";
+import { canFinishLttAtPerimeter } from "./cityLttPerimeterLink";
 import { buildUrbanStreetPlan } from "./cityUrbanNetwork";
 import { buildApproachZebra, canUseCardinalSignalPhases, intersectRoadCenterlines, junctionKind, planJunctionApproach, roadHeadingSin, roadSegmentGapFromRect } from "./cityJunctionLayout";
 import { REAL_WORLD_BUILD_MARGIN_M, REAL_WORLD_MARGIN_M, REAL_WORLD_RECTS, inRealWorld } from './realWorldFootprint';
@@ -165,12 +167,15 @@ function makeBus06Approach(city: City, graph: SaigonRoadGraph, near: { x: number
   const options = safeIntervals
     .map(([lo, hi]) => {
       const routeZ = terminus.z;
-      if (routeZ < lo) return { start: lo + 0.5, end: hi - 0.5, distance: lo - routeZ };
+      // Keep the old half-metre trim at blocked/free termini, but never shave it
+      // off the surveyed T: the graph would no longer intersect the perimeter.
+      const endHigh=canFinishLttAtPerimeter(city,street,hi)?hi:hi-.5;
+      if (routeZ < lo) return { start: lo + 0.5, end: endHigh, distance: lo - routeZ };
       if (routeZ > hi) return { start: hi - 0.5, end: lo + 0.5, distance: routeZ - hi };
       // If the terminus itself lies in a safe interval, continue toward its farther end.
       return routeZ - lo >= hi - routeZ
         ? { start: routeZ, end: lo + 0.5, distance: 0 }
-        : { start: routeZ, end: hi - 0.5, distance: 0 };
+        : { start: routeZ, end: endHigh, distance: 0 };
     })
     .filter((p) => Math.abs(p.end - p.start) >= Math.max(90, MIN_CITY_EDGE_M * 2))
     .sort((u, v) => u.distance - v.distance);
@@ -263,7 +268,7 @@ export function extendTrafficGraph(
     .filter((c) => {
       // This named connector starts at the true asphalt boundary (x=128), not the
       // coarse walkable boundary (x=132). The next filter still checks rendered lanes.
-      if (c.st.id === D32_EAST_LINK_ID && options.hasAsphalt) return true;
+      if ((c.st.id === D32_EAST_LINK_ID || c.st.id===LTT_SOUTH_LINK) && options.hasAsphalt) return true;
       const [ax, az] = c.st.points[0];
       const [bx, bz] = c.st.points[1];
       if (inRealWorld(ax, az, 6) || inRealWorld(bx, bz, 6) || inRealWorld((ax + bx) / 2, (az + bz) / 2, 6)) return false;
@@ -281,7 +286,9 @@ export function extendTrafficGraph(
         const x = c.ax + (c.bx - c.ax) * t;
         const z = c.az + (c.bz - c.az) * t;
         for (const side of [-1, 1]) {
-          if (!options.hasAsphalt(x - c.tz * lateral * side, z + c.tx * lateral * side)) return false;
+          const px=x-c.tz*lateral*side, pz=z+c.tx*lateral*side;
+          const nativeWest=c.st.id===LTT_SOUTH_LINK && px>=-12.8001 && px<=0 && pz>=-312 && pz<=-300;
+          if (!nativeWest && !options.hasAsphalt(px,pz)) return false;
         }
       }
       return true;
@@ -403,7 +410,7 @@ export function extendTrafficGraph(
   for (const [i, candidate] of candidates.entries()) {
     const { ax, az, bx, bz, tx, tz, len, trim } = candidate;
     const startId = `CTYN_${i}_S`;
-    const endId = `CTYN_${i}_E`;
+    const endId = candidate.st.id===LTT_SOUTH_LINK ? "J_LTT_VH" : `CTYN_${i}_E`;
     const crossingNodes: RouteNode[] = crossings
       .filter((crossing) => crossing.roads.has(i))
       .map((crossing) => {
@@ -421,7 +428,7 @@ export function extendTrafficGraph(
     const includeEndTerminal = !lastCrossing || len - trim - lastCrossing.along >= lastCrossing.stopOffset + MIN_CITY_EDGE_M;
     const startTrim=includeStartTerminal ? terminalTrim(candidate,"start",firstCrossing
       ? firstCrossing.along-firstCrossing.stopOffset-MIN_CITY_EDGE_M : len-trim-MIN_CITY_EDGE_M) : trim;
-    const endTrim=includeEndTerminal ? terminalTrim(candidate,"end",lastCrossing
+    const endTrim=candidate.st.id===LTT_SOUTH_LINK ? 11 : includeEndTerminal ? terminalTrim(candidate,"end",lastCrossing
       ? len-lastCrossing.along-lastCrossing.stopOffset-MIN_CITY_EDGE_M : len-startTrim-MIN_CITY_EDGE_M) : trim;
     const startPortal: RouteNode = { id: startId, x: ax + tx * startTrim, z: az + tz * startTrim, along: startTrim, stopOffset: 0 };
     const endPortal: RouteNode = { id: endId, x: bx - tx * endTrim, z: bz - tz * endTrim, along: len - endTrim, stopOffset: 0 };
@@ -497,7 +504,7 @@ export function extendTrafficGraph(
     const nz = tx;
     const { routeNodes, startPortal, endPortal, includeStartTerminal, includeEndTerminal } = routePlans.get(i)!;
     const startId = `CTYN_${i}_S`;
-    const endId = `CTYN_${i}_E`;
+    const endId = candidate.st.id===LTT_SOUTH_LINK ? "J_LTT_VH" : `CTYN_${i}_E`;
 
     if (includeStartTerminal) {
       graph.addCityIntersection({
@@ -513,7 +520,7 @@ export function extendTrafficGraph(
       });
       nodes.set(startId, { signalized: false, name: st.name, terminal: true });
     }
-    if (includeEndTerminal) {
+    if (includeEndTerminal && st.id!==LTT_SOUTH_LINK) {
       graph.addCityIntersection({
         id: endId,
         name: `${st.name} (cuối phố)`,
@@ -596,6 +603,20 @@ export function extendTrafficGraph(
           weight: kind === "straight" ? 0.6 : kind === "right" ? 0.25 : 0.15,
           motoRtor: kind === "right",
         });
+      }
+    }
+  }
+
+  if(candidates.some(c=>c.st.id===LTT_SOUTH_LINK)){
+    const at=graph.intersections.get("J_LTT_VH")?.center;
+    if(at && at.x===LTT_WEST_JOIN.x && at.z===LTT_WEST_JOIN.z){
+      const incoming=edgeIds.map(id=>graph.edges.get(id)!).find(edge=>edge.toNode==="J_LTT_VH");
+      const outgoing=edgeIds.map(id=>graph.edges.get(id)!).find(edge=>edge.fromNode==="J_LTT_VH");
+      if(incoming&&outgoing) {
+        graph.addCityTurn("J_LTT_VH",incoming.id,"VH_EB","straight",{weight:.62});
+        graph.addCityTurn("J_LTT_VH",incoming.id,"LTT_N_SB","right",{weight:.38,handleScale:.62});
+        graph.addCityTurn("J_LTT_VH","VH_WB",outgoing.id,"straight",{weight:.48});
+        graph.addCityTurn("J_LTT_VH","LTT_N_NB",outgoing.id,"left",{weight:.48,handleScale:.62});
       }
     }
   }

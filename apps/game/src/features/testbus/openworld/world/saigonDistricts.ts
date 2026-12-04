@@ -1,3 +1,4 @@
+import { BEN_SONG_LANDING, BEN_SONG_WALK_FLANKS, inBenSongLanding } from "../../../citymap/cityBenSongConnector";
 import { createCityAmbientQueue } from "../../../citymap/cityAmbientQueue";
 import { atThdMouth, THD_LINK_Z, THD_LINK_HALF, THD_LINK_WALK, THD_FORECOURTS, THD_PLANT_BEDS, THD_FORECOURT_LIGHTS } from "./tranHungDaoLink";
 import { D32_PECHONIMEX_MOUTH, d32NorthSidewalkFixtureX, d32SidewalkSpans, onPechonimexMouth } from "./d32PechonimexMouth";
@@ -11,6 +12,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { CURB_HEIGHT, rect, type Solid } from "../simulation/boarding";
+import { LTT_EAST_LANDING, LTT_EAST_ZEBRAS } from "../simulation/lttMidblockCrossing";
 import { buildIntersectionSignals } from "./signalBuilder";
 import {
   asset,
@@ -97,6 +99,8 @@ export interface SaigonDistricts {
   isWalkableSidewalk: (x: number, z: number) => boolean;
   isWithinOpenWorld: (x: number, z: number) => boolean;
   setWindowPreviewMode: (enabled: boolean) => void;
+  setLttRiversideWestMouth?: (opened: boolean) => void;
+  setBenSongSouthMouth?: (opened: boolean) => void;
   startOptionalLife: () => void;
   setEnvironment: (
     nightFactor: number,
@@ -198,6 +202,7 @@ export interface SaigonDistrictsOptions {
   /** The Saigon expansion owns the asphalt beside Pechonimex. Standalone TestBus keeps its original pavement. */
   cityExpansion?: boolean;
   deferOptionalLife?: boolean;
+  junctionCrossingRamps?: boolean;
 }
 
 export function buildSaigonDistricts(
@@ -484,12 +489,13 @@ export function buildSaigonDistricts(
     solids.push(rect(x, z, 0.5 * scale, 0.5 * scale));
   };
 
-  const addCrosswalk = (parent: T.Group, cx: number, cz: number, horizontal: boolean) => {
-    for (let i = -4; i <= 4; i++) {
+  const addCrosswalk = (parent: T.Group, cx: number, cz: number, horizontal: boolean, spans=4) => {
+    const {stripeSpacing:spacing,stripeDepth:depth,stripeHalfWidth:half}=LTT_EAST_LANDING;
+    for (let i = -spans; i <= spans; i++) {
       if (horizontal) {
-        plane(parent, [cx, 0.009, cz + i * 1.05], [3.2, 0.48], whitePaint, 0, -Math.PI / 2);
+        plane(parent, [cx, 0.009, cz + i * spacing], [half*2, depth], whitePaint, 0, -Math.PI / 2);
       } else {
-        plane(parent, [cx + i * 1.05, 0.009, cz], [0.48, 3.2], whitePaint, 0, -Math.PI / 2);
+        plane(parent, [cx + i * spacing, 0.009, cz], [depth, half*2], whitePaint, 0, -Math.PI / 2);
       }
     }
   };
@@ -787,8 +793,10 @@ export function buildSaigonDistricts(
   root.add(chunkEastBlvd, chunkEastBlvdLod);
 
   // --- Boulevard 1: Đường 3/2 (Z ∈ [-82, -70], X ∈ [0, 128]) ---
-  plane(chunkEastBlvd, [64, 0.002, -76], [128, 12.0], roadMat, 0, -Math.PI / 2);
-  plane(chunkEastBlvdLod, [64, 0.002, -76], [128, 12.0], roadMat, 0, -Math.PI / 2);
+  const lttEast1=LTT_EAST_ZEBRAS[0];
+  for(const chunk of [chunkEastBlvd,chunkEastBlvdLod]){
+    plane(chunk,[lttEast1.endX/2,.002,lttEast1.z],[lttEast1.endX,LTT_EAST_LANDING.roadHalfWidth*2],roadMat,0,-Math.PI/2);
+  }
   // Split sidewalks cleanly around X=56 road (x ∈ [50, 62]) and Lý Thái Tổ sidewalk (x <= 6.8)!
   for (const sz of [-84.2, -67.8]) {
     for (const [x0, x1] of d32SidewalkSpans(sz < -76,options.cityExpansion===true)) {
@@ -819,7 +827,7 @@ export function buildSaigonDistricts(
       plane(chunkEastBlvd, [x, 0.007, -79.0], [2.6, 0.12], whitePaint, 0, -Math.PI / 2);
     }
   }
-  addCrosswalk(chunkEastBlvd, 5.6, -76, true);
+  addCrosswalk(chunkEastBlvd,LTT_EAST_LANDING.x,lttEast1.z,true,options.junctionCrossingRamps===false?4:5);
   addCrosswalk(chunkEastBlvd, 48.0, -76, true);
   addCrosswalk(chunkEastBlvd, 64.0, -76, true);
 
@@ -829,8 +837,10 @@ export function buildSaigonDistricts(
   plane(chunkEastBlvd, [9.6, 2.78, -68.26], [2.4, 0.44], textLabel("ĐƯỜNG 3/2 → BITEXCO Q.1", "#144d7a", "#f4f3e8", 512, 100, 34), Math.PI);
 
   // --- Boulevard 2: Đại Lộ Điện Biên Phủ (Z ∈ [-153, -141], X ∈ [0, 132]) ---
-  plane(chunkEastBlvd, [66, 0.002, -147], [132, 12.0], roadMat, 0, -Math.PI / 2);
-  plane(chunkEastBlvdLod, [66, 0.002, -147], [132, 12.0], roadMat, 0, -Math.PI / 2);
+  const lttEast2=LTT_EAST_ZEBRAS[1];
+  for(const chunk of [chunkEastBlvd,chunkEastBlvdLod]){
+    plane(chunk,[lttEast2.endX/2,.002,lttEast2.z],[lttEast2.endX,LTT_EAST_LANDING.roadHalfWidth*2],roadMat,0,-Math.PI/2);
+  }
   for (const sz of [-155.2, -138.8]) {
     for (const [x0, x1] of [
       [6.8, 50.0],
@@ -851,7 +861,7 @@ export function buildSaigonDistricts(
     plane(chunkEastBlvd, [cx, 0.007, -146.85], [len, 0.12], yellowPaint, 0, -Math.PI / 2);
     plane(chunkEastBlvd, [cx, 0.007, -147.15], [len, 0.12], yellowPaint, 0, -Math.PI / 2);
   }
-  addCrosswalk(chunkEastBlvd, 5.6, -147, true);
+  addCrosswalk(chunkEastBlvd,LTT_EAST_LANDING.x,lttEast2.z,true,options.junctionCrossingRamps===false?4:5);
   addCrosswalk(chunkEastBlvd, 48.0, -147, true);
   addCrosswalk(chunkEastBlvd, 64.0, -147, true);
 
@@ -1299,9 +1309,19 @@ export function buildSaigonDistricts(
 
   // Northern Riverside Avenue (X ∈ [-12.8, 0], Z ∈ [-312, -195])
   plane(chunkLandmark, [-6.4, 0.001, -253.5], [12.8, 117], roadMat, 0, -Math.PI / 2);
-  // West sidewalk runs full length [-312, -195]; East sidewalk stops cleanly at Park Entrance Road (-300)
-  box(chunkLandmark, [-15.4, CURB_HEIGHT * 0.5, -253.5], [5.2, CURB_HEIGHT, 117], concrete, false);
-  plane(chunkLandmark, [-15.4, CURB_HEIGHT + 0.004, -253.5], [5.2, 117], plazaMat, 0, -Math.PI / 2);
+  // Keep the original sidewalk on the standalone native map. The canonical expanded
+  // city may open just the 6m overlap at the existing western end of the T junction.
+  const lttWestMouthCover = new T.Group();
+  lttWestMouthCover.name = "ltt-riverside-west-optional-curb";
+  chunkLandmark.add(lttWestMouthCover);
+  const addWestRiversideSidewalk = (parent: T.Group, z0: number, z1: number) => {
+    const z = (z0 + z1) / 2, depth = z1 - z0;
+    box(parent, [-15.4, CURB_HEIGHT * 0.5, z], [5.2, CURB_HEIGHT, depth], concrete, false);
+    plane(parent, [-15.4, CURB_HEIGHT + 0.004, z], [5.2, depth], plazaMat, 0, -Math.PI / 2);
+  };
+  addWestRiversideSidewalk(lttWestMouthCover, -312, -300);
+  addWestRiversideSidewalk(chunkLandmark, -300, -195);
+  let lttWestMouthOpen = false;
   box(chunkLandmark, [2.6, CURB_HEIGHT * 0.5, -247.5], [5.2, CURB_HEIGHT, 105], concrete, false);
   plane(chunkLandmark, [2.6, CURB_HEIGHT + 0.004, -247.5], [5.2, 105], plazaMat, 0, -Math.PI / 2);
   plane(chunkLandmark, [-6.25, 0.007, -248.0], [0.12, 102], yellowPaint, 0, -Math.PI / 2);
@@ -1309,12 +1329,30 @@ export function buildSaigonDistricts(
 
   // East-West Vinhomes Park Entrance Boulevard (Z ∈ [-312, -300], X ∈ [0, 96])
   plane(chunkLandmark, [48, 0.002, -306], [96, 12.0], roadMat, 0, -Math.PI / 2);
-  plane(chunkLandmark, [48, 0.007, -305.85], [90, 0.12], yellowPaint, 0, -Math.PI / 2);
-  plane(chunkLandmark, [48, 0.007, -306.15], [90, 0.12], yellowPaint, 0, -Math.PI / 2);
+  const benSongMouthCover = new T.Group();
+  benSongMouthCover.name = "ben-song-closed-curb";
+  chunkLandmark.add(benSongMouthCover);
+  let benSongMouthOpen = false;
+  for(const z of [-305.85,-306.15]) {
+    // Keep both historical paint bands except in the new junction's turning box.
+    for(const [parent,x0,x1] of [[chunkLandmark,3,BEN_SONG_LANDING.x0-1.1],
+      [benSongMouthCover,BEN_SONG_LANDING.x0-1.1,BEN_SONG_LANDING.x1+1.1],
+      [chunkLandmark,BEN_SONG_LANDING.x1+1.1,93]] as const)
+      plane(parent,[(x0+x1)*.5,.007,z],[x1-x0,.12],yellowPaint,0,-Math.PI/2);
+  }
   addCrosswalk(chunkLandmark, 26, -306, false);
-  // South sidewalk along Park Entrance Road (Z ∈ [-300, -295.6], X ∈ [5.2, 96])
-  box(chunkLandmark, [50.6, CURB_HEIGHT * 0.5, -297.8], [90.8, CURB_HEIGHT, 4.4], concrete, false);
-  plane(chunkLandmark, [50.6, CURB_HEIGHT + 0.004, -297.8], [90.8, 4.4], plazaMat, 0, -Math.PI / 2);
+  for(const p of BEN_SONG_WALK_FLANKS) {
+    const x=(p.x0+p.x1)*.5,z=(p.z0+p.z1)*.5;
+    box(chunkLandmark,[x,CURB_HEIGHT*.5,z],[p.x1-p.x0,CURB_HEIGHT,p.z1-p.z0],concrete,false);
+    plane(chunkLandmark,[x,CURB_HEIGHT+.004,z],[p.x1-p.x0,p.z1-p.z0],plazaMat,0,-Math.PI/2);
+  }
+  {
+    const {x0,x1,z0,z1}=BEN_SONG_LANDING,x=(x0+x1)*.5,z=(z0+z1)*.5;
+    const landing=plane(chunkLandmark,[x,.002,z],[x1-x0,z1-z0],roadMat,0,-Math.PI/2);
+    landing.name="ben-song-at-grade-landing";
+    box(benSongMouthCover,[x,CURB_HEIGHT*.5,z],[x1-x0,CURB_HEIGHT,z1-z0],concrete,false);
+    plane(benSongMouthCover,[x,CURB_HEIGHT+.004,z],[x1-x0,z1-z0],plazaMat,0,-Math.PI/2);
+  }
   // North Park Promenade Sidewalk (Z ∈ [-316.4, -312], X ∈ [-18, 96])
   box(chunkLandmark, [39, CURB_HEIGHT * 0.5, -314.2], [114, CURB_HEIGHT, 4.4], concrete, false);
   plane(chunkLandmark, [39, CURB_HEIGHT + 0.004, -314.2], [114, 4.4], plazaMat, 0, -Math.PI / 2);
@@ -2407,7 +2445,9 @@ export function buildSaigonDistricts(
 
   // Batch static district meshes across all 6 chunks down to minimal GPU draw calls!
   for (const ch of [chunkNorthView, chunkEastBlvd, chunkEastBlvdLod, chunkBitexco, chunkLandmark, chunkHorizon, choLon.root]) {
-    mergeStaticMeshesByMaterial(ch);
+    // These curb covers can disappear after the expansion is ready; never bake their
+    // visible geometry into the permanent chunk batch.
+    mergeStaticMeshesByMaterial(ch,node=>node===lttWestMouthCover||node===benSongMouthCover);
     freezeStaticMatrices(ch);
   }
 
@@ -2487,6 +2527,14 @@ export function buildSaigonDistricts(
         chunkLandmark.visible = savedVis.lm;
       }
     },
+    setLttRiversideWestMouth(opened) {
+      lttWestMouthOpen = options.cityExpansion === true && opened;
+      lttWestMouthCover.visible = !lttWestMouthOpen;
+    },
+    setBenSongSouthMouth(opened) {
+      benSongMouthOpen=options.cityExpansion===true&&opened;
+      benSongMouthCover.visible=!benSongMouthOpen;
+    },
     isWalkableSidewalk(x: number, z: number) {
       if (x >= 4.8 && x <= 31.8 && z >= -19.2 && z <= -6.6) return true;
       if(options.cityExpansion && (onPechonimexMouth(x,z) || x>=46 && x<=50 && atThdMouth(z)))return false;
@@ -2502,9 +2550,9 @@ export function buildSaigonDistricts(
       // Bitexco Plaza
       if (x >= 66.0 && x <= 122.0 && z >= -212.6 && z <= -157.4) return true;
       // Northern Riverside sidewalks & Vinhomes Park Entrance sidewalks
-      if (z <= -195 && z >= -312 && x <= -12.8 && x >= -18.0) return true;
+      if (z <= -195 && z >= -312 && x <= -12.8 && x >= -18.0) return !lttWestMouthOpen || z >= -300;
       if (z <= -195 && z >= -300 && x >= 0 && x <= 5.2) return true;
-      if (x >= 5.2 && x <= 96 && z >= -300 && z <= -295.6) return true;
+      if (x >= 5.2 && x <= 96 && z >= -300 && z <= -295.6) return !benSongMouthOpen || !inBenSongLanding(x,z);
       if (x >= -18 && x <= 96 && z >= -316.4 && z <= -312) return true;
       // Vinhomes Central Park & Landmark 81 Plaza
       if (x >= -54 && x <= 106 && z >= -400 && z <= -316.4) return true;

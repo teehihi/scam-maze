@@ -1,3 +1,4 @@
+import { LTT_MIDBLOCK } from "../simulation/lttMidblockCrossing";
 import type {
   CrosswalkSpec,
   IntersectionSpec,
@@ -402,7 +403,7 @@ export class SaigonRoadGraph {
     this.addIntersection({
       id: "J_LTT_PED",
       name: "Vạch đi bộ Lý Thái Tổ (Z=-96)",
-      center: { x: -6.4, z: -96 },
+      center: { x: -6.4, z: LTT_MIDBLOCK.z },
       signalized: true,
       phaseOffset: 6.5,
       nsGreenSec: 22,
@@ -532,7 +533,7 @@ export class SaigonRoadGraph {
       toNode: "J_LTT_PED",
       axis: "ns",
       start: { x: -3.2, z: -84.8 },
-      end: { x: -3.2, z: -91.4 },
+      end: { x: -3.2, z: LTT_MIDBLOCK.z+LTT_MIDBLOCK.stopM },
       width: 5.8,
       carLaneOffsets: [-1.45, 0.45],
       motoLatRange: [-2.15, 1.95],
@@ -544,7 +545,7 @@ export class SaigonRoadGraph {
       fromNode: "J_LTT_PED",
       toNode: "J_LTT_32",
       axis: "ns",
-      start: { x: -9.6, z: -91.4 },
+      start: { x: -9.6, z: LTT_MIDBLOCK.z+LTT_MIDBLOCK.stopM },
       end: { x: -9.6, z: -84.8 },
       width: 5.8,
       carLaneOffsets: [-1.45, 0.45],
@@ -559,7 +560,7 @@ export class SaigonRoadGraph {
       fromNode: "J_LTT_PED",
       toNode: "J_LTT_DBP",
       axis: "ns",
-      start: { x: -3.2, z: -100.6 },
+      start: { x: -3.2, z: LTT_MIDBLOCK.z-LTT_MIDBLOCK.stopM },
       end: { x: -3.2, z: -138.2 },
       width: 5.8,
       carLaneOffsets: [-1.45, 0.45],
@@ -574,7 +575,7 @@ export class SaigonRoadGraph {
       toNode: "J_LTT_PED",
       axis: "ns",
       start: { x: -9.6, z: -138.2 },
-      end: { x: -9.6, z: -100.6 },
+      end: { x: -9.6, z: LTT_MIDBLOCK.z-LTT_MIDBLOCK.stopM },
       width: 5.8,
       carLaneOffsets: [-1.45, 0.45],
       motoLatRange: [-2.15, 1.95],
@@ -789,9 +790,9 @@ export class SaigonRoadGraph {
       intersectionId: "J_LTT_PED",
       pedAxis: "ew",
       parallelVehicleAxis: "ew",
-      a: { x: 0.4, z: -96 },
-      b: { x: -13.2, z: -96 },
-      halfWidth: 1.7,
+      a: { x: 0.4, z: LTT_MIDBLOCK.z },
+      b: { x: -13.2, z: LTT_MIDBLOCK.z },
+      halfWidth: LTT_MIDBLOCK.halfWidth,
     });
     this.addCrosswalk({
       id: "CW_LTT_DBP_NS",

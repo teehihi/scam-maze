@@ -1,3 +1,6 @@
+import { BEN_SONG_CONNECTOR_ID } from "./cityBenSongConnector";
+import { hasLttLandmarkBypass, LTT_SOUTH_LINK } from "./cityLttLandmarkBypass";
+import { isBuiThiXuanBank } from "./cityBuiThiXuan";
 import { PASTEUR_CORNER_WALK } from "./cityLttRearFrontage";
 import { THD_LINK_ID, THD_OLD_STREET_ID, THD_WEST_END_X } from "../testbus/openworld/world/tranHungDaoLink";
 import { LTT_SOUTH_FRONTAGE } from "../testbus/openworld/simulation/lttSouthFrontage";
@@ -142,10 +145,15 @@ export function buildCitySurface(
   // The generated avenue envelope is centered on x=0, but the surveyed
   // Lý Thái Tổ carriageway is entirely west of x=0 here. The eastern fringe
   // is raised pavement and existing shop lots, not a second vehicle road.
-  const lttNativeEastFringe = options.coreAttached && !options.authoredBounds
-    ? rectPoly({ x0: 7, x1: 14, z0: DISTRICT_START, z1: 48 }) : undefined;
+  const northBypass=hasLttLandmarkBypass(city);
+  const lttNativeEastFringe = (options.coreAttached||northBypass) && !options.authoredBounds
+    ? rectPoly({ x0: 7, x1: 14, z0: northBypass?-312:DISTRICT_START, z1: 48 }) : undefined;
   const lttAuthored = lttNativeEastFringe ? [...authored, lttNativeEastFringe] : authored;
+  const riversideWestAuthored = options.authoredBounds ? authored
+    : [...REAL_WORLD_RECTS.map(r=>(r.id==="ly-thai-to" || r.id==="riverside")
+      ? {...r,x0:-12.8}:r),AUTHORED_ROAD_TAIL].map(rectPoly);
   const authoredFor = (s: Segment) => s.street.id === THD_LINK_ID ? []
+    : s.street.id===LTT_SOUTH_LINK ? riversideWestAuthored
     : s.street.id === D32_EAST_LINK_ID ? d32Authored : s.street.id === "st-x-0" ? lttAuthored : authored;
   const blockers = (options.protectedSolids ?? []).map(rectPoly);
   const water = city.water.map(rectPoly);
@@ -207,14 +215,14 @@ export function buildCitySurface(
       segments.push(s);
       const road = strip(s, -half, half);
       reserve(road);
-      cover(road, "asphalt", blockersFor(s));
+      if(!street.pedestrianOnly)cover(road, "asphalt", blockersFor(s));
       // Connect the outside shoulders at a bend using their actual endpoints.
       if (previous) {
         for (const side of [-1, 1]) {
           const bend = ccw([a, at(previous, previous.length, half * side), at(s, 0, half * side)]);
           if (valid(bend)) {
             reserve(bend);
-            cover(bend, "asphalt", blockersFor(s));
+            if(!street.pedestrianOnly)cover(bend, "asphalt", blockersFor(s));
           }
         }
       }
@@ -224,9 +232,11 @@ export function buildCitySurface(
   // At a two-leg bend the pair of centerline strips can omit the outside shoulder.
   // Close that wedge with the same non-overlap compositor, not an overlay mesh.
   // Authored junctions keep their existing surfaces.
+  const footwayIds=new Set(city.streets.filter(s=>s.pedestrianOnly).map(s=>s.id));
   for(const junction of city.urbanRoadPlan?.junctions??[]){
-    if(junction.kind!=="bend"||junction.arms.length!==2)continue;
-    const [x,z]=junction.at,[a,b]=junction.arms;
+    const motorArms=junction.arms.filter(a=>!footwayIds.has(a.streetId));
+    if(motorArms.length!==2)continue;
+    const [x,z]=junction.at,[a,b]=motorArms;
     if(a.x*b.x+a.z*b.z<-.92||authored.some(p=>contains(p,[x,z])))continue;
     const r=junction.radius;
     const shoulder:Polygon=Array.from({length:12},(_,i)=>{
@@ -237,12 +247,32 @@ export function buildCitySurface(
   }
   // Reserve the driveway mouth from the sidewalk/kerb pass, not the public asphalt.
   const driveApron = city.apartmentClearance && rectPoly(residenceGateApron(city.apartmentClearance.parcel));
-  for (const s of segments) {
+  for (const [index,s] of segments.entries()) {
     const half = s.street.widthM / 2;
     const walk = sidewalkWidthOf(s.street);
     const cuts = driveApron ? [...blockersFor(s), driveApron] : blockersFor(s);
+    if(s.street.pedestrianOnly){
+      // All drivable strips are already placed; never tile over a lane at the landing.
+      cover(strip(s,-half,half),"sidewalk",cuts);
+      const prev=segments[index-1];
+      if(prev?.street===s.street)for(const edge of [-1,1]){
+        const bend=ccw([s.a,at(prev,prev.length,half*edge),at(s,0,half*edge)]);
+        if(valid(bend))cover(bend,"sidewalk",cuts);
+      }
+      continue;
+    }
     cover(strip(s, -half - walk, -half), "sidewalk", cuts);
     cover(strip(s, half, half + walk), "sidewalk", cuts);
+    const before=segments[index-1];
+    if((isBuiThiXuanBank(s.street)||s.street.id===BEN_SONG_CONNECTOR_ID)&&before?.street===s.street){
+      for(const side of [-1,1]){
+        const p=ccw([
+          at(before,before.length,side*half),at(before,before.length,side*(half+walk)),
+          at(s,0,side*(half+walk)),at(s,0,side*half),
+        ]);
+        if(valid(p)){reserve(p);cover(p,"sidewalk",cuts);}
+      }
+    }
     // Cap deliberate ends using the same compositing owner as the two side strips.
     for(const end of ["start","end"] as const){
       const tail=end==="end";
@@ -321,7 +351,7 @@ export function buildCitySurface(
             samples += 1;
             const sample = { streetId: s.street.id, x: p[0], z: p[1] };
             if (blockers.some((r) => contains(r, p))) blocked.push(sample);
-            else if (!onSurface(p[0], p[1])) missing.push(sample);
+            else if (!onSurface(p[0], p[1]) && !(s.street.pedestrianOnly && onSurface(p[0],p[1],"sidewalk"))) missing.push(sample);
           }
         }
       }

@@ -1,25 +1,16 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyLocale, i18n } from "../i18n";
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from "./settingsStorage";
 
 // App-level language tests (task 5.7; Requirements 2.3-2.5, 2.8, 2.9, 4.1-4.4, 4.6, 14.2-14.5,
-// 14.8, 14.10). The 3D canvas and the heavy routes are stubs, as in `App.chapter.test.tsx`; the
+// 14.8, 14.10). Heavy routes are stubs, as in `App.chapter.test.tsx`; the
 // menu, the Settings modal and the i18n module are real. `main.tsx` is not rendered here, so a
 // reload is simulated by resetting the locale to English, unmounting and rendering App again:
 // App reads the stored settings and applies the locale in a layout effect.
 
-const harness = vi.hoisted(() => ({ canvasMounts: 0, audioContexts: 0 }));
+const harness = vi.hoisted(() => ({ audioContexts: 0 }));
 
-vi.mock("../game/core/GameCanvas", () => ({
-  GameCanvas: () => {
-    useEffect(() => {
-      harness.canvasMounts += 1;
-    }, []);
-    return <div data-testid="menu-canvas" />;
-  },
-}));
 vi.mock("../features/loading/MenuStartupLoading", () => ({ MenuStartupLoading: () => null }));
 vi.mock("../features/loading/ChapterLoadingFlow", () => ({ ChapterLoadingFlow: () => null }));
 vi.mock("../features/testmove", () => ({ TestMovePage: () => null }));
@@ -105,7 +96,6 @@ function reload(unmount: () => void) {
 beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState(null, "", "/");
-  harness.canvasMounts = 0;
   harness.audioContexts = 0;
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -224,17 +214,15 @@ describe("App language", () => {
 
   it("does not remount the scene, reset the audio or leave the current screen on a language change", () => {
     render(<App />);
-    expect(harness.canvasMounts).toBe(1);
     expect(harness.audioContexts).toBe(1);
-    const canvas = screen.getByTestId("menu-canvas");
+    const backdrop = screen.getByTestId("menu-backdrop");
     const dialog = openSettings("SETTINGS");
 
     fireEvent.click(within(dialog).getByRole("radio", { name: "Tiếng Việt" }));
     fireEvent.click(within(dialog).getByRole("radio", { name: "English" }));
 
-    expect(harness.canvasMounts).toBe(1);
     expect(harness.audioContexts).toBe(1);
-    expect(screen.getByTestId("menu-canvas")).toBe(canvas);
+    expect(screen.getByTestId("menu-backdrop")).toBe(backdrop);
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(screen.getByRole("navigation", { name: "Game Main Menu", hidden: true })).toBeTruthy();
   });

@@ -1,3 +1,4 @@
+import { planThiNgheBridgeMedian } from "./cityThiNgheBridge";
 import { hasMetroConstructionVisual } from "./cityMetroConstructionPlan";
 import { makeTransitionClearance } from "./cityTransitionClearance";
 import { distantFacadeFor, type DistantFacade } from "./cityDistantFacades";
@@ -832,6 +833,22 @@ export const buildCityMesh = (city: City, opts: BuildCityMeshOptions = {}): City
   // cầu: mặt bê tông đi được bên trên nước
   for (const d of city.decks) {
     flatBox({ x: (d.x0 + d.x1) / 2, y: 0.1, z: (d.z0 + d.z1) / 2, sx: d.x1 - d.x0, sy: 0.2, sz: d.z1 - d.z0, color: "#6c6a63" });
+  }
+
+  // Continuous low island over the full deck; ends before the street junctions. Use the existing
+  // kerb batch and player collider list; no additional material or asset request.
+  const bridgeDivider=planThiNgheBridgeMedian(city);
+  if(bridgeDivider && parts+7 <= maxParts){
+    const {x0,x1,z0,z1}=bridgeDivider;
+    const x=(x0+x1)/2, width=x1-x0, length=z1-z0;
+    if(push(kerbs,{x,y:.115,z:(z0+z1)/2,sx:width,sy:.228,sz:length,color:"#b6b1a4"})){
+      for(let i=0;i<6;i++){
+        const cap=i===0 || i===5;
+        push(kerbs,{x,y:.23,z:z0+(i+.5)*length/6,sx:width-.11,sy:.026,
+          sz:length/6-.038,color:cap?"#a05244":"#c6c2b5"});
+      }
+      medianSolids.push(bridgeDivider);
+    }
   }
 
   // --- toà nhà --------------------------------------------------------------------------------

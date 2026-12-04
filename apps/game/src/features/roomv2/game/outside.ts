@@ -117,6 +117,8 @@ export interface RoomOptions {
   standby?: boolean;
   /** Direct Chapter 1 entry admits the player only after room assets and a real frame are ready. */
   prepareEntry?: boolean;
+  /** Restore under the chapter curtain; the first required draw uses the street pose. */
+  outdoorRestore?: boolean;
   /** The player chose the room's door; the neighborhood starts its white-out. */
   onExitStart?: () => void;
   /** The white-out is done (about 0.6 s later): switch back to the neighborhood. */

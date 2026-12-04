@@ -23,7 +23,7 @@ import { chapterTransit } from "./chapterTransit";
  * land on the same frame in which the intro or an overlay closes. It is cancelled when the room
  * stops being free, and 0 disables it.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhoneIncoming, PhoneMissed, Radio, Save, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { GameSettings } from "@scammaze/shared-types";
@@ -97,6 +97,7 @@ import type { NarrationLine } from "../intro/useIntroNarration";
 import { EMPTY_OVERLAYS, isOpen, pop, push, top, type Overlay, type OverlayKind, type OverlayStack } from "../overlays";
 import { PhoneOverlay } from "../phone/PhoneOverlay";
 import { CINE } from "../theme";
+import { TouchChapterControls } from "./mobile/TouchChapterControls";
 import { MovementHints } from "../hud/MovementHints";
 import { deriveUiMode } from "./uiMode";
 import { useChapterState } from "../useChapterState";
@@ -178,7 +179,23 @@ export interface RoomLayerApi {
   introOpen: boolean;
 }
 
+interface ChapterTouchBindings {
+  visible: boolean;
+  seated: boolean;
+  inspecting: { actions: ReadonlyArray<{ key: string; label: string }> } | null;
+  prompt: string | null;
+  canConfirmRide: boolean;
+  onMove: (forward: number, strafe: number) => void;
+  onLook: (dx: number, dy: number) => void;
+  onInteract: () => void;
+  onConfirm: () => void;
+  onBack: () => void;
+  onInspect: (key: "F" | "R") => void;
+  setBlocked: (blocked: boolean) => void;
+}
+
 export interface RoomChapterLayerProps {
+  touchControls?: ChapterTouchBindings;
   session: ChapterSession;
   settings: GameSettings;
   /** The bridge that was passed to the engine as `RoomOptions.story`. */
@@ -392,6 +409,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
   modelAllowed: modelAllowedProp,
   phoneScreenSink,
   clockPaused = false,
+  touchControls,
   timeline: providedTimeline,
   onOpenSettings,
   outsideDoor = false,
@@ -1749,6 +1767,20 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     [bridge],
   );
 
+  const hasTouch = Boolean(touchControls);
+  const touchVisible = Boolean(touchControls?.visible && musicReady && !introOpen && !hideHud && !clockPaused &&
+    !blocking && overlays.length === 0 && !mapToggle[0] && radio.selection === null);
+  const setTouchBlocked = touchControls?.setBlocked;
+  useLayoutEffect(() => {
+    setTouchBlocked?.(!touchVisible);
+    return () => setTouchBlocked?.(true);
+  }, [setTouchBlocked, touchVisible]);
+  const toggleTouchMap = useCallback(() => {
+    if (outdoors && canUseStreetOverlay) mapToggle[1]((value) => !value);
+  }, [canUseStreetOverlay, mapToggle, outdoors]);
+  const confirmInspect = touchControls?.inspecting?.actions.find(action => action.key === "F");
+  const secondaryInspect = touchControls?.inspecting?.actions.find(action => action.key === "R");
+  const canTouchReturn = Boolean(touchControls?.inspecting || touchControls?.seated);
   const chipRailCalm = !callFocused && phoneUnread === 0 && overlays.length === 0;
   useEffect(() => {
     if (engineReady) bridge.commands?.setFridgeMealAvailable?.(!mealTaken);
@@ -1758,6 +1790,31 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
     <ScreenQuadContext.Provider value={screenSource}>
     <ComfortProvider settings={settings}>
       <div data-testid="room-chapter-layer" data-ui-mode={uiMode} data-room-device-active={laptopOpen || phoneUp || callFocused ? "" : undefined} className="contents">
+        {touchControls && (
+          <TouchChapterControls
+            vi={locale === "vi"}
+            controlsVisible={touchVisible}
+            moveEnabled={!canTouchReturn}
+            onMove={touchControls.onMove}
+            onLook={touchControls.onLook}
+            onInteract={touchControls.onInteract}
+            onPause={onOpenSettings ?? (() => {})}
+            onMap={toggleTouchMap}
+            onMissions={toggleTasks}
+            onPhone={togglePhone}
+            showPhone={phoneCarried && !canTouchReturn}
+            showMissions={taskMode && !canTouchReturn}
+            showMap={outdoors && canUseStreetOverlay}
+            showInteract={Boolean(touchControls.prompt && !canTouchReturn && !/^\[F\]/.test(touchControls.prompt))}
+            interactionLabel={touchControls.prompt?.replace(/^\[[^\]]+\]\s*/, "")}
+            onConfirm={confirmInspect ? () => touchControls.onInspect("F") : touchControls.canConfirmRide ? touchControls.onConfirm : undefined}
+            confirmLabel={confirmInspect?.label ?? (locale === "vi" ? "Tiếp tục chuyến xe" : "Continue bus ride")}
+            onSecondary={secondaryInspect ? () => touchControls.onInspect("R") : undefined}
+            secondaryLabel={secondaryInspect?.label}
+            onBack={canTouchReturn ? touchControls.onBack : undefined}
+            backLabel={touchControls.seated ? (locale === "vi" ? "Đứng dậy" : "Stand up") : undefined}
+          />
+        )}
         {/* Diegetic peripheral fatigue atmosphere (subtle ocular warmth/vignette when tired or exhausted) */}
         {!introOpen && !settings.reducedStress && (currentFatigue === "tired" || currentFatigue === "exhausted") && (
           <div
@@ -1796,14 +1853,14 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
           <div
             className="absolute right-[clamp(1rem,3vw,2.5rem)] top-4 z-10"
             style={{
-              ...hudScaleStyle(hudScale, "top right"),
+              ...hudScaleStyle(hasTouch ? Math.min(hudScale, 0.78) : hudScale, "top right"),
               ...(hudWithDesk ? { zIndex: 44 } : {}),
               opacity: trackerHidden ? 0 : 1,
               visibility: trackerHidden ? "hidden" : "visible",
               transition: `opacity ${CINE.motion.baseMs}ms ${CINE.motion.ease}, visibility ${CINE.motion.baseMs}ms`,
             }}
           >
-            <ChapterTopBar cash={resources.cash} onOpenSettings={hudVisible ? onOpenSettings : undefined} onHoverSound={onHoverSound} />
+            <ChapterTopBar cash={resources.cash} onOpenSettings={hudVisible && !touchVisible ? onOpenSettings : undefined} onHoverSound={onHoverSound} />
           </div>
         )}
         {hudVisible && (
@@ -1826,8 +1883,8 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                 resources={resources}
                 fatigueLevel={currentFatigue}
                 outsideRadar={radarWithRoute}
-                compact={hudWithDesk}
-                mapCorner={<ChapterTaskButton unseen={tasksUnseen || pendingEvents.length > 0} onOpen={toggleTasks} onHoverSound={onHoverSound} />}
+                compact={hudWithDesk || hasTouch}
+                mapCorner={!hasTouch ? <ChapterTaskButton unseen={tasksUnseen || pendingEvents.length > 0} onOpen={toggleTasks} onHoverSound={onHoverSound} /> : undefined}
               />
               {/* Keep the story tracker mounted so returning from a side challenge does not mark it as new. */}
               <div hidden={showDogTask || showRoomCare} className={showDogTask || showRoomCare ? undefined : "contents"}>
@@ -1882,7 +1939,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               className={`absolute bottom-4 right-[clamp(1rem,3vw,2.5rem)] z-10 flex flex-col-reverse items-end gap-2 transition-opacity duration-300 ${
                 chipRailCalm ? "opacity-65 hover:opacity-100 focus-within:opacity-100" : "opacity-100"
               }`}
-              style={{ ...hudScaleStyle(hudScale, "bottom right"), ...(callFocused || hudWithDesk ? { zIndex: 45 } : {}) }}
+              style={{ ...hudScaleStyle(hudScale, "bottom right"), ...(touchVisible ? { bottom: "calc(max(14px, env(safe-area-inset-bottom, 0px) + 12px) + 164px)" } : {}), ...(callFocused || hudWithDesk ? { zIndex: 45 } : {}) }}
               data-testid="hud-chip-row"
               onMouseDown={stopMouseDown}
             >
@@ -1896,7 +1953,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                     {text("radio.title")}
                   </button>
                 )}
-                {phoneCarried && (
+                {phoneCarried && (!hasTouch || laptopOpen || phoneUp) && (
                   <button
                     type="button"
                     className={HUD_CHIP_CLASS}
@@ -1926,7 +1983,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
                   </button>
                 )}
               </div>
-              {mouseHintPhase !== "hidden" && (
+              {!hasTouch && mouseHintPhase !== "hidden" && (
                 <p
                   className={`pointer-events-none px-2 py-0.5 font-menu text-xs font-medium tracking-[0.06em] text-zinc-300/85 ${SHADOW}`}
                   style={{
@@ -1942,7 +1999,7 @@ const RoomChapterLayerView: React.FC<RoomChapterLayerProps> = ({
               )}
             </div>
 
-            <MovementHints active={uiMode === "exploration" && overlays.length === 0 && !introOpen} />
+            {!hasTouch && <MovementHints active={uiMode === "exploration" && overlays.length === 0 && !introOpen} />}
           </>
         )}
 

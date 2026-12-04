@@ -21,6 +21,24 @@ describe("room entry render work", () => {
     expect(frame).toHaveBeenCalledOnce();
   });
 
+  it.each([false, true])("warms arms but draws the hidden room only for indoor entry (street=%s)", async (outdoorRestore) => {
+    const compile = vi.fn();
+    const warmDraw = vi.fn();
+    const arms = vi.fn();
+    const fake = {
+      opts: { prepareEntry: true, outdoorRestore },
+      arms: { ready: Promise.resolve() },
+      updateCamera: vi.fn(), updateArms: arms,
+      ui: { fade: 1 }, finalPass: { uniforms: { uFade: { value: 0 } } },
+      renderer: { compile }, renderWarmFrame: warmDraw,
+    };
+    const callEntry = Engine.prototype as unknown as { prepareEntryFrame(): Promise<void> };
+    await callEntry.prepareEntryFrame.call(fake);
+    expect(arms).toHaveBeenCalledOnce();
+    expect(compile).toHaveBeenCalledTimes(outdoorRestore ? 0 : 1);
+    expect(warmDraw).toHaveBeenCalledTimes(outdoorRestore ? 0 : 1);
+  });
+
   it("does no hidden render or simulation while awaiting street terrain, then immediately resumes", () => {
     const request = vi.fn(() => 1);
     vi.stubGlobal("requestAnimationFrame", request);
