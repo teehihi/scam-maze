@@ -18,7 +18,7 @@ it found the StrictMode double-step bug, which got a jsdom regression test.
   `expect(page, probe)`.
 - `apps/game/qa/run.ts`: launches Chrome (channel `chrome`, falls back to bundled Chromium) with
   `--use-angle=swiftshader --enable-unsafe-swiftshader` for headless WebGL, isolated context,
-  viewport 1366x768, locale from the flow; writes `.kiro/qa-output/<timestamp>/`.
+  viewport 1366x768, locale from the flow; writes `artifacts/kiro-qa/<timestamp>/`.
 - Dependency: `@playwright/test` or `playwright` pinned to the version used by `@playwright/mcp`
   (decide in task 1; justify in the PR; root devDependency).
 - Package script: `pnpm --filter @scammaze/game qa -- --base-url http://localhost:5174 [--flow name]`.

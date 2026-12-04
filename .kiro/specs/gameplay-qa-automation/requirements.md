@@ -35,7 +35,7 @@ MCP) and developers (through a script) can run against the dev server the owner 
 
 ### Requirement 3: Evidence and reporting
 
-3.1 WHEN a flow runs THE Runner SHALL save a screenshot per step and the console log under `.kiro/qa-output/<run>/`.
+3.1 WHEN a flow runs THE Runner SHALL save a screenshot per step and the console log under `artifacts/kiro-qa/<run>/`.
 3.2 WHEN any console error, page error or failed request occurs THE flow SHALL fail and list them.
 3.3 THE Runner SHALL print a pass/fail table and exit non-zero on failure.
 

@@ -15,7 +15,7 @@ apps/game/assets-src/vehicles/*-gltf/
 # Local-only source: the Sketchfab Standard license does not allow redistributing the model file (see SOURCE.md)
 apps/game/assets-src/vehicles/parked/honda-cg-125.glb
 # Playwright MCP output (screenshots, console logs, page snapshots from QA runs)
-.kiro/qa-output/
+/artifacts/kiro-qa/
 
 # Long Q9 build script: transpiled author rig code (generated)
 apps/game/scripts/longq9/.build/

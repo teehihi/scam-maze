@@ -23,6 +23,6 @@ the probe and the Chapter 1 outcome flows. Never start or stop the owner's dev s
   - [ ] 3.2 `risky` flow; Vietnamese variant of the menu flow
   - _Requirements: 1.2, 1.3, 1.4_
 - [ ] 4. CI
-  - [ ] 4.1 Add a CI job: build, `vite preview`, run flows headless with software WebGL; upload `.kiro/qa-output` as an artifact
+  - [ ] 4.1 Add a CI job: build, `vite preview`, run flows headless with software WebGL; upload `artifacts/kiro-qa` as an artifact
   - _Requirements: 4.2, 4.3_
 - [ ] 5. Checkpoint: run every flow twice (**Property Q2**), review flakiness with the owner.
