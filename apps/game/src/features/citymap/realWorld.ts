@@ -293,8 +293,9 @@ export async function buildRealWorld(opts: RealWorldOptions = {}): Promise<RealW
   if (extension.edgeIds.length && cityTrafficOn) {
     // Fleet-wide movement remains cheap in TrafficManager; detailed rigs use the shared distance LOD.
     void spawnCityVehicles(traffic, extension, root, {
-      perEdge: 2,
-      maxVehicles: software ? 160 : 260,
+      compatibility: software,
+      cooperative: true,
+      player: () => player,
       isCancelled: () => disposed,
     })
       .then((res) => {

@@ -196,9 +196,12 @@ export function findSeat(host: T.Object3D, vehicle: T.Object3D, kind: CrewKind):
   };
 
   if (kind === "car") {
-    const front = [named(/^wheel_FL/i), named(/^wheel_FR/i)].filter((x): x is T.Object3D => !!x);
-    const rear = [named(/^wheel_RL/i), named(/^wheel_RR/i)].filter((x): x is T.Object3D => !!x);
-    const steer = named(/^steering_wheel/i);
+    // GLB exporters can reuse the rear draw mesh under a front axle. Its name
+    // still starts with wheel_R*, so prefer the exact mechanical pivot names.
+    const pivot = (name: string) => named(new RegExp(`^${name}$`, "i")) ?? named(new RegExp(`^${name}`, "i"));
+    const front = [pivot("wheel_FL"), pivot("wheel_FR")].filter((x): x is T.Object3D => !!x);
+    const rear = [pivot("wheel_RL"), pivot("wheel_RR")].filter((x): x is T.Object3D => !!x);
+    const steer = pivot("steering_wheel");
     if (!front.length || !rear.length || !steer) return null;
     const avgPos = (list: T.Object3D[]) =>
       list
@@ -206,6 +209,7 @@ export function findSeat(host: T.Object3D, vehicle: T.Object3D, kind: CrewKind):
         .multiplyScalar(1 / list.length);
     const forward = avgPos(front).sub(avgPos(rear));
     forward.y = 0;
+    if (forward.lengthSq() < 1e-8) return null;
     forward.normalize();
     const right = new T.Vector3().crossVectors(forward, UP).normalize();
 

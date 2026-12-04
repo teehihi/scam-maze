@@ -556,7 +556,6 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     if (cityEnabled && options.vehicles !== false) mountAmbient(() => {
       riderHelmets = mountCityRiderHelmets(engine.traffic.vehicles);
       void spawnCityVehicles(engine.traffic, extension, root, {
-        perEdge: 2,
         compatibility:software,
         cooperative:true,
         player:() => ({x:engine.feet.x,z:engine.feet.z}),

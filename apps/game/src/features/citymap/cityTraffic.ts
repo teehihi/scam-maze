@@ -1,5 +1,5 @@
 import { browserFrameWork } from "../../game/world/streaming/frameWorkQueue";
-import { CITY_TRAFFIC_BUDGET, cityPriorityCandidates, cityTrafficSlot, spawnSpotClear, trafficCityCategory, type CityTrafficCategory } from "./cityTrafficSupply";
+import { CITY_PICKUP_SIZE, CITY_TRAFFIC_BUDGET, cityPriorityCandidates, cityTrafficSlot, spawnSpotClear, trafficCityCategory, type CityTrafficCategory } from "./cityTrafficSupply";
 import { addHeadlightBeam, attachDynamicLamps, markLampParts } from "../testbus/openworld/simulation/vehicleLights";
 import { mountAtlasVehicleLamps } from "./cityVehicleAtlasLamps";
 /**
@@ -844,6 +844,7 @@ const CAR_MODELS = [
   '/assets/testbus/ow/models/vehicles/taxi_corolla.glb',
   '/assets/testbus/ow/models/vehicles/savanna.glb',
   '/assets/testbus/ow/models/vehicles/mula_van.glb',
+  '/assets/saigon/traffic/pickup-crew-cab.glb',
 ];
 
 type LoadedCityVehicle = {
@@ -851,6 +852,7 @@ type LoadedCityVehicle = {
   url: string;
   chassis: THREE.Group;
   driver: THREE.Group;
+  pickup: boolean;
 };
 
 /** Rotate a model's measured front axle onto the graph's +Z vehicle-forward axis. */
@@ -861,12 +863,17 @@ export function cityVehicleYawCorrection(
   model.updateWorldMatrix(true, true);
   const front: THREE.Vector3[] = [];
   const rear: THREE.Vector3[] = [];
-  model.traverse((node) => {
-    const name = node.name.toLowerCase();
-    if (!/(wheel|tire|tyre|banh)/.test(name)) return;
-    if (/(front|_fl|_fr)/.test(name)) front.push(node.getWorldPosition(new THREE.Vector3()));
-    else if (/(rear|_rl|_rr)/.test(name)) rear.push(node.getWorldPosition(new THREE.Vector3()));
-  });
+  const pivots = ["wheel_FL","wheel_FR","wheel_RL","wheel_RR"].map(name=>model.getObjectByName(name));
+  if (pivots.every(node=>node!==undefined)) {
+    pivots.forEach((node,i)=>(i<2 ? front : rear).push(node!.getWorldPosition(new THREE.Vector3())));
+  } else {
+    model.traverse((node) => {
+      const name = node.name.toLowerCase();
+      if (!/(wheel|tire|tyre|banh)/.test(name)) return;
+      if (/(front|_fl|_fr)/.test(name)) front.push(node.getWorldPosition(new THREE.Vector3()));
+      else if (/(rear|_rl|_rr)/.test(name)) rear.push(node.getWorldPosition(new THREE.Vector3()));
+    });
+  }
 
   const mean = (points: THREE.Vector3[]) => points.reduce((sum, point) => sum.add(point), new THREE.Vector3()).multiplyScalar(1 / points.length);
   let forward = front.length && rear.length ? mean(front).sub(mean(rear)) : new THREE.Vector3();
@@ -954,7 +961,7 @@ export async function spawnCityVehicles(
     player?:()=>{x:number;z:number}; isCancelled?: () => boolean } = {},
 ): Promise<{ spawned: number; motorcycles: number; cars: number; priority: Record<string,number> }> {
   const profile=CITY_TRAFFIC_BUDGET[options.compatibility?"compatibility":"standard"];
-  const perEdge = Math.max(1, Math.floor(options.perEdge ?? 2));
+  const perEdge = Math.max(1, Math.floor(options.perEdge ?? profile.candidatesPerEdge));
   const target = Math.max(0, Math.floor(options.maxVehicles ?? profile.total));
   const result={spawned:0,motorcycles:0,cars:0,priority:{} as Record<string,number>};
   if (options.isCancelled?.() || !extension.edgeIds.length || target === 0) return result;
@@ -968,11 +975,12 @@ export async function spawnCityVehicles(
         if (cancelled()) return null;
         const category = /mula_van/i.test(url) ? "van" : "car";
         const chassis = prepareCityVehicleVisual(scene, category);
+        const pickup = url.endsWith("/pickup-crew-cab.glb");
         const seat = findSeat(chassis, chassis.children[0], "car");
         const crew = seat && await addCrew(chassis, seat, "car", i % 2, cancelled);
         if (!crew || cancelled()) return null;
         crew.root.removeFromParent();
-        return { category, url, chassis, driver:crew.root };
+        return { category, url, chassis, driver:crew.root, pickup };
       } catch (error) {
         if (!cancelled()) console.warn("[citymap] Could not prepare car with driver", url, error);
         return null;
@@ -1012,14 +1020,24 @@ export async function spawnCityVehicles(
   const trySpawn=(edge:Parameters<typeof cityTrafficSlot>[0],s:number,requestedCategory:CityTrafficCategory,district?:string):boolean=>{
     if((acceptedPerEdge.get(edge.id)??0)>=3)return false;
     const pool = requestedCategory === "moto" ? [] : byCategory[requestedCategory];
-    const selected = pool[categoryIndex[requestedCategory] % pool.length];
+    let selected = pool[categoryIndex[requestedCategory] % pool.length];
     const category = requestedCategory;
     const { spawned, motorcycles } = result;
     const template = category === "moto" ? cityScooters[motorcycles % cityScooters.length] : undefined;
     // Never create an invisible mover or substitute a primitive/unoccupied model.
     if (!template && !selected) return false;
-    const spot=cityTrafficSlot(edge,s,category,attempts++,district,keepClear);
-    if(!spot||!spawnSpotClear(spot,traffic.vehicles,hitsStatic,options.player?.()))return false;
+    const ordinal = attempts++;
+    const locate = (pickup?: boolean) => {
+      const spot = cityTrafficSlot(edge,s,category,ordinal,district,keepClear,pickup ? CITY_PICKUP_SIZE : undefined);
+      return spot && spawnSpotClear(spot,traffic.vehicles,hitsStatic,options.player?.()) ? spot : undefined;
+    };
+    let spot = locate(selected?.pickup);
+    if (!spot && selected?.pickup) {
+      // The longer pickup cannot use all sedan gaps. Use a sedan only after testing its own footprint.
+      const sedan = pool.find(model => !model.pickup);
+      if (sedan) { selected = sedan; spot = locate(false); }
+    }
+    if (!spot) return false;
     const {halfWidth,halfLength}=spot;
     categoryIndex[requestedCategory]++;
     const root = new THREE.Group();
@@ -1038,17 +1056,28 @@ export async function spawnCityVehicles(
     }
     if (!custom) {
       chassis.traverse((node) => {
-        if (wheels.length < 4 && /wheel|banh|tire/i.test(node.name)) wheels.push(node);
+        if (selected?.pickup) {
+          if (/^wheel_[FR][LR]$/i.test(node.name)) {
+            node.rotation.reorder("YXZ");
+            wheels.push(node);
+          }
+        } else if (wheels.length < 4 && /^wheel(?:_|$)/i.test(node.name) && !/mesh/i.test(node.name)) wheels.push(node);
       });
     }
     const lights = bindCityMovingVehicleLamps(chassis, halfWidth, halfLength, category);
     root.add(chassis);
     parent.add(root);
     const signs = wheels.length ? wheelSpinSigns(chassis, wheels, new THREE.Vector3(0, 0, 1)) : [];
+    if (selected?.pickup) {
+      for (let i=0;i<wheels.length;i++) {
+        // The two right rims have a mirrored local axle in the source.
+        if (/_([FR])R$/i.test(wheels[i].name)) signs[i] *= -1;
+      }
+    }
     const radius = custom
       ? (wheelRadius(wheels[0], 0.27) + wheelRadius(wheels[1], 0.27)) / 2
       : wheels[0] ? wheelRadius(wheels[0], category === 'moto' ? 0.27 : 0.33) : category === 'moto' ? 0.27 : 0.33;
-    const wheelBase = custom ? wheels[0].position.z - wheels[1].position.z : undefined;
+    const wheelBase = custom ? wheels[0].position.z - wheels[1].position.z : selected?.pickup ? 3.2 : undefined;
     const crewHead = category === "moto" ? chassis.getObjectByName("head") ?? chassis.getObjectByName("Head") ??
       chassis.getObjectByName("Head_1") : undefined;
 
@@ -1069,7 +1098,7 @@ export async function spawnCityVehicles(
           wheels: wheels.map((node, index) => ({
             node,
             sign: signs[index] ?? 1,
-            isFront: /front|dianteira/i.test(node.name) || (category !== 'moto' && index < 2),
+            isFront: /front|dianteira|_f[lr]$/i.test(node.name) || (category !== 'moto' && index < 2),
             baseYaw: node.rotation.y,
           })),
           wheelRadius: radius,
