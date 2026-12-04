@@ -166,7 +166,7 @@ const signHeight = (mat: T.Material, width: number, fallback: number) => {
  * A lit sign drawn from an image file (same glow treatment as neonSignMat). The material starts with a 1x1 placeholder
  * map and gets the real texture when it has loaded, so the shader is not recompiled when it arrives.
  */
-function imageSignMat(file: string, aspect: number, fill: string, glow: string) {
+function imageSignMat(file: string, aspect: number, fill: string, glow: string, emissiveFile?: string) {
   const hex = new T.Color(fill).getHex();
   const placeholder = new T.DataTexture(new Uint8Array([(hex >> 16) & 255, (hex >> 8) & 255, hex & 255, 255]), 1, 1);
   placeholder.colorSpace = T.SRGBColorSpace;
@@ -180,12 +180,19 @@ function imageSignMat(file: string, aspect: number, fill: string, glow: string) 
     emissive: new T.Color(glow).lerp(new T.Color(0xffe8cc), 0.35),
     emissiveIntensity: 0.85,
   });
-  new T.TextureLoader().load(file.startsWith("/") ? file : asset(file), (texture) => {
-    texture.colorSpace = T.SRGBColorSpace;
-    texture.anisotropy = 4;
+  const loader = new T.TextureLoader();
+  const loadSignTexture = (path: string, assign: (texture: T.Texture) => void) => {
+    loader.load(path.startsWith("/") ? path : asset(path), (texture) => {
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.anisotropy = 4;
+      assign(texture);
+    });
+  };
+  loadSignTexture(file, (texture) => {
     mat.map = texture;
-    mat.emissiveMap = texture;
+    if (!emissiveFile) mat.emissiveMap = texture;
   });
+  if (emissiveFile) loadSignTexture(emissiveFile, (texture) => { mat.emissiveMap = texture; });
   signAspect.set(mat, aspect);
   return mat;
 }
@@ -412,7 +419,7 @@ export function buildSaigonDistricts(
   const haloMat = createSoftVolumetricLampHaloMaterial();
   haloMats.push(haloMat);
 
-  // Authentic illuminated Saigon ground-floor tower retail signage (Highlands, Vietcombank, GS36, Phở 24, FamilyMart, Trung Nguyệt)
+  // Authentic illuminated Saigon ground-floor tower retail signage (Highlands, Vietcombank, GS36, Phở 24, 7-Eleven, Trung Nguyệt)
   const trungNguyetSign = imageSignMat("/assets/saigon/coffee/trung-nguyet-fascia.webp",
     TRUNG_NGUYET_FASCIA_ASPECT, "#24231f", "#fff0d0");
   const trungNguyet = createTrungNguyetFrontage(trungNguyetSign);
@@ -423,7 +430,8 @@ export function buildSaigonDistricts(
     imageSignMat("signs/gs36.webp", 1459 / 198, "#004ccc", "#44b8ff"),
     neonSignMat("PHỞ 24 · SÀI GÒN", "HƯƠNG VỊ TRUYỀN THỐNG", "#164632", "#fff6d8", "#48e090"),
     trungNguyetSign,
-    neonSignMat("FAMILYMART 24H", "MỞ CỬA SUỐT ĐÊM", "#0c4252", "#ecfff6", "#3ae8a6"),
+    imageSignMat("/assets/saigon/signs/7-eleven-fascia.webp", 1536 / 144, "#14212a", "#ffffff",
+      "/assets/saigon/signs/7-eleven-fascia-emissive.webp"),
   ];
   retailSignMats.forEach((m) => dynamicEmissives.push({ mat: m, base: 0.2, night: 1.85 }));
   dynamicEmissives.push({ mat: trungNguyet.edgeLight, base: .18, night: 1.45 });
