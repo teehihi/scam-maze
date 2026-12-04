@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { SaigonRoadGraph } from "../testbus/openworld/traffic/roadGraph";
 import { generateCity, type City } from "./cityGen";
-import { buildSaigonLayout, restoreCityLayout } from "./cityLayoutData";
+import { buildSaigonLayout, restoreCityLayout, SAIGON_GAMEPLAY_LAYOUT_OPTIONS } from "./cityLayoutData";
 import { buildCitySurface } from "./citySurface";
 import { extendTrafficGraph } from "./cityTraffic";
 import { auditCityUrbanNetwork } from "./cityUrbanAudit";
@@ -13,8 +13,7 @@ describe("Saigon waterfront access", () => {
   let baseline: City, city: City;
   beforeAll(() => {
     baseline = generateCity(undefined, {
-      realWorld: true, apartmentClearance: true, reserveVinfastShowroom: true,
-      urbanStandardization: true, lttSouthSetback: true, lttPerimeterLink: true, thiNgheBridgeCleanup:true,thiNgheSouthCollector:true,thiNgheNorthCollector:true,
+      ...SAIGON_GAMEPLAY_LAYOUT_OPTIONS, protectedSolidRects: [], waterfrontPilot: false,
     });
     city = buildSaigonLayout([]);
   }, 30_000);

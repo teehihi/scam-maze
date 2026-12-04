@@ -296,6 +296,9 @@ float thin=max(0.,dot(-normal,directionalLights[0].direction));reflectedLight.in
     box(baseSidewalks,[x,.068,mid],[walkWidth,.145,len],concrete,false);
     const walk=plane(baseSidewalks,[x,CURB_HEIGHT,mid],[walkWidth,len],mat,0,X_ANGLE);
     if(source){
+      // plane() uses a shared quad, including canopy cutouts and street signs.
+      // Remap only this sidewalk piece, never every plane's UV attributes.
+      walk.geometry=walk.geometry.clone();
       const uv=walk.geometry.getAttribute("uv");
       for(let i=0;i<uv.count;i++)uv.setXY(i,
         (x-walkWidth*.5-source.left+uv.getX(i)*walkWidth)/6.8,

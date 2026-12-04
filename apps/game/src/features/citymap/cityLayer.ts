@@ -92,6 +92,7 @@ export interface CityLayerOptions {
   prepareCrossings?: (surface: CitySurface) => readonly StreetCrossingGeometry[];
   onParkPropMounted?: (footprint: CityRect) => void;
   stageAsset?: StageCityAsset;
+  canReflectCanal?: () => boolean;
   missionHouses?: boolean;
   onRescueHouseMounted?: (bounds: CityRect) => void;
   nativeBroadleaf?: readonly {tree:HoaHungTree;fallback:THREE.Object3D}[];
@@ -122,6 +123,7 @@ export interface CityLayer {
   disposeBuildingAssets?(): void;
   disposeMetroAsset?(): void;
   disposeBroadleaf?(): void;
+  disposeCanalReflection?(): void;
   trees: number;
   corridorTrees: number;
   furnitureModels: number;
@@ -274,7 +276,7 @@ export const addCityLayer = (scene: THREE.Scene, city: City, opts: CityLayerOpti
   const riverBounds = city.water.find(({id}) => id === SAIGON_RIVER_ID);
   const riverView = riverBounds ? mountCityRiverView(root, riverBounds, SOFT_GL) : undefined;
   const canalBounds = city.water.find(({id}) => id === THI_NGHE_WATER_ID);
-  const canalView = canalBounds ? mountThiNgheWater(root, canalBounds) : undefined;
+  const canalView = canalBounds ? mountThiNgheWater(root, canalBounds, opts.canReflectCanal) : undefined;
   const groundWidth = city.frame.x1 - city.frame.x0 + 320;
   const groundDepth = city.frame.z1 - city.frame.z0 + 320;
   const groundTexture = makeCityVacantGroundTexture(groundWidth, groundDepth, SOFT_GL);
@@ -1328,6 +1330,7 @@ const addChunked = (
     disposeBuildingAssets: authoredBuildings?.stop,
     disposeMetroAsset: metroAsset?.stop,
     disposeBroadleaf: broadleafPilot?.stop,
+    disposeCanalReflection: canalView?.disposeReflection,
     streetCrossingClearance,
     furniturePlacementBounds,
     rejectedUtilitySites: meshData.rejectedUtilitySites,

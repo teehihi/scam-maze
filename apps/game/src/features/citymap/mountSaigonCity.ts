@@ -51,6 +51,8 @@ export interface SaigonCityOptions {
   attachCore?: boolean;
   chunkMeters?: number;
   forceHighQuality?: boolean;
+  /** Isolated local capture of the High canal effect with a software renderer. */
+  forceCanalReflection?: boolean;
   /** Use the same pool light palette with the cheaper shadow and reflection path. */
   lowPoolDetail?: boolean;
   coreHumans?: boolean;
@@ -162,6 +164,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
 
   let stopBuildingAssets: (() => void) | undefined;
   let stopBroadleaf: (() => void) | undefined;
+  let disposeCanalReflection: (() => void) | undefined;
   let stopMetroAsset: (() => void) | undefined;
   let thiNgheBridge: ReturnType<typeof mountThiNgheBridgeAsset>;
   function dispose() {
@@ -172,6 +175,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     stopBuildingAssets?.();
     stopMetroAsset?.();
     stopBroadleaf?.();
+    disposeCanalReflection?.();
     thiNgheBridge?.dispose();
     displayCars.dispose();
     assetReveal.dispose();
@@ -257,6 +261,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
           },
           reserveVinfastShowroom: true,
           stageAsset: assetReveal.stage,
+          canReflectCanal: () => engine.canalReflectionsHigh || options.forceCanalReflection === true,
           missionHouses: true,
           onRescueHouseMounted: ({x0,x1,z0,z1}) => {
             if (cancelled) return;
@@ -289,6 +294,7 @@ export function mountSaigonCity(engine: OpenWorldEngine, options: SaigonCityOpti
     if ("disposeBuildingAssets" in layer) stopBuildingAssets = layer.disposeBuildingAssets;
     if ("disposeMetroAsset" in layer) stopMetroAsset = layer.disposeMetroAsset;
     if ("disposeBroadleaf" in layer) stopBroadleaf = layer.disposeBroadleaf;
+    if ("disposeCanalReflection" in layer) disposeCanalReflection = layer.disposeCanalReflection;
     layer.update(
       options.resumePosition?.x ?? engine.camera.position.x,
       options.resumePosition?.z ?? engine.camera.position.z,

@@ -943,17 +943,18 @@ export class Engine implements RoomStoryCommands {
         void main(){
           vec2 d = vUv - 0.5;
           float r2 = dot(d,d);
-          vec2 off = d * uCA * (1.0 + r2*4.0);
-          vec3 col;
-          col.r = texture2D(tDiffuse, vUv + off).r;
-          col.g = texture2D(tDiffuse, vUv).g;
-          col.b = texture2D(tDiffuse, vUv - off).b;
+          vec3 col = texture2D(tDiffuse, vUv).rgb;
+          if (uCA > 0.0) {
+            vec2 off = d * uCA * (1.0 + r2*4.0);
+            col.r = texture2D(tDiffuse, vUv + off).r;
+            col.b = texture2D(tDiffuse, vUv - off).b;
+          }
           float l = dot(col, vec3(0.299,0.587,0.114));
           col = mix(col, vec3(l), uDesat);
           // gentle split-tone: cool shadows, warm highs
           col += vec3(-0.006, 0.0, 0.014) * (1.0 - smoothstep(0.0, 0.35, l));
           col *= 1.0 - uVig * smoothstep(0.18, 0.75, r2*1.6);
-          col += (h(vUv*vec2(1920.,1080.)) - 0.5) * uGrain;
+          if (uGrain > 0.0) col += (h(vUv*vec2(1920.,1080.)) - 0.5) * uGrain;
           col *= uFade;
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -2222,8 +2223,9 @@ export class Engine implements RoomStoryCommands {
     fu.uTime.value = this.t % 100;
     const tension = this.story === 'ringing' || this.story === 'call' || this.extMood === 'tense' ? 1 : 0;
     const neutral = this.outdoors ? this.outside?.neutralOptics?.() ?? 0 : 0;
-    fu.uCA.value = THREE.MathUtils.damp(fu.uCA.value, THREE.MathUtils.lerp(.0018,.00012,neutral), 5, dt);
-    fu.uGrain.value = THREE.MathUtils.damp(fu.uGrain.value, THREE.MathUtils.lerp(.035,.012,neutral), 5, dt);
+    // Street gameplay keeps clean edges at every quality tier. Leave indoor optics intact.
+    fu.uCA.value = this.outdoors ? 0 : THREE.MathUtils.damp(fu.uCA.value, .0018, 5, dt);
+    fu.uGrain.value = this.outdoors ? 0 : THREE.MathUtils.damp(fu.uGrain.value, .035, 5, dt);
     fu.uVig.value += ((0.85 + tension * 0.35 - neutral * .38) - fu.uVig.value) * dt * 0.8;
     fu.uDesat.value += ((tension * 0.18) - fu.uDesat.value) * dt * 0.6;
 

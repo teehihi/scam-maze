@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
+import { plane } from "../testbus/openworld/simulation/scene-kit";
 import { buildStreet } from "../testbus/openworld/simulation/street";
 import { buildBoardingHouse } from "../testbus/openworld/world/boardingHouse";
 import { SaigonRoadGraph } from "../testbus/openworld/traffic/roadGraph";
@@ -81,6 +82,18 @@ describe("native Lý Thái Tổ near-core canvases and crossing",()=>{
     expect(street.solids.length).toBe(original.solids.length);
     const other=(r:CityRect)=>r.z0> -93 || r.z1< -99;
     expect(street.solids.filter(other)).toEqual(original.solids.filter(other));
+  });
+
+  it("never changes the shared leaf and sign texture coordinates while mapping the new sidewalks",()=>{
+    const probe=plane(new THREE.Group(),[0,0,0],[1,1],new THREE.MeshBasicMaterial());
+    const source=new THREE.PlaneGeometry();
+    expect(Array.from(probe.geometry.getAttribute("uv").array)).toEqual(Array.from(source.getAttribute("uv").array));
+    const walk=scene.getObjectByName("ltt-native-pavement")!;
+    const remapped=cast(walk,5.6,-96)[0]?.uv;
+    expect(remapped?.x).toBeCloseTo(5.6/6.8,3);
+    expect(remapped?.y).toBeGreaterThan(0);
+    source.dispose();
+    probe.material.dispose();
   });
 
   it("paints incoming-only stop bars at the registered native stopping points",()=>{
