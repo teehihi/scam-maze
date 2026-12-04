@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SCAMMAZE · Studio quay phố</title>
+  <link rel="stylesheet" href="./capture-studio/studio.css">
+</head>
+<body>
+  <header><span class="brand">SCAMMAZE</span><span>STUDIO QUAY PHỐ</span><small>V4.1 · LOCAL · /SAIGON</small></header>
+  <main>
+    <section class="monitor" aria-label="Khung hình game">
+      <div id="stage"><iframe id="game" title="Hình từ game /saigon" tabindex="-1" allow="autoplay"></iframe></div>
+      <p id="status" role="status" aria-live="polite">Chọn một cảnh rồi bấm Mở game.</p>
+      <div class="actions">
+        <button id="open">Mở game</button>
+        <button id="preview" disabled>▶ Xem đường máy</button>
+        <button id="record" disabled>● Quay & tải file</button>
+        <button id="clean" disabled>Màn hình sạch ↗</button>
+        <button id="reverse" type="button" aria-pressed="false">⇄ Đảo chiều</button>
+        <a id="download" hidden>Tải lại clip</a>
+      </div>
+      <p class="help">File chỉ ghi canvas game, không ghi HUD, con trỏ, map hay nút studio. Studio khóa góc ống kính, tắt lắc bước chân và giới hạn canvas tránh nhân DPI màn Retina. Màn hình sạch dành cho quay ngoài: sau 2 giây máy tự chạy; Esc để thoát.</p>
+    </section>
+    <aside aria-label="Điều khiển studio">
+      <div class="shots-head">
+        <label>Địa điểm <select id="location"></select></label>
+        <label>Cú máy đặt sẵn <select id="preset"></select></label>
+      </div>
+      <div id="shot-cards" class="shot-cards" aria-label="Cú máy gợi ý"></div>
+      <p id="shot-note" class="help"></p>
+      <p id="clearance" class="help clearance" role="status" hidden>Đường máy thấp đi sát hoặc qua vùng có vật cản. Xem trước, rồi dời A/B nếu khung bị che. Vẫn quay được.</p>
+      <div class="row"><label>Giờ <input id="hour" type="number" min="0" max="23.9" step=".5"></label>
+        <label>Thời lượng <select id="duration"><option>5</option><option selected>8</option><option>12</option><option>16</option><option>24</option></select></label>
+        <label>Đồ họa <select id="quality"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
+        <label>Khung <select id="size"><option value="720" selected>720p</option><option value="1080">1080p</option><option value="1440">1440p · nặng hơn</option></select></label></div>
+      <div class="row"><label>FPS quay <select id="fps"><option value="60" selected>60 FPS · ưu tiên mượt</option><option value="30">30 FPS · nhẹ hơn</option></select></label></div>
+      <div class="map-head"><h2>Map tổng</h2><div class="actions">
+        <button id="minus" aria-label="Thu nhỏ">−</button><button id="plus" aria-label="Phóng to">+</button>
+        <button id="reset">Toàn map</button><button id="center">Về góc quay</button>
+      </div></div>
+      <canvas id="map" width="640" height="400" aria-label="Bản đồ các tuyến xe trong map Sài Gòn"></canvas>
+      <label>Click lên map để đặt <select id="point"><option value="setup">Tạo cú máy ở chỗ bấm</option><option value="a" selected>Vị trí máy A</option><option value="b">Vị trí máy B</option><option value="look">Điểm máy nhìn</option><option value="lookEnd" hidden>Điểm nhìn cuối</option></select></label>
+      <p class="help">Cuộn để zoom, kéo để rê map. Đường lấy từ game đang chạy; chỉnh tọa độ trực tiếp nếu cần.</p>
+      <div id="camera"></div>
+      <div class="row"><label>Đường máy <select id="motion"><option value="slide">Trượt A → B</option><option value="hold">Giữ máy ở A</option></select></label><label>Hướng máy <select id="aim"><option value="fixed">Giữ hướng</option><option value="look">Bám điểm nhìn</option></select></label><label>Ống kính · FOV dọc <input id="lens" type="number" min="20" max="80" step="1"></label>
+        <label>Nghiêng máy ° <input id="roll" type="number" min="-20" max="20" step="1"></label></div>
+    </aside>
+  </main>
+  <script type="module" src="./capture-studio/studio.js"></script>
+</body>
+</html>
