@@ -60,8 +60,8 @@ Flow that covers the main regression surface:
    continue button is enabled (one click shows a paragraph, the next moves on), click it.
 5. In game: press Escape for the pause menu, choose "Return to menu"; the street must be visible
    again behind the menu (regression of the shared-GLTF bug) and CONTINUE enabled.
-6. `browser_take_screenshot` at each step with `filename: ".kiro/qa-output/<step>.png"` (a bare
-   name is saved relative to the repo root; `.kiro/qa-output/` is gitignored). Report console
+6. `browser_take_screenshot` at each step with `filename: "artifacts/kiro-qa/<step>.png"` (a bare
+   name is saved relative to the repo root; `artifacts/kiro-qa/` is gitignored). Report console
    errors (`browser_console_messages`) and failed requests (`browser_network_requests`).
 Headless Chrome uses software WebGL: judge layout and flow, not frame rate.
 
