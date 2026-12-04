@@ -8,7 +8,7 @@ describe("Super Cub roadside conversation", () => {
     const commit = vi.fn(() => { pending = false; return true; });
     const d = createSuperCubStopDialogue(() => pending, () => true, commit);
     expect(d.open()).toBe(true);
-    expect(d.dialogue?.currentText.vi).toContain("thêm ba chục");
+    expect(d.dialogue?.currentText.vi).toContain("thêm ba mươi nghìn");
     expect(d.choose(0)).toBe(false);
     d.step(4.3);
     expect(d.dialogue?.turn.replies.map((reply) => reply.id)).toEqual(["walk", "pay-extra"]);
@@ -39,15 +39,33 @@ it("shows three questions once and follows each answer with a real accept or dec
   expect(opening.map(({ id }) => id)).toEqual(["driver_ask_app", "driver_ask_plate", DRIVER_ASK_FARE, "driver_wait_bus"]);
   expect(new Set(opening.slice(0, 3).map(({ response }) => response.vi)).size).toBe(3);
   const fare = chapterDriverCustomResponse(active, opening[2], 8);
-  expect(fare.currentText.vi).toContain("Sáu chục tiền mặt");
-  expect(fare.currentVoiceId).toBeNull();
+  expect(fare.currentText.vi).toContain("Sáu mươi nghìn tiền mặt");
+  expect(fare.currentVoiceId).toBe("m02.driver.ask_fare");
   for (const { id } of opening.slice(0, 3)) {
     const answered = { ...active, askedReplyIds: [id] };
     expect(chapterDriverReplies(answered, false).map(({ id }) => id)).toEqual(["driver_wait_bus"]);
     const choices = chapterDriverReplies(answered, true);
     expect(choices.map(({ id }) => id)).toEqual([DRIVER_TAKE_RIDE, "driver_wait_bus"]);
     const accepted = chapterDriverCustomResponse(answered, choices[0], 9);
-    expect(accepted.currentText.vi).toContain("lên xe đi em");
+    expect(accepted.currentText.vi).toContain("lên đi!");
     expect(chapterDriverReplies(accepted, true)).toEqual([]);
   }
+});
+
+it.each([
+  [0, "m02.driver.walk", 12.58],
+  [1, "m02.driver.pay_extra", 11.22],
+])("preserves the complete Vietnamese stop and follow-up recordings for option %s", (index, id, hold) => {
+  const scene = createSuperCubStopDialogue(() => true, () => true, () => true, () => "vi");
+  expect(scene.open()).toBe(true);
+  expect(scene.dialogue?.currentVoiceId).toBe("m02.driver.stop");
+  scene.step(4.3);
+  expect(scene.choose(index)).toBe(false);
+  scene.step(8.3);
+  expect(scene.choose(index)).toBe(true);
+  expect(scene.dialogue?.currentVoiceId).toBe(id);
+  scene.step(hold - 0.1);
+  expect(scene.dialogue).not.toBeNull();
+  scene.step(0.2);
+  expect(scene.dialogue).toBeNull();
 });

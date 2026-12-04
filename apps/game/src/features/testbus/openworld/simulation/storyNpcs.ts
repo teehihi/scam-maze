@@ -1,3 +1,5 @@
+import { superCubVoiceHoldSeconds } from "../../../chapter1/voice/mission02Voice";
+import { i18n } from "../../../../i18n";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -266,6 +268,8 @@ export function createStoryNpcDirector(
   let activeDialogue: ActiveStoryNpcDialogue | null = null;
   let activeBark: AmbientStreetBark | null = null;
   let barkExpiresAt = 0;
+  const voiceHold = (id: string | null | undefined, fallback: number) =>
+    superCubVoiceHoldSeconds(id, i18n.language?.startsWith("vi") ? "vi" : "en", fallback);
   let currentTime = 0;
   let lineKeySeq = 1;
   let lineStartedAt = 0;
@@ -476,7 +480,7 @@ export function createStoryNpcDirector(
             npc.lastBarkTime = time;
             const turn = resolveStoryNpcDialogue(npc.profile.id, context);
             activeBark = { npcId: npc.profile.id, speaker: turn.speaker, text: turn.ambientBark, voiceId: turn.ambientVoiceId ?? null };
-            barkExpiresAt = time + 4.8;
+            barkExpiresAt = time + voiceHold(turn.ambientVoiceId, 4.8);
           }
           // Idle and walk blend with the speed; the walk plays at the speed he really moves (no foot sliding).
           const target = approachSpeed > 0.05 ? 1 : 0;
@@ -556,7 +560,7 @@ export function createStoryNpcDirector(
         const npcId = closestGreeting.profile.id;
         const turn = resolveStoryNpcDialogue(npcId, context);
         activeBark = { npcId, speaker: turn.speaker, text: turn.ambientBark, voiceId: turn.ambientVoiceId ?? null };
-        barkExpiresAt = time + 4.8;
+        barkExpiresAt = time + voiceHold(turn.ambientVoiceId, 4.8);
       }
     },
     nearestInteractable(playerPos, maxDistance = 3.5) {
@@ -580,7 +584,7 @@ export function createStoryNpcDirector(
       const turn = resolveStoryNpcDialogue(npcId, context);
       const firstLine = turn.lines[0] ?? turn.ambientBark;
       lineStartedAt = currentTime;
-      lineDurationSec = Math.max(2.6, Math.min(6.0, firstLine.vi.length * 0.042));
+      lineDurationSec = voiceHold(turn.openingVoiceId, Math.max(2.6, Math.min(6.0, (npcId === "unverified_driver" ? firstLine.en : firstLine.vi).length * 0.042)));
       activeDialogue = {
         npcId,
         turn,
@@ -604,7 +608,7 @@ export function createStoryNpcDirector(
         ? activeDialogue.askedReplyIds
         : [...activeDialogue.askedReplyIds, reply.id];
       lineStartedAt = currentTime;
-      lineDurationSec = Math.max(2.6, Math.min(6.0, reply.response.vi.length * 0.042));
+      lineDurationSec = voiceHold(reply.voiceId, Math.max(2.6, Math.min(6.0, (activeDialogue.npcId === "unverified_driver" ? reply.response.en : reply.response.vi).length * 0.042)));
       activeDialogue = {
         ...activeDialogue,
         currentText: reply.response,

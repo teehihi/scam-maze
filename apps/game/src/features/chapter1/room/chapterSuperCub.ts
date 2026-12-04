@@ -80,7 +80,7 @@ function poseDriver(driver: T.Object3D) {
   return true;
 }
 
-export function mountChapterSuperCub(world: OpenWorldEngine, story: SuperCubStory) {
+export function mountChapterSuperCub(world: OpenWorldEngine, story: SuperCubStory, locale?: () => "vi" | "en") {
   const root = new T.Group();
   root.name = "chapter1-super-cub-ride";
   root.visible = false;
@@ -100,7 +100,7 @@ export function mountChapterSuperCub(world: OpenWorldEngine, story: SuperCubStor
     if (!story.choose(choice)) return false;
     extraQueued = choice === "pay-extra";
     return true;
-  });
+  }, locale);
   const owned = new T.Group();
   root.add(owned);
   void Promise.allSettled([loader.loadAsync(BIKE), loader.loadAsync(DRIVER)]).then((loaded) => {
