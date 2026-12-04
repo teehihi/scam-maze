@@ -51,6 +51,8 @@ export function RadioPicker({ station, saved, muted, onSelect, onConfirm, onCanc
             <>
               <p className="chapter-radio__credit"><span>{t("radio.author")}</span>{current.author}</p>
               {current.performer && <p className="chapter-radio__credit"><span>{t("radio.performer")}</span>{current.performer}</p>}
+              {current.recording && <p className="chapter-radio__credit"><span>{t("radio.recording")}</span>{current.recording}</p>}
+              {current.mixMaster && <p className="chapter-radio__credit"><span>{t("radio.mixMaster")}</span>{current.mixMaster}</p>}
               {muted && <span className="chapter-radio__state">{t("radio.muted")}</span>}
             </>
           ) : <p className="chapter-radio__credit">{t("radio.ambience")}</p>}

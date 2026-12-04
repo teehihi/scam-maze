@@ -1,6 +1,6 @@
 # SCAMMAZE FM soundtrack
 
-Chapter 1's radio opens with **M**. The arrow keys preview a selection, **Enter** confirms it, and **Escape** returns to the confirmed selection. Older demo playlist IDs fall back to Trick or Trust. A saved Radio off setting is preserved.
+Chapter 1's radio opens with **R**. The arrow keys preview a selection, **Enter** confirms it, and **Escape** returns to the confirmed selection. Older demo playlist IDs fall back to Trick or Trust. A saved Radio off setting is preserved.
 
 | Radio track | Composer | Performer | Original files (owner-supplied) |
 | --- | --- | --- | --- |
@@ -8,6 +8,9 @@ Chapter 1's radio opens with **M**. The arrow keys preview a selection, **Enter*
 | Welcome to the SCAMMAZE | Men Le | Not supplied | Welcome-to-the-Scammaze-audio.ogg and Welcome to the SCAMMAZE (poster).webp |
 | Blue Hours | Men Le | Not supplied | BLUE HOURS (audio).ogg and BLUE HOURS (poster).webp |
 | Nước Hoa | Nart, Diizy, Lay | Nart, Diizy, Lay, Kiper T | NuocHoa.ogg and supplied artwork |
+| Ba Tri Nghệ (Low x Nart, Gecko Mob) | Low, Nart | Low, Nart | Supplied Ogg and cover artwork |
+
+**Ba Tri Nghệ production credits:** Recorded at IPAN studio; mix and master by Nart. Music and artwork supplied by the project owner, who reported obtaining permission for in-game use.
 
 Running from sth.ogg is a separate dog pursuit cue, not a radio selection. It starts when the dog gives chase (after the existing head start), repeats for the duration of the encounter, and stops on escape, bite, leaving the area, or exiting the chapter. After the cue, the confirmed station resumes at its previous position or remains off. During the cue, the music slider, global mute, pause, and dialogue/ringtone ducking still apply. The main menu's existing background score is unchanged.
 

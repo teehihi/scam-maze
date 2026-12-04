@@ -11,5 +11,7 @@ export default {
     ambience: "City ambience only",
     author: "Composer",
     performer: "Performed by",
+    recording: "Recording",
+    mixMaster: "Mix & Master",
   },
 } as const;

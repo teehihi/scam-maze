@@ -184,7 +184,7 @@ docs/                    Gameplay, rendering, benchmarks, and asset records
 | Vehicles, buildings and characters | Runtime models and textures under [Saigon assets](apps/game/public/assets/saigon/), with [asset records](docs/assets/) and [third-party notices](THIRD_PARTY_NOTICES.md). |
 | Phin Nhỏ | Coffee cart, vendor, signage and cups; see [encounter notes](docs/gameplay/STREET_COFFEE_CART.md) and [asset credits](apps/game/public/assets/saigon/encounters/COFFEE_CART_CREDITS.md). |
 | Fonts and icons | [Font and icon attributions](THIRD_PARTY_NOTICES.md#4-typography--fonts). |
-| Music and voice | Men Le’s “Trick or Trust,” “Welcome to the SCAMMAZE,” and “Blue Hours”; “Nước Hoa” by Nart, Diizy, Lay, with Kiper T among the credited performers. See the [soundtrack list](docs/architecture/SOUNDTRACK.md) for full credits and track sources. Chapter voice coverage varies by scene and language. |
+| Music and voice | Men Le’s “Trick or Trust,” “Welcome to the SCAMMAZE,” and “Blue Hours”; “Nước Hoa” by Nart, Diizy, Lay, with Kiper T among the credited performers; “Ba Tri Nghệ” by Low and Nart (Gecko Mob). See the [soundtrack list](docs/architecture/SOUNDTRACK.md) for full credits and track sources. Chapter voice coverage varies by scene and language. |
 
 The source code is [MIT-licensed](LICENSE). Music, third-party art, models, fonts, and other non-code assets retain their own terms. The MIT license does not grant rights to redistribute those assets independently.
 

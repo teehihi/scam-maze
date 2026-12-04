@@ -11,5 +11,7 @@ export default {
     ambience: "Chỉ nghe âm thanh thành phố",
     author: "Sáng tác",
     performer: "Trình bày",
+    recording: "Thu âm",
+    mixMaster: "Mix & Master",
   },
 } as const;

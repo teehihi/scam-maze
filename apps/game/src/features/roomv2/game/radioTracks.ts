@@ -2,8 +2,16 @@ const audio = `${import.meta.env.BASE_URL}assets/audio/soundtrack/`;
 
 export const DOG_CHASE_CUE = `${audio}running-from-sth.mp3`;
 
-function radioTrack<Id extends string>(id: Id, title: string, file: string, author: string, performer: string | null = null) {
-  return { id, title, src: `${audio}${file}.mp3`, cover: `${audio}${file}.webp`, author, performer };
+interface ProductionCredits {
+  recording?: string;
+  mixMaster?: string;
+}
+
+function radioTrack<Id extends string>(
+  id: Id, title: string, file: string, author: string, performer: string | null = null,
+  production: ProductionCredits = {},
+) {
+  return { id, title, src: `${audio}${file}.mp3`, cover: `${audio}${file}.webp`, author, performer, ...production };
 }
 
 /** Credits are authored names, shared by both localizations. */
@@ -12,6 +20,10 @@ export const RADIO_STATIONS = [
   radioTrack("welcomeToScammaze", "Welcome to the SCAMMAZE", "welcome-to-the-scammaze", "Men Le"),
   radioTrack("blueHours", "Blue Hours", "blue-hours", "Men Le"),
   radioTrack("nuocHoa", "Nước Hoa", "nuoc-hoa", "Nart, Diizy, Lay", "Nart, Diizy, Lay, Kiper T"),
+  radioTrack("baTriNghe", "Ba Tri Nghệ", "ba-tri-nghe", "Low, Nart", "Low, Nart", {
+    recording: "IPAN studio",
+    mixMaster: "Nart",
+  }),
 ] as const;
 
 export type RadioTrack = typeof RADIO_STATIONS[number];

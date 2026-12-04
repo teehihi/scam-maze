@@ -100,7 +100,7 @@ it("cancels to the confirmed track and lets non-radio movement keys reach the ga
   try {
     press("r", "KeyR");
     press("ArrowLeft");
-    expect(rig.play).toHaveBeenLastCalledWith("nuocHoa");
+    expect(rig.play).toHaveBeenLastCalledWith("baTriNghe");
     fireEvent.click(screen.getByRole("button", { name: "Radio off" }));
     expect(rig.play).toHaveBeenLastCalledWith("off");
     expect(game).not.toHaveBeenCalled();
@@ -130,9 +130,31 @@ it("renders Vietnamese controls and lets a player preview and confirm by clickin
   expect(screen.getByText("Sáng tác")).toBeTruthy();
   expect(screen.getByText("Trình bày")).toBeTruthy();
   expect(screen.getByText("Nart, Diizy, Lay, Kiper T")).toBeTruthy();
-  expect(picker()?.querySelectorAll("img[src]")).toHaveLength(3);
+  expect(picker()?.querySelectorAll("img[src]")).toHaveLength(5);
   fireEvent.click(screen.getByRole("button", { name: "Chọn bài" }));
   expect(radioStationFromStorage()).toBe("nuocHoa");
+});
+
+it("previews Ba Tri Nghệ with its cover and full supplied credits, and restores it on Continue", () => {
+  const rig = setup();
+  start();
+  press("r", "KeyR");
+  fireEvent.click(screen.getByRole("button", { name: "Ba Tri Nghệ" }));
+  const credits = picker()?.querySelector(".chapter-radio__now");
+  expect(title().textContent).toBe("Ba Tri Nghệ");
+  expect(credits?.textContent).toContain("ComposerLow, Nart");
+  expect(credits?.textContent).toContain("Performed byLow, Nart");
+  expect(credits?.textContent).toContain("RecordingIPAN studio");
+  expect(credits?.textContent).toContain("Mix & MasterNart");
+  expect(screen.getByRole("button", { name: "Ba Tri Nghệ" }).querySelector("img")?.getAttribute("src"))
+    .toContain("ba-tri-nghe.webp");
+  expect(rig.play).toHaveBeenLastCalledWith("baTriNghe");
+  press("Enter");
+  expect(radioStationFromStorage()).toBe("baTriNghe");
+  rig.view.unmount();
+  const next = setup("saved-game");
+  start();
+  expect(next.play).toHaveBeenLastCalledWith("baTriNghe");
 });
 
 it("restores the confirmed soundtrack if an incoming call interrupts a preview", () => {
@@ -163,7 +185,7 @@ it.each(["escaped", "bitten"] as const)("uses the cue only during pursuit and st
   expect(rig.play).toHaveBeenLastCalledWith("trickOrTrust");
 });
 
-it("uses the four real covers and falls back from saved demo stations without losing Radio off", () => {
+it("uses the five real covers and falls back from saved demo stations without losing Radio off", () => {
   localStorage.setItem("scammaze-radio-station", "nightDrive");
   expect(radioStationFromStorage()).toBe("trickOrTrust");
   const rig = setup();
@@ -175,7 +197,7 @@ it("uses the four real covers and falls back from saved demo stations without lo
     press("ArrowRight");
   }
   expect([...seen].map((url) => url.split("/").pop()).sort()).toEqual([
-    "blue-hours.webp", "nuoc-hoa.webp", "trick-or-trust.webp", "welcome-to-the-scammaze.webp",
+    "ba-tri-nghe.webp", "blue-hours.webp", "nuoc-hoa.webp", "trick-or-trust.webp", "welcome-to-the-scammaze.webp",
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Radio off" }));
   press("Enter");
