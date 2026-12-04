@@ -1,6 +1,6 @@
 import * as T from "three";
 import { describe, expect, it } from "vitest";
-import { mountThiNgheWater, THI_NGHE_WATER_Y } from "./cityThiNgheWater";
+import { canalReflectionInRange, mountThiNgheWater, THI_NGHE_WATER_Y } from "./cityThiNgheWater";
 
 const bounds = {x0:120, x1:720, z0:-312, z1:-288};
 describe("Thị Nghè canal render surface", () => {
@@ -18,6 +18,13 @@ describe("Thị Nghè canal render surface", () => {
     mesh.updateMatrixWorld(true);
     const box = new T.Box3().setFromObject(mesh);
     expect([box.min.x,box.max.x,box.min.z,box.max.z]).toEqual([120,720,-312,-288]);
+  });
+  it("limits reflection capture to near, above-water camera positions", () => {
+    expect(canalReflectionInRange(bounds,new T.Vector3(500,1.7,-315))).toBe(true);
+    expect(canalReflectionInRange(bounds,new T.Vector3(500,1.7,-204))).toBe(true);
+    expect(canalReflectionInRange(bounds,new T.Vector3(500,1.7,-202))).toBe(false);
+    expect(canalReflectionInRange(bounds,new T.Vector3(500,25,-300))).toBe(false);
+    expect(canalReflectionInRange(bounds,new T.Vector3(500,-.2,-300))).toBe(false);
   });
   it("tracks the scene clock, rain and sun independently of other surfaces", () => {
     const root = new T.Group();

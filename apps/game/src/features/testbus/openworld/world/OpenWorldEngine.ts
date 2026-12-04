@@ -253,6 +253,7 @@ export class OpenWorldEngine {
   private roomAccentLight!: T.PointLight;
   private software: boolean;
   readonly cityRenderBudget: SaigonRenderBudget;
+  canalReflectionsHigh = false;
   readonly isSoftwareRenderer: boolean;
 
   // EXACT "The Room" Heartfelt Rain-on-Glass refraction render target + caustic projector lights!
@@ -445,6 +446,7 @@ export class OpenWorldEngine {
       },
     ) : "standard";
     this.software = detectedSoftware || this.cityRenderBudget==="compatibility";
+    this.canalReflectionsHigh = requestedQuality==="high" && !this.software;
     const pr = external ? this.renderer.getPixelRatio()
       : cityExpansion ? saigonDpr(this.cityRenderBudget,initW,initH,window.devicePixelRatio)
       : Math.min(window.devicePixelRatio || 1, detectedSoftware ? 1 : 1.15);
@@ -1857,6 +1859,7 @@ export class OpenWorldEngine {
   setChapterGraphicsQuality(requested: SaigonQualityPreference) {
     if (!this.cityExpansion || !this.external) return;
     const budget = resolveSaigonRenderBudget(requested,this.isSoftwareRenderer);
+    this.canalReflectionsHigh = requested==="high" && budget==="standard";
     this.atmosphere.setStreetEffects(resolveSaigonStreetEffects(requested,budget));
     // The room host owns canvas size and renderer flags in embedded mode.
   }

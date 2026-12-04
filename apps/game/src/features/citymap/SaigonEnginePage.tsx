@@ -195,6 +195,7 @@ export function SaigonEnginePage({ onBackToMenu }: { onBackToMenu?: () => void }
           attachCore: qs.get("core") !== "0",
           chunkMeters: qs.has("chunk") ? Number(qs.get("chunk")) : undefined,
           forceHighQuality: qs.get("hq") === "1",
+          forceCanalReflection: debugEnabled && qs.get("canalReflection") === "1",
           coreHumans: qs.get("humans") === "1",
           coreBaothu: qs.get("baothu") === "1",
           coreNoLife: qs.get("nolife") === "1",
