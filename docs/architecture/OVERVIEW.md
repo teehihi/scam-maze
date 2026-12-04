@@ -27,9 +27,9 @@ Every architecture statement in `docs/` uses one of these labels.
 | `PENDING` | A decision that has not been made. |
 | `DEPRECATED` | Previously considered, no longer recommended. |
 
-**Nothing on AWS has been provisioned.** The owner purchased `scammaze.fun`; Cloudflare DNS and
-the game Worker custom hostname are configured. GitHub Pages DNS/TLS verification for the landing
-domain is still pending. The database is not chosen.
+**Nothing on AWS has been provisioned.** Cloudflare manages DNS for `scammaze.fun`. The landing
+custom domain points to Vercel, and `play.scammaze.fun` serves the game through Cloudflare Workers.
+The database is not chosen.
 
 ## 2. What exists today (`IMPLEMENTED`)
 
@@ -38,7 +38,7 @@ Verified on `main` @ `e9ee63f` (PR #49, 16 Nov 2026), with the test counts from 
 | Area | Current implementation |
 |---|---|
 | Repository Architecture | **pnpm monorepo** with `apps/landing`, `apps/game`, and `packages/shared-types`. Unified workspace scripts: `pnpm dev:landing`, `pnpm dev:game`, `pnpm build:landing`, `pnpm build:game`, `pnpm build`, `pnpm typecheck`. |
-| Landing Application | Located in `apps/landing`: React 19, TypeScript, Vite 8, Tailwind CSS v4, `lucide-react`, self-hosted fonts. Deploys to GitHub Pages via `.github/workflows/deploy.yml`. Features 4 responsive landing sections and a 9-section Full-Page Knowledge Hub (`/#docs`, `/#privacy`, `/#license`, etc.). |
+| Landing Application | Located in `apps/landing`: React 19, TypeScript, Vite 8, Tailwind CSS v4, `lucide-react`, self-hosted fonts. Deploys to Vercel at `scammaze.fun`. Features 4 responsive landing sections and a 9-section Full-Page Knowledge Hub (`/#docs`, `/#privacy`, `/#license`, etc.). |
 | Game Application | Located in `apps/game`: React 19, TypeScript, Vite 8, **Three.js r174**, **React Three Fiber v9**, **Drei v10**, Tailwind CSS v4. Implements the cinematic first-person 3D street scene serving as the game's Main Menu. |
 | World pages and routes | `apps/game/src/app/App.tsx` routes: `/` (main menu street scene), `/khupho` (`features/khupho/`, Vietnamese neighborhood: houses, model residents and shop staff, banh mi vendor, parked bikes, scanned scooter riders in traffic, a reckless rider), `/roomv2` (`features/roomv2/`, the player's room), `/testmove` (street with a driveable Lexus), `/ueh` (campus), `/hue` (Huế heritage), `/mientay` (Mekong Delta). `/hochiminh` was removed on 12 Nov 2026. The pages share a world lifecycle, quality probe, stats and context-loss handling in `game/world/` and the first-person controller in `features/player/`. |
 | Main entry | New Game starts in Alex’s room. The retired street prologue and its unused voice files are available only in Git history. The standalone `/khupho` route is not part of New Game. |
@@ -63,12 +63,10 @@ flowchart TD
         Landing -.-> Shared
         Game -.-> Shared
     end
-    GHP["GitHub Pages<br/>(scammaze.fun; root base path)"]
+    Vercel["Vercel<br/>(scammaze.fun)"]
     CF["Cloudflare Worker<br/>(play.scammaze.fun)"]
-    Vercel["Independent Hosting<br/>(Vercel option)"]
-    Landing -->|"CI deploy.yml"| GHP
+    Landing -->|"Production custom domain"| Vercel
     Game -->|"Production custom hostname"| CF
-    Landing -.->|"Optional hosting alternative"| Vercel
 ```
 
 ## 3. Target architecture
@@ -79,8 +77,8 @@ proxying, persistence and server-side operations.
 
 | Layer | Target technology | Status |
 |---|---|---|
-| Landing page | React + Vite (in `apps/landing`) | `IMPLEMENTED` (on GitHub Pages) |
-| Landing page hosting on Vercel | Vercel | `PLANNED` (today: GitHub Pages) |
+| Landing page | React + Vite (in `apps/landing`) | `IMPLEMENTED` |
+| Landing page hosting | Vercel | `IMPLEMENTED` at `scammaze.fun` |
 | Game client (`apps/game`) | First-person 3D game client with Main Menu scene; React 19 + TypeScript + Vite 8 (section 3.1) | `IMPLEMENTED` (foundation & 3D main menu) |
 | 3D rendering | **Three.js r174** (primary 3D engine) via **React Three Fiber v9**, with **Drei v10** utilities; WebGL 2 baseline | `IMPLEMENTED` |
 | Physics | **Rapier** | `PROPOSED`; prototype required |
@@ -107,7 +105,7 @@ flowchart TB
     U["Player"]
 
     subgraph FE["Frontend layer"]
-        L["Landing page<br/>IMPLEMENTED on GitHub Pages<br/>Vercel PLANNED"]
+        L["Landing page<br/>IMPLEMENTED on Vercel"]
         G["Game client<br/>first-person 3D, IMPLEMENTED<br/>(menu + Chapter 1)"]
         W3["3D world<br/>Three.js + R3F + Drei, IMPLEMENTED (street)<br/>Rapier physics PROPOSED"]
         PHONE["In-game smartphone UI<br/>IMPLEMENTED (overlay + 3D call phone, Chapter 1)"]
@@ -754,7 +752,7 @@ AWS promotional credits unless the provider is an eligible AWS service; see
 | Topic | Master plan | Owner's target brief | Current status |
 |---|---|---|---|
 | Frontend stack | React + TypeScript + Vite + Tailwind | Existing stack | `IMPLEMENTED` |
-| Frontend hosting | One of Vercel, Cloudflare Pages, Netlify | Vercel for landing and game | GitHub Pages `IMPLEMENTED`; Vercel `PLANNED` |
+| Frontend hosting | One of Vercel, Cloudflare Pages, Netlify | Vercel for landing and game | `IMPLEMENTED` on Vercel for landing and Cloudflare Workers for the game |
 | Repository layout | Monorepo (`apps/web`, `packages/*`, `services/api`) | Separate landing and game client | Single app at root `IMPLEMENTED`; split `PLANNED` |
 | Backend | FastAPI + Pydantic on a stable host, only for the optional coach | API Gateway HTTP API + Lambda for persistence and AI | Serverless `PLANNED`; runtime language `PENDING` |
 | FastAPI on an always-on host | Listed | Not listed | `DEPRECATED` (recommended): conflicts with the cost rules. FastAPI on Lambda through an adapter is `PROPOSED` if Python is chosen. Owner to confirm. |
